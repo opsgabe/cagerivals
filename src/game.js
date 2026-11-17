@@ -103,6 +103,10 @@ const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 // Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
+// Seconds before the same move can be thrown again, so big committed moves can't be spammed.
+const COOLDOWN = { takedown: 4, kick: 1.6, roundhouse: 1.6, knee: 1.3 };
+const ready = (f, name) => !(simTime < (f.cooldowns?.[name] ?? 0));
+const useCooldown = (f, name) => { if (COOLDOWN[name]) (f.cooldowns ??= {})[name] = simTime + COOLDOWN[name]; };
 const COST = { jab: 4, cross: 7, hook: 9, uppercut: 9, bodyHook: 8, kick: 12, roundhouse: 12, knee: 10, takedown: 16, dodge: 6 };
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
@@ -407,7 +411,7 @@ function resetFight() {
   fighters.forEach((f, i) => {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
-      blockUntil: 0, defense: null, readMove: null, comboFrom: null });
+      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {} });
     f.root.position.set(0, 0, i ? 2 : -2);
     f.root.rotation.y = i ? Math.PI : 0;
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
@@ -477,7 +481,8 @@ const strikeTarget = (mv, opp) => (mv.target === 'head' ? opp.bones.Head : opp.b
 const busy = f => f.ko || f.move || f.dodge || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
-  if (busy(f) || opponentOf(f).down || !spend(f, COST[name])) return;
+  if (busy(f) || opponentOf(f).down || !ready(f, name) || !spend(f, COST[name])) return;
+  useCooldown(f, name);
   setMove(f, MOVES[name]);
   const limb = MOVES[name].limb;
   setTimeout(() => sfx.swing(limb.endsWith('Hand') ? 'punch' : 'kick'), Math.max(0, MOVES[name].hit - 0.12) * 1000);
@@ -609,8 +614,10 @@ const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margi
 function attemptTakedown(att, def) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
   if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
+  if (!ready(att, 'takedown')) return;
   const finishes = Math.random() < takedownChance(att, def);
   if (!spend(att, COST.takedown)) return;
+  useCooldown(att, 'takedown');
   // Line the pair up so the attacker's drive ends on top of the victim's hips.
   const dir = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
   const gap = THREE.MathUtils.clamp(att.td.forward - def.td.back - 0.12, 0.7, 2.2);
