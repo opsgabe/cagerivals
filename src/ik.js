@@ -61,7 +61,7 @@ export function lookAt(bone, target, localForward, maxAngle, weight) {
   rotateWorld(bone, _keep.copy(IDENTITY).slerp(_d, limit * weight));
 }
 
-const STEP_DIST = 0.16, STEP_TIME = 0.17, STEP_HEIGHT = 0.07, OVERSHOOT = 0.08;
+const STEP_DIST = 0.2, STEP_TIME = 0.26, STEP_HEIGHT = 0.06, OVERSHOOT = 0.1;
 const smooth = k => k * k * (3 - 2 * k);
 
 // Keeps a foot planted where it landed and steps it when the body drifts too far,

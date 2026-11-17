@@ -11,7 +11,11 @@
   .bar .name{font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px}
   .bar .track{height:18px;background:#333;border:2px solid #fff}
   .bar .fill{height:100%;background:linear-gradient(#ffd23f,#e0a800);transition:width .15s}
-  #cpuBar{text-align:right} #cpuBar .fill{margin-left:auto}
+  .bar .stamina{position:relative;height:8px;margin-top:4px;background:#222;border:1px solid #888;display:flex}
+  .bar .sfill{height:100%;background:#3fc6ff;transition:width .1s}
+  .bar .stamina.tired .sfill{background:#ff7a3f}
+  .bar .lost{position:absolute;top:0;bottom:0;right:0;background:repeating-linear-gradient(45deg,#555 0 3px,#222 3px 6px)}
+  #cpuBar{text-align:right} #cpuBar .fill,#cpuBar .sfill{margin-left:auto} #cpuBar .lost{right:auto;left:0}
   #msg{position:fixed;top:38%;width:100%;text-align:center;font-size:64px;font-weight:900;text-shadow:0 4px 12px #000;pointer-events:none}
   #msg small{display:block;font-size:20px;font-weight:600}
   #help{position:fixed;bottom:10px;width:100%;text-align:center;font-size:13px;opacity:.8;display:none}
@@ -34,11 +38,11 @@
 </head>
 <body>
 <div id="hud">
-  <div class="bar" id="youBar"><div class="name">You</div><div class="track"><div class="fill"></div></div></div>
-  <div class="bar" id="cpuBar"><div class="name">CPU</div><div class="track"><div class="fill"></div></div></div>
+  <div class="bar" id="youBar"><div class="name">You</div><div class="track"><div class="fill"></div></div><div class="stamina"><div class="sfill"></div><div class="lost"></div></div></div>
+  <div class="bar" id="cpuBar"><div class="name">CPU</div><div class="track"><div class="fill"></div></div><div class="stamina"><div class="sfill"></div><div class="lost"></div></div></div>
 </div>
 <div id="msg"></div>
-<div id="help">W/S forward/back · A/D circle · J jab · K cross · L hook · I kick · U takedown · hold Space block · R rematch · Esc change fighters</div>
+<div id="help">WASD move · hold Shift sprint · Q jab · E cross · R hook · F kick · C takedown · hold Space block · Enter rematch · Esc change fighters</div>
 <div id="menu">
   <h1>OCTAGON FIGHT</h1>
   <div class="corners">

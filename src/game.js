@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { FootPlanter, lookAt, twoBoneIK } from './ik.js';
+import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from './ik.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -33,13 +33,17 @@ const BULK = {
 
 // ---------- Animation clips (assets/animations/<folder>/<file>.fbx) ----------
 const CLIPS = {
-  idle: 'stance/Fighting_Idle', move: 'stance/Bouncing_Fight_Idle', block: 'block/Standing_Block_Idle',
+  idle: 'stance/Fighting_Idle', block: 'block/Standing_Block_Idle',
+  stepFwd: 'footwork/Walking_14', stepBack: 'footwork/Step_Backward_3',
+  stepLeft: 'footwork/Medium_Left_Side_Step', stepRight: 'footwork/Medium_Right_Side_Step',
   jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', kick: 'kick/Mma_Kick',
   hitHead: 'hit/Head_Hit', hitBody: 'hit/Hit_To_Body', ko: 'ko/Knocked_Out', win: 'stance/Victory',
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
 };
-const LOOPING = new Set(['idle', 'move', 'block', 'win']);
+// Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
+const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight'];
+const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
 const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
 
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
@@ -56,6 +60,14 @@ const MOVES = {
 };
 const HITS = { hitHead: { anim: 'hitHead', dur: 0.55 }, hitBody: { anim: 'hitBody', dur: 0.65 } };
 const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
+// Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
+const WALK_PACE = 1.6, SPRINT_PACE = 3.2, EXHAUSTED_PACE = 0.8;
+// Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
+const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
+const COST = { jab: 4, cross: 7, hook: 9, kick: 12, takedown: 16 };
+const TURN_RATE = 4;         // max rad/s when turning to face the opponent
+const SQUARE_HIPS = 0.6;     // share of the bladed stance the whole body turns back toward the opponent
+const LOCOMOTION_FADE = 0.25;
 const STUFFED = { anim: 'hitBody', dur: 0.7, locked: true };
 const GET_UP = { anim: 'getUp', speed: 1.4, locked: true, immune: true };
 const STAND_UP = { anim: 'standUp', speed: 2.2, locked: true, immune: true };
@@ -208,7 +220,7 @@ async function buildFighter(cfg) {
     }
   });
   for (const k of ['Hips', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
-    'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'Spine1']) {
+    'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'Spine', 'Spine1', 'Spine2']) {
     if (!bones[k]) throw new Error(`${cfg.model}: missing bone ${k}`);
   }
   const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
@@ -249,11 +261,27 @@ async function buildFighter(cfg) {
     height, mass: weightClass.kg * (height / 1.8) ** 2,
   };
   measure(f, hipsName);
+  // How far each footwork clip has carried the hips at each keyframe, in world metres (fighter space).
+  const toWorld = bones.Hips.parent.getWorldScale(V()).x;
+  f.travel = Object.fromEntries(LOCO.map(key => {
+    const t = clips[key].tracks.find(tr => tr.name === `${hipsName}.position`), v = t.values;
+    return [key, {
+      times: t.times, dur: clips[key].duration,
+      x: Array.from(t.times, (_, i) => (v[i * 3] - v[0]) * hipScale * toWorld),
+      z: Array.from(t.times, (_, i) => (v[i * 3 + 2] - v[2]) * hipScale * toWorld),
+    }];
+  }));
   f.feet = {
     left: new FootPlanter(bones.LeftUpLeg, bones.LeftLeg, bones.LeftFoot, f.footGround),
     right: new FootPlanter(bones.RightUpLeg, bones.RightLeg, bones.RightFoot, f.footGround),
   };
   return f;
+}
+
+// Yaw of the line between two left/right bones (0 = square to +Z). Forward of that line is across × up.
+function lineYaw(left, right) {
+  const across = left.getWorldPosition(V()).sub(right.getWorldPosition(V()));
+  return Math.atan2(-across.z, across.x);
 }
 
 // Measure, once per fighter: when each strike's limb is furthest forward and how far it reaches,
@@ -274,9 +302,13 @@ function measure(f, hipsName) {
     });
     f.peaks[mv.anim] = best;
   }
-  let ground = Infinity;
-  sample('idle', 20, () => { ground = Math.min(ground, bones.LeftFoot.getWorldPosition(p).y, bones.RightFoot.getWorldPosition(p).y); });
+  let ground = Infinity, hipYaw = 0;
+  sample('idle', 20, () => {
+    ground = Math.min(ground, bones.LeftFoot.getWorldPosition(p).y, bones.RightFoot.getWorldPosition(p).y);
+    hipYaw += lineYaw(bones.LeftUpLeg, bones.RightUpLeg) / 21;
+  });
   f.footGround = ground;
+  f.stanceYaw = hipYaw; // the idle stance is bladed; negative = turned to the fighter's right
   mixer.stopAllAction();
 
   const hipsTrack = key => actions[key].getClip().tracks.find(t => t.name === `${hipsName}.position`);
@@ -322,7 +354,8 @@ function flash(text) {
 
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null });
+    Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false });
     f.root.position.set(0, 0, i ? 2 : -2);
     f.root.rotation.y = i ? Math.PI : 0;
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
@@ -332,9 +365,39 @@ function resetFight() {
   updateBars();
 }
 function updateBars() {
-  document.querySelector('#youBar .fill').style.width = `${fighters[0].hp}%`;
-  document.querySelector('#cpuBar .fill').style.width = `${fighters[1].hp}%`;
+  for (const [f, id] of [[fighters[0], '#youBar'], [fighters[1], '#cpuBar']]) {
+    document.querySelector(`${id} .fill`).style.width = `${f.hp}%`;
+    document.querySelector(`${id} .sfill`).style.width = `${f.stamina}%`;
+    document.querySelector(`${id} .lost`).style.width = `${100 - f.staminaCap}%`;
+    document.querySelector(`${id} .stamina`).classList.toggle('tired', f.exhausted);
+  }
 }
+
+function exhaust(f) {
+  if (f.exhausted) return;
+  f.exhausted = true; f.stamina = 0;
+  f.staminaCap = Math.max(STAMINA.minCap, f.staminaCap - STAMINA.exhaustCut);
+  if (f === fighters[0]) flash('GASSED OUT!');
+}
+// Spend stamina on an action; too tired (less than half the cost left) means it doesn't happen.
+function spend(f, cost) {
+  if (f.exhausted || f.stamina < cost * 0.5) return false;
+  f.stamina -= cost;
+  if (f.stamina <= 0) exhaust(f);
+  return true;
+}
+function updateStamina(f, dt) {
+  if (f.ko) return;
+  const rate = f.sprinting ? -STAMINA.sprintDrain
+    : f.move ? 0
+    : f.blocking ? STAMINA.regenBlock
+    : f.locomotion ? STAMINA.regenWalk
+    : STAMINA.regenRest;
+  f.stamina = THREE.MathUtils.clamp(f.stamina + rate * dt, 0, f.staminaCap);
+  if (f.stamina <= 0 && f.sprinting) exhaust(f);
+  if (f.exhausted && f.stamina >= STAMINA.recoverAt) f.exhausted = false;
+}
+const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
   f.move = move; f.t = 0; f.hitDone = false;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
@@ -353,7 +416,7 @@ const strikeTarget = (mv, opp) => (mv.height > 1.2 ? opp.bones.Head : opp.bones.
 const busy = f => f.ko || f.move || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
-  if (busy(f)) return;
+  if (busy(f) || !spend(f, COST[name])) return;
   setMove(f, MOVES[name]);
 }
 
@@ -377,7 +440,7 @@ function knockOut(att, def, alreadyDown) {
   if (!alreadyDown) { def.move = null; play(def, 'ko', true); }
   const you = att === fighters[0];
   clearTimeout(flashTimer);
-  msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>R rematch · Esc change fighters</small>`;
+  msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>Enter rematch · Esc change fighters</small>`;
 }
 
 function resolveHit(att, def) {
@@ -388,7 +451,7 @@ function resolveHit(att, def) {
   const toAtt = V().subVectors(att.root.position, def.root.position).normalize();
   const fwd = V(0, 0, 1).applyQuaternion(def.root.quaternion);
   const blocked = def.blocking && fwd.dot(toAtt) > 0.3;
-  const dmg = mv.dmg * massFactor(att, def);
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att);
   def.hp = Math.max(0, def.hp - (blocked ? dmg * 0.15 : dmg));
   if (!blocked) setMove(def, mv.height > 1.2 ? HITS.hitHead : HITS.hitBody);
   def.root.position.addScaledVector(toAtt, -(blocked ? 0.08 : 0.18) * Math.min(1.6, att.mass / def.mass));
@@ -401,14 +464,17 @@ function resolveHit(att, def) {
 // Heavier and taller fighters take people down more easily; a blocking (sprawling) or fresh opponent resists.
 function takedownChance(att, def) {
   const c = 0.5 + 1.0 * (att.mass - def.mass) / def.mass + 1.5 * (att.height - def.height)
-    - (def.blocking ? 0.3 : 0) + 0.25 * (1 - def.hp / 100) - 0.15 * (1 - att.hp / 100);
+    - (def.blocking ? 0.3 : 0) + 0.2 * (1 - def.hp / 100)
+    + 0.25 * (1 - def.stamina / 100) - 0.25 * (1 - att.stamina / 100); // tired fighters defend and shoot worse
   return THREE.MathUtils.clamp(c, 0.1, 0.9);
 }
 
 function attemptTakedown(att, def) {
   if (busy(att) || def.ko || def.move?.immune) return;
   if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
-  if (Math.random() > takedownChance(att, def)) {
+  const chance = takedownChance(att, def);
+  if (!spend(att, COST.takedown)) return;
+  if (Math.random() > chance) {
     setMove(att, STUFFED);
     if (att === fighters[0] || def === fighters[0]) flash('STUFFED!');
     return;
@@ -425,7 +491,7 @@ function attemptTakedown(att, def) {
   setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 0.85) });
   setMove(def, {
     anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
-    dmg: TD_DAMAGE * massFactor(att, def), attacker: att, onEnd: f => standFrom(f, GET_UP),
+    dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
   });
   flash('TAKEDOWN!');
 }
@@ -451,6 +517,8 @@ function cpuThink(cpu, you, dt) {
   if (cpu.think > 0) return;
   cpu.think = 0.35 + Math.random() * 0.6;
   cpu.blocking = false;
+  // A tired CPU backs off and recovers instead of swinging.
+  if (cpu.exhausted || cpu.stamina < 20) { cpu.intent = d < 2.5 ? 'out' : 'stay'; return; }
   if (d < TD_RANGE && Math.random() < 0.1) { attemptTakedown(cpu, you); return; }
   const pick = ['jab', 'jab', 'cross', 'hook', 'kick'][Math.random() * 5 | 0];
   const reach = reachOf(cpu, MOVES[pick]);
@@ -461,7 +529,8 @@ function cpuThink(cpu, you, dt) {
 function turnTowards(f, yaw, dt) {
   let diff = yaw - f.root.rotation.y;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-  f.root.rotation.y += THREE.MathUtils.clamp(diff, -dt * 9, dt * 9);
+  const step = diff * (1 - Math.exp(-dt * 7)); // ease in to the final angle instead of snapping
+  f.root.rotation.y += THREE.MathUtils.clamp(step, -dt * TURN_RATE, dt * TURN_RATE);
 }
 
 function updateFighter(f, opp, dt, input) {
@@ -485,12 +554,14 @@ function updateFighter(f, opp, dt, input) {
   }
   if (locked) f.blocking = false;
   const agility = (84 / f.mass) ** 0.25;
-  const speed = (f.move ? 0.6 : f.blocking ? 1.2 : 2.4) * agility * dt;
-  const side = V(toOpp.z, 0, -toOpp.x);
   if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
-  f.root.position.addScaledVector(toOpp, mz * speed).addScaledVector(side, mx * speed);
-  const r = Math.hypot(f.root.position.x, f.root.position.z);
-  if (r > LIMIT) f.root.position.multiplyScalar(LIMIT / r);
+  f.locomotion = !f.move && !f.blocking && !f.ko && !locked && (mz || mx)
+    ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
+    : null;
+  const wantsSprint = input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5;
+  f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
+  const pace = agility * (f.exhausted ? EXHAUSTED_PACE : f.sprinting ? SPRINT_PACE : WALK_PACE);
+  updateStamina(f, dt);
 
   if (f.move) {
     const mv = f.move;
@@ -506,8 +577,44 @@ function updateFighter(f, opp, dt, input) {
       if (mv.onEnd) mv.onEnd(f); else f.move = null;
     }
   }
-  if (!f.ko && !f.move) play(f, over && f.won ? 'win' : f.blocking ? 'block' : (mz || mx) ? 'move' : 'idle');
+  if (!f.ko && !f.move) {
+    play(f, over && f.won ? 'win' : f.blocking ? 'block' : f.locomotion ?? 'idle', false, f.locomotion ? pace : 1, LOCOMOTION_FADE);
+  }
+
+  // Advance the animation, then move the root by exactly what the footwork clips travelled
+  // (weighted, so crossfades in and out of a step stay smooth).
+  const before = LOCO.map(k => f.actions[k].time);
   f.mixer.update(dt);
+  const moved = V(), objRotation = f.obj.getWorldQuaternion(new THREE.Quaternion());
+  LOCO.forEach((k, i) => {
+    const a = f.actions[k], w = a.getEffectiveWeight();
+    if (!a.isRunning() || w <= 0) return;
+    const [dx, dz] = travelBetween(f.travel[k], before[i], a.time);
+    moved.add(V(dx, 0, dz).applyQuaternion(objRotation).multiplyScalar(w));
+  });
+  f.root.position.add(moved);
+  f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
+  const r = Math.hypot(f.root.position.x, f.root.position.z);
+  if (r > LIMIT) f.root.position.multiplyScalar(LIMIT / r);
+}
+
+function travelAt(tr, t) {
+  const { times, x, z } = tr;
+  if (t <= times[0]) return [x[0], z[0]];
+  for (let i = 1; i < times.length; i++) {
+    if (t <= times[i]) {
+      const u = (t - times[i - 1]) / (times[i] - times[i - 1]);
+      return [x[i - 1] + (x[i] - x[i - 1]) * u, z[i - 1] + (z[i] - z[i - 1]) * u];
+    }
+  }
+  return [x[x.length - 1], z[z.length - 1]];
+}
+// Travel from t0 to t1 within a looping clip (t1 < t0 means it wrapped around).
+function travelBetween(tr, t0, t1) {
+  const [x0, z0] = travelAt(tr, t0), [x1, z1] = travelAt(tr, t1);
+  if (t1 >= t0) return [x1 - x0, z1 - z0];
+  const [xe, ze] = travelAt(tr, tr.dur);
+  return [xe - x0 + x1, ze - z0 + z1];
 }
 
 // ---------- IK pass (runs after both fighters are animated) ----------
@@ -516,13 +623,54 @@ const FOOT_CHAINS = { LeftFoot: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], RightFoot:
 const DOWN = V(0, -1, 0);
 const midpoint = (a, b) => a.getWorldPosition(V()).lerp(b.getWorldPosition(V()), 0.5);
 
+const UP = V(0, 1, 0), qTmp = new THREE.Quaternion();
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Whole-body motion layered on the clip: face the opponent square, lean into movement,
+// and move hips and shoulders with each procedural step so walking isn't legs-only.
+function bodyMotion(f, opp, dt, forward) {
+  const B = f.bones, mv = f.move;
+  // Strikes and grappling keep the clip's own rotation (the body turns into the punch).
+  const fade = (value, on) => THREE.MathUtils.clamp(value + (on ? dt : -dt) * 5, 0, 1);
+  const free = !mv?.locked && !f.ko;
+  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : 0;
+  // Footwork clips step along the clip's own forward, so the hips stay in the clip's stance while stepping.
+  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion) : 0;
+  f.obj.rotation.y = -f.stanceYaw * SQUARE_HIPS * f.hipSquare;
+  f.obj.updateMatrixWorld(true);
+  const w = f.squareWeight;
+  if (w <= 0.001) return;
+
+  // Twist the spine so the chest faces the opponent fully.
+  const toOpp = opp.bones.Hips.getWorldPosition(V()).sub(B.Hips.getWorldPosition(V()));
+  const err = THREE.MathUtils.clamp(wrapAngle(Math.atan2(toOpp.x, toOpp.z) - lineYaw(B.LeftArm, B.RightArm)), -1.1, 1.1) * w;
+  rotateWorld(B.Spine, qTmp.setFromAxisAngle(UP, err * 0.3));
+  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, err * 0.35));
+  rotateWorld(B.Spine2, qTmp.setFromAxisAngle(UP, err * 0.35));
+
+  // While a procedural (turning-in-place) foot is in the air: hips rise a little and shift over the standing foot, shoulders counter-rotate.
+  const stepping = f.feet.left.step ? f.feet.left : f.feet.right.step ? f.feet.right : null;
+  if (stepping) {
+    const s = Math.sin(Math.PI * Math.min(1, stepping.step.t)) * w;
+    const standing = (stepping === f.feet.left ? f.feet.right : f.feet.left).foot.getWorldPosition(V());
+    const hips = B.Hips.getWorldPosition(V());
+    const shift = standing.sub(hips).setY(0), len = shift.length();
+    if (len > 1e-3) hips.addScaledVector(shift, (Math.min(0.035, len) / len) * s);
+    hips.y += 0.018 * s;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.updateMatrixWorld(true);
+    rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, (stepping === f.feet.left ? 1 : -1) * 0.07 * s));
+  }
+}
+
 function applyIK(f, opp, dt) {
   const B = f.bones, mv = f.move;
   f.obj.updateMatrixWorld(true);
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
+  bodyMotion(f, opp, dt, forward);
 
   // Feet: plant and step while standing; free during kicks, grappling, getting up and knockouts.
-  const planted = !f.ko && !mv?.locked && mv?.anim !== 'kick';
+  const planted = !f.ko && !mv?.locked && mv?.anim !== 'kick' && !f.locomotion;
   f.feet.left.update(dt, planted, f.feet.right, forward);
   f.feet.right.update(dt, planted, f.feet.left, forward);
 
@@ -556,12 +704,17 @@ const clock = new THREE.Clock();
 const camTarget = V(0, 1.1, 0);
 function tick() {
   requestAnimationFrame(tick);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  simulate(Math.min(clock.getDelta(), 0.05));
+  renderer.render(scene, camera);
+}
+
+function simulate(dt) {
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
     if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
+    updateBars();
     applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     for (const [att, def] of [[you, cpu], [cpu, you]]) {
@@ -587,19 +740,19 @@ function tick() {
     s.m.scale.setScalar(1 + s.t * 12); s.m.material.opacity = 1 - s.t / 0.18;
     if (s.t > 0.18) { scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); sparks.splice(i, 1); }
   }
-  renderer.render(scene, camera);
 }
 tick();
 
 // ---------- Input & menu ----------
-const ATTACK_KEYS = { KeyJ: 'jab', KeyK: 'cross', KeyL: 'hook', KeyI: 'kick' };
+// Everything sits around WASD: Q/E/R/F strikes, C takedown, Space block, Shift sprint.
+const ATTACK_KEYS = { KeyQ: 'jab', KeyE: 'cross', KeyR: 'hook', KeyF: 'kick' };
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
   if (fighters.length !== 2 || e.repeat) return;
   if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
-  if (e.code === 'KeyU') attemptTakedown(fighters[0], fighters[1]);
-  if (e.code === 'KeyR') resetFight();
+  if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
+  if (e.code === 'Enter') resetFight();
   if (e.code === 'Escape') showMenu();
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -649,4 +802,8 @@ fightBtn.onclick = async () => {
 };
 
 // Debug hook for automated checks in the browser console.
-window.cageRivals = { fighters: () => fighters, startMove, attemptTakedown, takedownChance };
+// step(seconds) advances the game at 60 fps without waiting for real frames.
+window.cageRivals = {
+  fighters: () => fighters, startMove, attemptTakedown, takedownChance, keys,
+  step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
+};
