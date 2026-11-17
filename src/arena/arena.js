@@ -12,11 +12,16 @@ import { buildSeatingBowl } from './seating-bowl.js';
 import { buildSuites } from './suites.js';
 import { buildSeats } from './seats.js';
 import { buildPeople } from './people.js';
+import { createFightBackdrop } from './fight-backdrop.js';
 import { mergeStatic } from './merge-static.js';
 
-// `renderer` lets the people module pre-render its distant crowd; `quality`
-// 'low' swaps in the cheap chairs and fewer people for slower machines.
-export function createArena({ config = ARENA, brand = BRAND, renderer = null, quality = 'high' } = {}) {
+// Where the fight-mode backdrop is captured from: head height inside the cage.
+const BACKDROP_ORIGIN = new THREE.Vector3(0, 2.6, 0);
+
+// `renderer` lets the people module pre-render its distant crowd and lets fight
+// mode bake its backdrop. `tier` is one of the entries in src/quality.js; it
+// picks the chair models, the number of people and the backdrop's size.
+export function createArena({ config = ARENA, brand = BRAND, renderer = null, tier = null } = {}) {
   const path = createBowlPath(config.floor);
   const materials = createMaterials(brand);
   const group = new THREE.Group();
@@ -28,7 +33,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, qu
   const ringside = buildRingside(config, materials);
   const bowl = buildSeatingBowl(path, config, materials);
   const suites = buildSuites(path, config, materials);
-  const seating = buildSeats(path, config, materials, quality);
+  const seating = buildSeats(path, config, materials, tier?.chairs === 'cheap' ? 'low' : 'high');
   for (const part of [floor, ringside, bowl, suites, octagon, rig]) mergeStatic(part.group);
   group.add(floor.group, bowl.group, suites.group, seating.group, ringside.group, octagon.group, rig.group);
 
@@ -46,13 +51,61 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, qu
   let people = null;
   const peopleReady = buildPeople({
     cfg: config, mats: materials, seats: seating.seats, seatStride: seating.stride, stations: ringside.stations,
-    renderer, options: quality === 'low' ? { maxDetailed: 120, bowlOccupancy: 0 } : undefined,
+    renderer, options: tier?.people,
   }).then((result) => {
     people = result;
     collectGlow('people', result);
     group.add(result.group);
+    if (mode === 'fight') enterFight();
     return result;
   });
+
+  // ---- Modes -------------------------------------------------------------
+  // 'walkout' draws everything. 'fight' hides the seats and crowd in the
+  // stands and shows a baked image of them on the stands' bare structure.
+  let mode = 'walkout';
+  let backdrop = null;
+
+  const sceneRoot = () => {
+    let root = group;
+    while (root.parent) root = root.parent;
+    return root;
+  };
+
+  function partition() {
+    const structure = [];
+    const detail = [];
+    for (const part of [bowl.group, suites.group]) {
+      part.traverse((object) => {
+        if (!object.isMesh) return;
+        const seeThrough = [].concat(object.material).some((material) => material.transparent);
+        (object.isInstancedMesh || seeThrough ? detail : structure).push(object);
+      });
+    }
+    const floorSeats = [];
+    for (const mesh of seating.group.children) (mesh.userData.tier === 'floor' ? floorSeats : detail).push(mesh);
+    // The people module may keep its distant crowd in `far`.
+    const farPeople = people?.far ?? null;
+    if (farPeople) detail.push(farPeople);
+    const nearPeople = people ? (farPeople ? people.group.children.filter((child) => child !== farPeople) : [people.group]) : [];
+    const near = [floor.group, ringside.group, octagon.group, rig.group, ...floorSeats, ...nearPeople];
+    return { structure, detail, near };
+  }
+
+  function leaveFight() {
+    if (backdrop) backdrop.dispose();
+    backdrop = null;
+  }
+
+  function enterFight() {
+    leaveFight();
+    if (!renderer) return;
+    backdrop = createFightBackdrop({
+      renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
+    });
+    backdrop.bake(sceneRoot());
+    backdrop.apply(true);
+  }
 
   return {
     group,
@@ -64,6 +117,19 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, qu
     corners: octagon.corners,
     // Lets the fight code put a message on the LED boards round the cage.
     setApronMessage: octagon.setApronMessage ?? (() => {}),
+    // 'walkout' for the entrance and anything that shows the whole arena,
+    // 'fight' while the fight is on.
+    get mode() { return mode; },
+    setMode(next) {
+      if (next !== 'walkout' && next !== 'fight') return;
+      mode = next;
+      if (mode === 'fight') enterFight();
+      else leaveFight();
+    },
+    // Call after the lighting changes while in fight mode.
+    refreshBackdrop() {
+      if (backdrop) backdrop.bake(sceneRoot());
+    },
     // Every seat as [x, y, z, yaw], grouped by tier, and every ringside station.
     seats: seating.seats,
     seatStride: seating.stride,

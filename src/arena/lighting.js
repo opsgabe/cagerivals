@@ -72,6 +72,25 @@ export function createLighting(scene, renderer, arena, postFx) {
   const accentRed = spot(0xff2f6a, red.x * 2.2, rigY, red.z * 2.2, 0.5, 0.9, red.x * 1.6, 0, red.z * 1.6);
   const accentBlue = spot(0x2f6bff, blue.x * 2.2, rigY, blue.z * 2.2, 0.5, 0.9, blue.x * 1.6, 0, blue.z * 1.6);
 
+  // Which lights each quality tier may use. A light that is off costs nothing,
+  // so the cheaper tiers shade every pixel with fewer lights.
+  const lights = { hemi, sun, washA, washB, key, fill, spill, ringside, accentRed, accentBlue };
+  const ALLOWED = {
+    full: Object.keys(lights),
+    reduced: ['hemi', 'sun', 'washA', 'key', 'fill', 'ringside', 'spill'],
+    minimal: ['hemi', 'sun', 'washA', 'key', 'ringside'],
+  };
+  let lightSet = 'full';
+  let shadows = true;
+  function applyLightSet() {
+    for (const [name, light] of Object.entries(lights)) {
+      light.visible = light.intensity > 0 && ALLOWED[lightSet].includes(name);
+    }
+    key.castShadow = shadows;
+    // With the fills gone, lift the ambient a little so shapes still read.
+    if (lightSet === 'minimal' && current === 'fight') hemi.intensity = PRESETS.fight.hemi * 2.2;
+  }
+
   const m = arena.materials;
   let current = null;
 
@@ -107,6 +126,7 @@ export function createLighting(scene, renderer, arena, postFx) {
       if (typeof level === 'number') material.emissiveIntensity = level;
     }
     arena.beam.visible = p.beam;
+    applyLightSet();
     if (postFx) postFx.bloom.strength = p.bloom;
     if (fogChanged) {
       // Fog switching on or off changes the shaders, so materials must rebuild.
@@ -120,7 +140,12 @@ export function createLighting(scene, renderer, arena, postFx) {
     setPreset,
     // Re-apply the current preset, for parts that arrive after start-up.
     refresh: () => setPreset(current),
-    setShadows(on) { key.castShadow = on; },
+    // set is 'full', 'reduced' or 'minimal'.
+    setLightSet(set, castShadows) {
+      lightSet = ALLOWED[set] ? set : 'full';
+      shadows = castShadows;
+      if (current) setPreset(current);
+    },
     toggle: () => setPreset(current === 'house' ? 'fight' : 'house'),
     get preset() { return current; },
     names: Object.keys(PRESETS),

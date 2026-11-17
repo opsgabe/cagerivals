@@ -1,63 +1,98 @@
 // Entry point: renderer, arena, lighting, camera and the render loop.
-// Keys: 1-6 switch viewpoint, L switches lighting, B switches bloom. Drag to look.
-// The same choices can be set in the URL: ?view=upper&light=fight
-// ?quality=low turns off bloom and shadows for slower machines.
+//
+// Keys: 1-6 viewpoint, L lighting, B glow, M walkout or fight mode, F frame counter.
+// The same choices can be set in the URL:
+//   ?view=upper&light=fight&mode=fight&fps=1
+//   ?quality=high|medium|lite   overrides the automatic choice for this machine
+//   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks
 
 import * as THREE from 'three';
 import { createArena } from './arena/arena.js';
 import { createLighting } from './arena/lighting.js';
 import { createCameraRig } from './arena/camera-views.js';
 import { createPostFx } from './arena/post-fx.js';
+import { TARGET_FPS, chooseTier, createGovernor } from './quality.js';
 
 const container = document.getElementById('stage');
 const hint = document.getElementById('hint');
+const controls = document.getElementById('controls');
 
 const params = new URLSearchParams(window.location.search);
-const lowQuality = params.get('quality') === 'low';
 const TONES = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const tier = chooseTier(renderer, params.get('quality'));
+const basePixelRatio = Math.min(window.devicePixelRatio, tier.maxPixelRatio);
+renderer.setPixelRatio(basePixelRatio);
 renderer.toneMapping = TONES[params.get('tone')] ?? THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = !lowQuality;
+renderer.shadowMap.enabled = tier.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.2, 400);
 
-const arena = createArena({ renderer, quality: lowQuality ? 'low' : 'high' });
+const arena = createArena({ renderer, tier });
 scene.add(arena.group);
 
 const postFx = createPostFx(renderer, scene, camera);
-postFx.enabled = !lowQuality && params.get('bloom') !== 'off';
+postFx.enabled = tier.bloom && params.get('bloom') !== 'off';
 const lighting = createLighting(scene, renderer, arena, postFx);
+lighting.setLightSet(tier.lightSet, tier.shadows);
 const cameraRig = createCameraRig(camera, renderer.domElement);
 
 lighting.setPreset(lighting.names.includes(params.get('light')) ? params.get('light') : 'house');
 cameraRig.setView(cameraRig.names.includes(params.get('view')) ? params.get('view') : 'overview');
-// Free camera for close-up checks: ?cam=x,y,z&target=x,y,z
 const triple = (name) => (params.get(name) ?? '').split(',').map(Number);
 if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('cam'), ...triple('target')].some(Number.isNaN)) {
   cameraRig.setCustom(triple('cam'), triple('target'));
 }
 if (Number(params.get('fov')) > 0) camera.fov = Number(params.get('fov'));
 
-arena.peopleReady.then(() => {
-  lighting.refresh();
-  document.documentElement.dataset.people = 'ready';
-  refreshUi();
+// Keeps the frame rate on target by lowering the drawing resolution when needed.
+function resize() {
+  const { clientWidth, clientHeight } = container;
+  renderer.setSize(clientWidth, clientHeight);
+  postFx.setSize(clientWidth, clientHeight);
+  camera.aspect = clientWidth / clientHeight;
+  camera.updateProjectionMatrix();
+}
+const governor = createGovernor({
+  tier,
+  applyScale(scale) {
+    renderer.setPixelRatio(basePixelRatio * scale);
+    resize();
+  },
 });
+window.addEventListener('resize', resize);
+resize();
 
+// Walkout mode shows everything at 30 frames a second; fight mode drops the
+// far stands to a baked backdrop and aims for 60.
+function setMode(mode) {
+  arena.setMode(mode);
+  governor.setTarget(TARGET_FPS[arena.mode]);
+}
+function setLighting(change) {
+  change();
+  arena.refreshBackdrop();
+}
+
+let showFps = params.get('fps') === '1';
 function describe() {
-  hint.textContent =
-    `${arena.seatCount.toLocaleString('en-US')} seats | ${arena.peopleCount.toLocaleString('en-US')} people | ` +
-    `view: ${cameraRig.view} (1-${cameraRig.names.length}) | ` +
-    `lights: ${lighting.preset} (L) | bloom: ${postFx.enabled ? 'on' : 'off'} (B) | drag to look`;
+  const parts = [
+    `${arena.seatCount.toLocaleString('en-US')} seats`,
+    `${arena.peopleCount.toLocaleString('en-US')} people`,
+    `view: ${cameraRig.view}`,
+    `lights: ${lighting.preset}`,
+    `mode: ${arena.mode}`,
+    `quality: ${tier.label}`,
+  ];
+  if (showFps) parts.push(`${governor.fps} fps (target ${governor.target})`, `resolution ${Math.round(governor.scale * 100)}%`);
+  hint.textContent = parts.join(' | ');
 }
 
 // On-screen buttons for the same actions as the keys, so it works on touch.
-const controls = document.getElementById('controls');
 const buttons = [];
 function addButton(label, isOn, action) {
   const button = document.createElement('button');
@@ -71,41 +106,50 @@ function addButton(label, isOn, action) {
   buttons.push({ button, isOn });
 }
 for (const name of cameraRig.names) addButton(name, () => cameraRig.view === name, () => cameraRig.setView(name));
-addButton('fight lights', () => lighting.preset === 'fight', () => lighting.toggle());
+addButton('fight lights', () => lighting.preset === 'fight', () => setLighting(() => lighting.toggle()));
+addButton('fight mode', () => arena.mode === 'fight', () => setMode(arena.mode === 'fight' ? 'walkout' : 'fight'));
 addButton('glow', () => postFx.enabled, () => { postFx.enabled = !postFx.enabled; });
 
 function refreshUi() {
   describe();
   for (const { button, isOn } of buttons) button.setAttribute('aria-pressed', String(isOn()));
 }
-refreshUi();
 
 window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
   const index = Number(event.key) - 1;
   if (index >= 0 && index < cameraRig.names.length) cameraRig.setView(cameraRig.names[index]);
-  else if (event.key.toLowerCase() === 'l') lighting.toggle();
-  else if (event.key.toLowerCase() === 'b') postFx.enabled = !postFx.enabled;
+  else if (key === 'l') setLighting(() => lighting.toggle());
+  else if (key === 'b') postFx.enabled = !postFx.enabled;
+  else if (key === 'm') setMode(arena.mode === 'fight' ? 'walkout' : 'fight');
+  else if (key === 'f') showFps = !showFps;
   else return;
   refreshUi();
 });
 
-function resize() {
-  const { clientWidth, clientHeight } = container;
-  renderer.setSize(clientWidth, clientHeight);
-  postFx.setSize(clientWidth, clientHeight);
-  camera.aspect = clientWidth / clientHeight;
-  camera.updateProjectionMatrix();
-}
-window.addEventListener('resize', resize);
-resize();
+arena.peopleReady.then(() => {
+  lighting.refresh();
+  arena.refreshBackdrop();
+  document.documentElement.dataset.people = 'ready';
+  refreshUi();
+});
+
+setMode(params.get('mode') === 'fight' ? 'fight' : 'walkout');
+refreshUi();
 
 let reported = false;
+let lastShownFps = -1;
 const timer = new THREE.Timer();
-renderer.setAnimationLoop(() => {
-  timer.update();
+renderer.setAnimationLoop((now) => {
+  if (!governor.shouldDraw(now)) return;
+  timer.update(now);
   cameraRig.update();
   arena.update(timer.getElapsed());
   postFx.render();
+  if (showFps && governor.fps !== lastShownFps) {
+    lastShownFps = governor.fps;
+    describe();
+  }
   if (!reported) {
     reported = true;
     renderer.info.autoReset = false;
@@ -117,7 +161,7 @@ renderer.setAnimationLoop(() => {
     renderer.info.autoReset = true;
     console.info(
       `[arena] seats=${arena.seatCount} drawCalls=${calls} triangles=${triangles} ` +
-      `textures=${textures} programs=${programs}`,
+      `textures=${textures} programs=${programs} mode=${arena.mode} quality=${tier.label}`,
     );
     document.documentElement.dataset.ready = 'true';
   }

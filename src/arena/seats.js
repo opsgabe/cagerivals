@@ -152,7 +152,9 @@ export function buildSeats(path, cfg, mats, quality = 'high') {
   const add = (tierId, kind, colour, chunks) => {
     for (const { data, shade } of chunks) {
       if (data.length === 0) continue;
-      group.add(instancedSeats(chairs[kind], data, colour, shade));
+      const mesh = instancedSeats(chairs[kind], data, colour, shade);
+      mesh.userData.tier = tierId;
+      group.add(mesh);
       seats.push({ tier: tierId, kind, data });
       total += data.length / STRIDE;
     }
