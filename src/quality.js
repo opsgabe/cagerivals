@@ -48,6 +48,8 @@ export function chooseTier(renderer, requested) {
   const strong = /nvidia|geforce|rtx|gtx|radeon rx|apple m\d|apple gpu|arc\b/.test(name);
   const fair = /iris|xe graphics|radeon|apple/.test(name);
   if (software) return TIERS.medium;
+  // Phones and tablets have little memory to spare, whatever their graphics chip.
+  if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) return TIERS.lite;
   if (strong && cores >= 6) return TIERS.high;
   if (strong || (fair && cores >= 8)) return TIERS.high;
   if (fair) return TIERS.medium;
