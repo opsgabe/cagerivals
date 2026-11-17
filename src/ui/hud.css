@@ -1,0 +1,377 @@
+/* Fight HUD. Everything here lets clicks and taps through to the canvas. */
+
+.cr-hud {
+  --cr-gold: #e8b23a;
+  --cr-red: #d0202e;
+  --cr-blue: #1e5bd8;
+  --cr-text: #eef0f6;
+  --cr-track: rgba(8, 10, 15, 0.78);
+
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  color: var(--cr-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cr-hud[hidden] {
+  display: none;
+}
+
+.cr-hud *,
+.cr-hud *::before,
+.cr-hud *::after {
+  box-sizing: border-box;
+}
+
+/* Until show() and the first render(), only the notice line can be seen. */
+.cr-hud:not(.cr-hud-live) .cr-hud-top,
+.cr-hud:not(.cr-hud-live) .cr-hud-msg {
+  visibility: hidden;
+}
+
+.cr-hud:not(.cr-hud-live) .cr-hud-help {
+  display: none;
+}
+
+/* ---- Bars ---- */
+
+.cr-hud-top {
+  width: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.cr-bar {
+  min-width: 0;
+}
+
+.cr-bar-name {
+  margin-bottom: 4px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.cr-bar-blue .cr-bar-name {
+  text-align: right;
+}
+
+.cr-bar-who {
+  text-transform: uppercase;
+}
+
+.cr-bar-stats {
+  color: #cdd2df;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.cr-bar-track,
+.cr-bar-stamina {
+  position: relative;
+  overflow: hidden;
+  background: var(--cr-track);
+}
+
+/* The health bar carries its corner colour as a block at the outer end. */
+.cr-bar-track {
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 3px;
+}
+
+.cr-bar-red .cr-bar-track {
+  border-left: 7px solid var(--cr-red);
+}
+
+.cr-bar-blue .cr-bar-track {
+  border-right: 7px solid var(--cr-blue);
+}
+
+.cr-bar-fill,
+.cr-bar-ghost,
+.cr-bar-sfill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+}
+
+/* Blue is the mirror image: full at the right edge, emptying from the centre. */
+.cr-bar-blue .cr-bar-fill,
+.cr-bar-blue .cr-bar-ghost,
+.cr-bar-blue .cr-bar-sfill {
+  transform-origin: right center;
+}
+
+.cr-bar-fill {
+  background: linear-gradient(#f6d37a, var(--cr-gold) 55%, #c08a1c);
+  transition: transform 0.15s linear;
+}
+
+/* A pale copy that follows late, so a hit shows how much it took. */
+.cr-bar-ghost {
+  background: rgba(244, 241, 230, 0.85);
+  transition: transform 0.5s ease-out 0.3s;
+}
+
+.cr-bar-stamina {
+  height: 8px;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 2px;
+}
+
+.cr-bar-sfill {
+  background: #6fd0ff;
+  transition: transform 0.1s linear;
+}
+
+.cr-bar-tired .cr-bar-sfill {
+  background: #ff7a3f;
+}
+
+/* Maximum stamina lost for the rest of the fight, at the end near the centre. */
+.cr-bar-lost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 0;
+  background: repeating-linear-gradient(45deg, #666c7c 0 3px, #20232c 3px 6px);
+}
+
+.cr-bar-blue .cr-bar-lost {
+  right: auto;
+  left: 0;
+}
+
+/* ---- Round and clock ---- */
+
+/* The clock keeps its place between the bars even when there is no clock. */
+.cr-hud-clock {
+  min-width: clamp(36px, 7vw, 110px);
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  visibility: hidden;
+}
+
+.cr-hud-live .cr-hud-clock-on {
+  visibility: visible;
+}
+
+.cr-hud-round {
+  color: var(--cr-gold);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+.cr-hud-time {
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Message line ---- */
+
+.cr-hud-msg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30%;
+  padding: 0 12px;
+  text-align: center;
+  text-shadow: 0 4px 14px #000, 0 0 3px #000;
+}
+
+.cr-hud-msg-main {
+  font-size: clamp(34px, min(9vw, 13vh), 68px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+}
+
+.cr-hud-msg[data-tone="win"] .cr-hud-msg-main {
+  color: var(--cr-gold);
+}
+
+.cr-hud-msg[data-tone="count"] .cr-hud-msg-main {
+  font-size: clamp(56px, min(14vw, 20vh), 104px);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-hud-msg-sub {
+  margin-top: 4px;
+  font-size: clamp(16px, 4.4vw, 22px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.cr-hud-msg-hint {
+  margin-top: 8px;
+  font-size: clamp(15px, 4vw, 20px);
+  font-weight: 600;
+}
+
+.cr-hud-msg-sub:empty,
+.cr-hud-msg-hint:empty {
+  display: none;
+}
+
+.cr-hud-meter {
+  display: none;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.cr-hud-meter-on {
+  display: flex;
+}
+
+.cr-hud-meter-cell {
+  width: clamp(16px, 5vw, 24px);
+  height: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 2px;
+  background: rgba(8, 10, 15, 0.7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+
+.cr-hud-meter-full {
+  border-color: var(--cr-gold);
+  background: var(--cr-gold);
+}
+
+/* ---- Notice and key help ---- */
+
+.cr-hud-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.cr-hud-notice {
+  max-width: 100%;
+  padding: 7px 14px;
+  border: 1px solid rgba(232, 178, 58, 0.55);
+  border-radius: 999px;
+  background: rgba(5, 6, 10, 0.72);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+.cr-hud-notice[hidden] {
+  display: none;
+}
+
+.cr-hud-help {
+  max-width: min(1240px, 100%);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(5, 6, 10, 0.6);
+  color: #d7dbe6;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cr-hud-help-label {
+  color: var(--cr-gold);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cr-key {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-right: 2px;
+  padding: 0 5px;
+  border: 1px solid rgba(215, 219, 230, 0.5);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: rgba(30, 33, 43, 0.9);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* Small screens have no keyboard to explain, and no room for the strip. */
+@media (max-width: 700px), (max-height: 480px) {
+  .cr-hud-help {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .cr-hud {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .cr-hud-top {
+    gap: 8px;
+  }
+
+  .cr-bar-name {
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+
+  .cr-bar-track {
+    height: 14px;
+  }
+
+  .cr-bar-stamina {
+    height: 6px;
+  }
+
+  .cr-hud-round {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .cr-hud-time {
+    font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-bar-fill,
+  .cr-bar-ghost,
+  .cr-bar-sfill {
+    transition: none;
+  }
+}
