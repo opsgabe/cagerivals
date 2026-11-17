@@ -17,9 +17,10 @@ export const TIERS = {
     people: { maxDetailed: 220 },
   },
   lite: {
-    label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.5,
+    label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.4,
     bloom: false, shadows: false, lightSet: 'minimal', backdropSize: 1024,
     people: { maxDetailed: 60 }, thinSeats: true,
+    fightDome: true, // in a fight the stands are one plain dome with a picture on it
   },
 };
 
@@ -48,6 +49,8 @@ export function chooseTier(renderer, requested) {
   const strong = /nvidia|geforce|rtx|gtx|radeon rx|apple m\d|apple gpu|arc\b/.test(name);
   const fair = /iris|xe graphics|radeon|apple/.test(name);
   if (software) return TIERS.medium;
+  // Entry-level Intel graphics (UHD or HD, as in an N100 or N200) in a small chip.
+  if (/intel/.test(name) && /\buhd\b|hd graphics/.test(name) && cores <= 8) return TIERS.lite;
   // Phones and tablets have little memory to spare, whatever their graphics chip.
   if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) return TIERS.lite;
   if (strong && cores >= 6) return TIERS.high;
@@ -61,6 +64,8 @@ export function chooseTier(renderer, requested) {
 // drawing resolution when frames take too long.
 export function createGovernor({ tier, applyScale }) {
   let targetFps = TARGET_FPS.walkout;
+  let wanted = targetFps; // what the page asked for; targetFps can be lower, see below
+  let halved = false; // true once the lowest resolution still could not hold the rate
   let scale = 1;
   let lastDraw = 0;
   let slow = 0;
@@ -74,7 +79,8 @@ export function createGovernor({ tier, applyScale }) {
     get fps() { return measuredFps; },
     get target() { return targetFps; },
     setTarget(fps) {
-      targetFps = fps;
+      wanted = fps;
+      targetFps = halved ? Math.min(fps, TARGET_FPS.walkout) : fps;
       slow = fast = 0;
     },
     // Call every animation frame with the time in milliseconds. Returns true
@@ -105,6 +111,12 @@ export function createGovernor({ tier, applyScale }) {
         scale = Math.max(tier.minScale, scale - 0.1);
         slow = 0;
         applyScale(scale);
+      } else if (slow >= 60 && scale <= tier.minScale && !halved && wanted > TARGET_FPS.walkout) {
+        // A full second of slow frames at the lowest resolution: this machine
+        // cannot do the fast rate, so hold the slower one for the rest of the visit.
+        halved = true;
+        targetFps = TARGET_FPS.walkout;
+        slow = fast = 0;
       } else if (fast >= 240 && scale < 1) {
         scale = Math.min(1, scale + 0.05);
         fast = 0;

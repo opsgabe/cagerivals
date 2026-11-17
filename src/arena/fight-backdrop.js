@@ -38,7 +38,11 @@ const FRAGMENT = /* glsl */ `
 
 // `structure` is a list of meshes that stay visible and receive the image;
 // `detail` is hidden in fight mode; `near` is hidden only while baking.
-export function createFightBackdrop({ renderer, size, origin, structure, detail, near }) {
+// With `dome` ({ parent }), the structure is hidden too and the image is shown
+// on one plain sphere around the cage instead: the cheapest picture of the
+// stands, for machines that cannot draw the real structure at speed. The
+// picture is then flat, so close parallax from the stands is lost.
+export function createFightBackdrop({ renderer, size, origin, structure, detail, near, dome = null }) {
   const target = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
   const camera = new THREE.CubeCamera(0.5, 250, target);
   camera.position.copy(origin);
@@ -54,6 +58,27 @@ export function createFightBackdrop({ renderer, size, origin, structure, detail,
   const original = new Map(structure.map((mesh) => [mesh, mesh.material]));
   let active = false;
   let baked = false;
+
+  // The sphere reaches just past the farthest part of the stands, so everything
+  // that is still drawn for real (the floor, the cage) is inside it.
+  let domeMesh = null;
+  if (dome) {
+    const bounds = new THREE.Box3();
+    for (const mesh of structure) bounds.expandByObject(mesh);
+    let radius = 0;
+    for (const x of [bounds.min.x, bounds.max.x]) {
+      for (const y of [bounds.min.y, bounds.max.y]) {
+        for (const z of [bounds.min.z, bounds.max.z]) radius = Math.max(radius, origin.distanceTo(new THREE.Vector3(x, y, z)));
+      }
+    }
+    domeMesh = new THREE.Mesh(new THREE.SphereGeometry(Math.min(Math.max(radius, 20), 300), 32, 16), material);
+    domeMesh.name = 'fight-backdrop-dome';
+    domeMesh.position.copy(origin);
+    domeMesh.frustumCulled = false;
+    domeMesh.visible = false;
+    material.side = THREE.BackSide;
+    dome.parent.add(domeMesh);
+  }
 
   const setVisible = (objects, visible) => {
     for (const object of objects) object.visible = visible;
@@ -75,6 +100,11 @@ export function createFightBackdrop({ renderer, size, origin, structure, detail,
   function apply(on) {
     active = on;
     setVisible(detail, !on);
+    if (domeMesh) {
+      setVisible(structure, !on);
+      domeMesh.visible = on;
+      return;
+    }
     for (const mesh of structure) mesh.material = on ? material : original.get(mesh);
   }
 
@@ -85,6 +115,10 @@ export function createFightBackdrop({ renderer, size, origin, structure, detail,
     get baked() { return baked; },
     dispose() {
       apply(false);
+      if (domeMesh) {
+        domeMesh.removeFromParent();
+        domeMesh.geometry.dispose();
+      }
       target.dispose();
       material.dispose();
     },
