@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octagon Fight</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,Arial,sans-serif;color:#fff}
+  canvas{display:block}
+  #hud{position:fixed;top:12px;left:0;right:0;display:none;justify-content:space-between;padding:0 24px;pointer-events:none}
+  .bar{width:38vw}
+  .bar .name{font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px}
+  .bar .track{height:18px;background:#333;border:2px solid #fff}
+  .bar .fill{height:100%;background:linear-gradient(#ffd23f,#e0a800);transition:width .15s}
+  #cpuBar{text-align:right} #cpuBar .fill{margin-left:auto}
+  #msg{position:fixed;top:38%;width:100%;text-align:center;font-size:64px;font-weight:900;text-shadow:0 4px 12px #000;pointer-events:none}
+  #msg small{display:block;font-size:20px;font-weight:600}
+  #help{position:fixed;bottom:10px;width:100%;text-align:center;font-size:13px;opacity:.8;display:none}
+  #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.75)}
+  #menu h1{font-size:44px;margin:0 0 20px;letter-spacing:3px}
+  .corners{display:flex;gap:28px}
+  .corner{background:#151515;border-top:6px solid;padding:16px 20px;min-width:240px}
+  .corner h2{margin:0 0 12px;font-size:18px}
+  .corner label{display:block;font-size:13px;margin:8px 0 3px;opacity:.8}
+  .corner select{width:100%;padding:6px;background:#222;color:#fff;border:1px solid #555}
+  #fight{margin-top:22px;padding:12px 48px;font-size:22px;font-weight:900;background:#c0182b;color:#fff;border:0;cursor:pointer}
+  #fight:disabled{opacity:.5}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div class="bar" id="youBar"><div class="name">You</div><div class="track"><div class="fill"></div></div></div>
+  <div class="bar" id="cpuBar"><div class="name">CPU</div><div class="track"><div class="fill"></div></div></div>
+</div>
+<div id="msg"></div>
+<div id="help">W/S forward/back · A/D circle · J jab · K cross · L hook · I kick · hold Space block · R rematch · Esc change fighters</div>
+<div id="menu">
+  <h1>OCTAGON FIGHT</h1>
+  <div class="corners">
+    <div class="corner" id="redCorner" style="border-color:#c0182b"><h2>You (red corner)</h2></div>
+    <div class="corner" id="blueCorner" style="border-color:#1d4fd6"><h2>CPU (blue corner)</h2></div>
+  </div>
+  <button id="fight">FIGHT</button>
+</div>
+<script type="module" src="src/game.js"></script>
+</body>
+</html>
