@@ -124,7 +124,8 @@ export function createLighting(scene, renderer, arena, postFx) {
       const level = material.userData.intensity?.[name];
       if (typeof level === 'number') material.emissiveIntensity = level;
     }
-    arena.beam.visible = p.beam;
+    // The light beams are large see-through shapes, which cost a lot to fill on weak graphics.
+    arena.beam.visible = p.beam && lightSet !== 'minimal';
     applyLightSet();
     if (postFx) postFx.bloom.strength = p.bloom;
     if (fogChanged) {
