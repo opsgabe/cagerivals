@@ -101,6 +101,17 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     return { structure, detail, near };
   }
 
+  // The backdrop is a picture of the arena only. Anything else in the scene
+  // (fighters, effects) is hidden while it is taken, so it is not painted
+  // onto the stands. Lights stay on.
+  function bakeBackdrop() {
+    const root = sceneRoot();
+    const hidden = root.children.filter((child) => child !== group && !child.isLight && child.visible);
+    for (const child of hidden) child.visible = false;
+    backdrop.bake(root);
+    for (const child of hidden) child.visible = true;
+  }
+
   function leaveFight() {
     if (backdrop) backdrop.dispose();
     backdrop = null;
@@ -112,7 +123,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     backdrop = createFightBackdrop({
       renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
     });
-    backdrop.bake(sceneRoot());
+    bakeBackdrop();
     backdrop.apply(true);
   }
 
@@ -137,7 +148,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     },
     // Call after the lighting changes while in fight mode.
     refreshBackdrop() {
-      if (backdrop) backdrop.bake(sceneRoot());
+      if (backdrop) bakeBackdrop();
     },
     // Every seat as [x, y, z, yaw], grouped by tier, and every ringside station.
     seats: seating.seats,
