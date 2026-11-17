@@ -19,7 +19,7 @@ export const TIERS = {
   lite: {
     label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.5,
     bloom: false, shadows: false, lightSet: 'minimal', backdropSize: 1024,
-    people: { maxDetailed: 60 },
+    people: { maxDetailed: 60 }, thinSeats: true,
   },
 };
 

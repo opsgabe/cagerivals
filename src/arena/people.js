@@ -6,6 +6,8 @@
 //   buildPeople({ cfg, mats, seats, seatStride, stations, renderer, options }) returns a promise of
 //     { group, far, count, update(seconds), setBrightness(level), info }
 //   `far` is the mesh of flat cards in the stands, or null; fight mode hides it.
+//   `covered` lists the stands' seats that have a card in front of them, as
+//   [index into `seats`, seat number] pairs, so their chairs can be left out.
 //   `seats` is the seat list from seats.js: [{ tier, kind, data }], where data
 //   holds x, y, z, yaw per seat and `kind` names the chair in chairs.js.
 //   `stations` is the list from ringside.js.
@@ -116,7 +118,7 @@ export async function buildPeople({
 } = {}) {
   const group = new THREE.Group();
   group.name = 'people';
-  const result = { group, far: null, count: 0, update() {}, setBrightness() {}, info: {} };
+  const result = { group, far: null, covered: [], count: 0, update() {}, setBrightness() {}, info: {} };
   try {
     await fill(result, { seats, seatStride, stations, renderer, options: { ...DEFAULTS, ...(options ?? {}) } });
   } catch (error) {
@@ -198,7 +200,7 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
       const o = i * seatStride;
       const [x, y, z, yaw] = chunk.data.subarray(o, o + 4);
       if (isViewSeat(x, y, z)) continue;
-      const seat = { x, y, z, yaw, kind: chunk.kind, tier: chunk.tier, id, pick: 0, order: 0 };
+      const seat = { x, y, z, yaw, kind: chunk.kind, tier: chunk.tier, chunk: chunkIndex, index: i, id, pick: 0, order: 0 };
       if (close && crowd.length > 0) {
         let pick = Math.floor(hash(id, 2) * crowd.length);
         for (let tries = 0; tries < 4 && crowd.length > 2 && (pick === last || pick === before); tries++) {
@@ -293,6 +295,8 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
       if (built) {
         group.add(...Object.values(built.meshes));
         result.far = built.meshes.stands ?? null;
+        // Which seats in the stands sit behind a card: [chunk index, seat index] pairs.
+        result.covered = groups.stands.map((seat) => [seat.chunk, seat.index]);
         cards = built.count;
         result.setBrightness = built.setBrightness;
       }

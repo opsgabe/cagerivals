@@ -10,7 +10,7 @@ import { buildEventFloor } from './event-floor.js';
 import { buildRingside } from './ringside.js';
 import { buildSeatingBowl } from './seating-bowl.js';
 import { buildSuites } from './suites.js';
-import { buildSeats } from './seats.js';
+import { buildSeats, dropSeats } from './seats.js';
 import { buildPeople } from './people.js';
 import { createFightBackdrop } from './fight-backdrop.js';
 import { mergeStatic } from './merge-static.js';
@@ -56,6 +56,15 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     people = result;
     collectGlow('people', result);
     group.add(result.group);
+    // On slow machines, chairs hidden behind a spectator are not drawn.
+    if (tier?.thinSeats) {
+      const byChunk = new Map();
+      for (const [chunk, index] of result.covered ?? []) {
+        if (!byChunk.has(chunk)) byChunk.set(chunk, []);
+        byChunk.get(chunk).push(index);
+      }
+      for (const [chunk, indices] of byChunk) dropSeats(seating.group.children[chunk], indices);
+    }
     if (mode === 'fight') enterFight();
     return result;
   });

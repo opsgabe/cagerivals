@@ -134,6 +134,28 @@ function instancedSeats(chair, data, colour, shadeOf) {
   return mesh;
 }
 
+// Stops drawing the given seats of one seat mesh, by moving the seats that
+// stay to the front of its instance list and shortening the list. Used on
+// slow machines for chairs that are hidden behind a spectator anyway.
+export function dropSeats(mesh, indices) {
+  const drop = new Set(indices);
+  if (drop.size === 0) return;
+  const matrices = mesh.instanceMatrix.array;
+  const colours = mesh.instanceColor ? mesh.instanceColor.array : null;
+  let kept = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    if (drop.has(i)) continue;
+    if (kept !== i) {
+      matrices.copyWithin(kept * 16, i * 16, i * 16 + 16);
+      if (colours) colours.copyWithin(kept * 3, i * 3, i * 3 + 3);
+    }
+    kept++;
+  }
+  mesh.count = kept;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
 // Cheaper stand-ins for each chair model, used when quality is 'low'.
 const LOW_QUALITY_KIND = { ringside: 'floor', floor: 'floor', stadium: 'stadiumFar', stadiumFar: 'stadiumFar' };
 
