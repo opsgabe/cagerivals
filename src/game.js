@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { FootPlanter, lookAt, twoBoneIK } from './ik.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const smoothstep = THREE.MathUtils.smoothstep;
 
 // ---------- Roster & customization ----------
 const MODELS = [
@@ -12,10 +14,17 @@ const MODELS = [
 ];
 const SKINS = { Light: '#f1c9a5', Tan: '#d6a173', Olive: '#b98a5e', Brown: '#8d5a3b', Dark: '#5a3825' };
 const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
+const HEIGHTS = { 'Short (172 cm)': '1.72', 'Average (180 cm)': '1.80', 'Tall (190 cm)': '1.90' };
+// bulk = how much of BULK's muscle is applied; kg is the weight at 180 cm (scales with height²).
+const WEIGHTS = {
+  Lightweight: { bulk: 0.3, kg: 68 },
+  Middleweight: { bulk: 0.55, kg: 84 },
+  Heavyweight: { bulk: 0.9, kg: 108 },
+};
 const label = m => m.replace('Character_', '').replace(/_/g, ' ');
 const modelFolder = m => (m.includes('Female') ? 'female' : m.includes('Killer') ? 'killer' : 'male');
 
-// Thickness multipliers per bone: pushes the mesh out radially from each bone.
+// Extra thickness per bone at full bulk: pushes the mesh out radially from each bone.
 const BULK = {
   Spine: 1.15, Spine1: 1.3, Spine2: 1.38, Neck: 1.5, LeftShoulder: 1.3, RightShoulder: 1.3,
   LeftArm: 1.5, RightArm: 1.5, LeftForeArm: 1.35, RightForeArm: 1.35,
@@ -27,17 +36,29 @@ const CLIPS = {
   idle: 'stance/Fighting_Idle', move: 'stance/Bouncing_Fight_Idle', block: 'block/Standing_Block_Idle',
   jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', kick: 'kick/Mma_Kick',
   hitHead: 'hit/Head_Hit', hitBody: 'hit/Hit_To_Body', ko: 'ko/Knocked_Out', win: 'stance/Victory',
+  tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
+  getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
 };
 const LOOPING = new Set(['idle', 'move', 'block', 'win']);
+const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
 
-// dur = how long the move takes in game (clip is sped up/slowed to fit); hit = when damage lands.
+// Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
+// and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
+const STRIKE_SPEED = 1.5;
+const TARGET_DEPTH = 0.2;  // spacing estimate: target bone sits this far past the opponent's centre line
+const CONTACT = 0.2;       // a strike lands only if the fist/foot ends this close to the target bone
+const MIN_GAP = 0.6;       // bodies can't get closer than this
 const MOVES = {
-  jab:   { anim: 'jab',   dur: 0.45, hit: 0.2,  range: 1.2,  dmg: 5,  height: 1.5 },
-  cross: { anim: 'cross', dur: 0.6,  hit: 0.28, range: 1.25, dmg: 9,  height: 1.5 },
-  hook:  { anim: 'hook',  dur: 0.7,  hit: 0.33, range: 1.05, dmg: 12, height: 1.5 },
-  kick:  { anim: 'kick',  dur: 0.85, hit: 0.42, range: 1.45, dmg: 14, height: 1.0 },
+  jab:   { anim: 'jab',   limb: 'LeftHand',  hit: 0.15, dur: 0.4,  dmg: 5,  height: 1.5 },
+  cross: { anim: 'cross', limb: 'RightHand', hit: 0.25, dur: 0.55, dmg: 9,  height: 1.5 },
+  hook:  { anim: 'hook',  limb: 'LeftHand',  hit: 0.3,  dur: 0.65, dmg: 12, height: 1.5 },
+  kick:  { anim: 'kick',  limb: 'RightFoot', hit: 0.4,  dur: 0.8,  dmg: 14, height: 1.4 },
 };
-const HITS = { hitHead: { anim: 'hitHead', dur: 0.5 }, hitBody: { anim: 'hitBody', dur: 0.5 } };
+const HITS = { hitHead: { anim: 'hitHead', dur: 0.55 }, hitBody: { anim: 'hitBody', dur: 0.65 } };
+const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
+const STUFFED = { anim: 'hitBody', dur: 0.7, locked: true };
+const GET_UP = { anim: 'getUp', speed: 1.4, locked: true, immune: true };
+const STAND_UP = { anim: 'standUp', speed: 2.2, locked: true, immune: true };
 
 // ---------- Renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -80,7 +101,10 @@ for (let i = 0; i < 8; i++) {
 }
 
 // ---------- Loading ----------
-const loader = new FBXLoader();
+// The FBX files embed texture paths from the artist's PC; point them at our texture folder instead.
+const manager = new THREE.LoadingManager();
+manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? `assets/textures/characters/${decodeURIComponent(url).split(/[\\/]/).pop()}` : url));
+const loader = new FBXLoader(manager);
 const imgCache = {};
 const loadImg = name => imgCache[name] ??= new Promise((res, rej) => {
   const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `assets/textures/characters/${name}.png`;
@@ -121,17 +145,17 @@ function recolor(img, skinHex, clothHex) {
 }
 
 // Thicken the mesh in bind pose: each vertex moves away from the bones it is skinned to.
-function bulkUp(mesh) {
+function bulkUp(mesh, amount) {
   const { bones, boneInverses } = mesh.skeleton;
-  const bindPos = boneInverses.map(m => V(0, 0, 0).setFromMatrixPosition(m.clone().invert()));
+  const bindPos = boneInverses.map(m => V().setFromMatrixPosition(m.clone().invert()));
   const segs = bones.map((b, i) => {
     const f = BULK[boneKey(b)];
     if (!f) return null;
     const ci = bones.findIndex(c => c.parent === b);
-    return { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), f };
+    return { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), f: (f - 1) * amount };
   });
   const pos = mesh.geometry.attributes.position, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
-  const v = V(0, 0, 0), q = V(0, 0, 0), disp = V(0, 0, 0);
+  const v = V(), q = V(), disp = V();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
     disp.set(0, 0, 0);
@@ -139,7 +163,7 @@ function bulkUp(mesh) {
       const w = sw.getComponent(i, j), s = segs[si.getComponent(i, j)];
       if (!w || !s) continue;
       s.line.closestPointToPoint(v, true, q);
-      disp.addScaledVector(q.subVectors(v, q), (s.f - 1) * w);
+      disp.addScaledVector(q.subVectors(v, q), s.f * w);
     }
     v.add(disp).applyMatrix4(mesh.bindMatrixInverse);
     pos.setXYZ(i, v.x, v.y, v.z);
@@ -148,16 +172,20 @@ function bulkUp(mesh) {
   mesh.geometry.computeBoundingBox(); mesh.geometry.computeBoundingSphere();
 }
 
-// Fit a shared clip to one character: keep bone rotations, pin the hips in place
-// (the game moves fighters itself) and scale hip height to this character's legs.
-function fitClip(clip, hipsName, hipScale) {
+// Fit a shared clip to one character: keep bone rotations, scale hip height to this character's legs,
+// and pin the hips in place (the game moves fighters itself) unless the clip needs its root motion.
+function fitClip(clip, hipsName, hipScale, keepTravel) {
   const tracks = [];
   for (const t of clip.tracks) {
     if (t.name.endsWith('.scale')) continue;
     if (t.name.endsWith('.position')) {
       if (!t.name.startsWith(`${hipsName}.`)) continue;
       const tr = t.clone(), v = tr.values, x0 = v[0], z0 = v[2];
-      for (let i = 0; i < v.length; i += 3) { v[i] = x0 * hipScale; v[i + 1] *= hipScale; v[i + 2] = z0 * hipScale; }
+      for (let i = 0; i < v.length; i += 3) {
+        v[i] = (keepTravel ? v[i] - x0 : 0) * hipScale;
+        v[i + 1] *= hipScale;
+        v[i + 2] = (keepTravel ? v[i + 2] - z0 : 0) * hipScale;
+      }
       tracks.push(tr);
     } else tracks.push(t);
   }
@@ -168,6 +196,7 @@ async function buildFighter(cfg) {
   const [obj, img, clips] = await Promise.all([
     loader.loadAsync(`assets/models/characters/${modelFolder(cfg.model)}/${cfg.model}.fbx`), loadImg(cfg.model), loadClips(),
   ]);
+  const height = Number(cfg.height), weightClass = WEIGHTS[cfg.weight];
   const tex = recolor(img, cfg.skin, cfg.shorts);
   const bones = {};
   obj.traverse(o => {
@@ -175,24 +204,31 @@ async function buildFighter(cfg) {
     if (o.isSkinnedMesh) {
       o.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
       o.castShadow = true; o.frustumCulled = false;
-      bulkUp(o);
+      bulkUp(o, weightClass.bulk);
     }
   });
-  if (!bones.Hips || !bones.LeftHand || !bones.RightHand) throw new Error(`${cfg.model}: not a Mixamo rig`);
+  for (const k of ['Hips', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
+    'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'Spine1']) {
+    if (!bones[k]) throw new Error(`${cfg.model}: missing bone ${k}`);
+  }
   const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
-  obj.scale.setScalar(1.8 / h);
-  obj.position.y = -box.min.y * (1.8 / h);
+  obj.scale.setScalar(height / h);
+  obj.position.y = -box.min.y * (height / h);
   obj.animations = [];
 
   const root = new THREE.Group(); root.add(obj);
   scene.add(root);
   root.updateMatrixWorld(true);
 
+  // Bind pose faces +Z: remember which local axis is "forward" for the look-at bones.
+  const forwardLocal = {};
+  for (const k of ['Neck', 'Head']) forwardLocal[k] = V(0, 0, 1).applyQuaternion(bones[k].getWorldQuaternion(new THREE.Quaternion()).invert());
+
   const gloveMat = new THREE.MeshStandardMaterial({ color: cfg.gloves, roughness: 0.5 });
   for (const side of ['Left', 'Right']) {
     const hand = bones[`${side}Hand`], tip = bones[`${side}HandMiddle1`];
     const glove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), gloveMat);
-    glove.scale.set(1, 1.15, 1).divideScalar(hand.getWorldScale(V(0, 0, 0)).x);
+    glove.scale.set(1, 1.15, 1).divideScalar(hand.getWorldScale(V()).x);
     if (tip) glove.position.copy(tip.position).multiplyScalar(0.7);
     glove.castShadow = true;
     hand.add(glove);
@@ -204,20 +240,70 @@ async function buildFighter(cfg) {
   const mixer = new THREE.AnimationMixer(obj);
   const actions = {};
   for (const [key, clip] of Object.entries(clips)) {
-    const a = mixer.clipAction(fitClip(clip, hipsName, hipScale));
+    const a = mixer.clipAction(fitClip(clip, hipsName, hipScale, ROOT_MOTION.has(key)));
     if (!LOOPING.has(key)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
     actions[key] = a;
   }
-  return { root, obj, bones, mixer, actions, current: null, cfg };
+  const f = {
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0,
+    height, mass: weightClass.kg * (height / 1.8) ** 2,
+  };
+  measure(f, hipsName);
+  f.feet = {
+    left: new FootPlanter(bones.LeftUpLeg, bones.LeftLeg, bones.LeftFoot, f.footGround),
+    right: new FootPlanter(bones.RightUpLeg, bones.RightLeg, bones.RightFoot, f.footGround),
+  };
+  return f;
 }
 
-function play(f, name, restart = false, timeScale = 1) {
+// Measure, once per fighter: when each strike's limb is furthest forward and how far it reaches,
+// ankle height when standing, and the timing/travel of the takedown clips (fighter faces +Z at origin).
+function measure(f, hipsName) {
+  const { root, bones, mixer, actions } = f, p = V();
+  const sample = (key, steps, fn) => {
+    const a = actions[key], d = a.getClip().duration;
+    mixer.stopAllAction(); a.reset().play();
+    for (let i = 0; i <= steps; i++) { a.time = (d * i) / steps; mixer.update(0); root.updateMatrixWorld(true); fn(a.time); }
+  };
+  f.peaks = {};
+  for (const mv of Object.values(MOVES)) {
+    let best = { t: 0, reach: 0 };
+    sample(mv.anim, 60, t => {
+      const reach = bones[mv.limb].getWorldPosition(p).z;
+      if (reach > best.reach) best = { t, reach };
+    });
+    f.peaks[mv.anim] = best;
+  }
+  let ground = Infinity;
+  sample('idle', 20, () => { ground = Math.min(ground, bones.LeftFoot.getWorldPosition(p).y, bones.RightFoot.getWorldPosition(p).y); });
+  f.footGround = ground;
+  mixer.stopAllAction();
+
+  const hipsTrack = key => actions[key].getClip().tracks.find(t => t.name === `${hipsName}.position`);
+  const toWorld = bones.Hips.parent.getWorldScale(V()).x;
+  const att = hipsTrack('tdAtt'), vic = hipsTrack('tdVic');
+  const n = att.times.length, endZ = att.values[(n - 1) * 3 + 2];
+  let settle = n - 1;
+  for (let i = 0; i < n; i++) if (att.values[i * 3 + 2] >= endZ * 0.97) { settle = i; break; }
+  const vy0 = vic.values[1];
+  let impact = vic.times[vic.times.length - 1];
+  for (let i = 0; i < vic.times.length; i++) if (vic.values[i * 3 + 1] < vy0 * 0.45) { impact = vic.times[i]; break; }
+  f.td = {
+    settle: att.times[settle],
+    impact,
+    forward: att.values[settle * 3 + 2] * toWorld,                     // how far the attacker drives in
+    back: -vic.values[Math.min(settle, vic.times.length - 1) * 3 + 2] * toWorld, // how far the victim is driven back
+  };
+}
+
+function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
   const next = f.actions[name];
   next.timeScale = timeScale;
   if (f.current === name && !restart) return;
   const prev = f.actions[f.current];
+  if (prev && prev !== next && fade === 0) prev.stop();
   next.reset().setEffectiveWeight(1).play();
-  if (prev && prev !== next) next.crossFadeFrom(prev, 0.12, false);
+  if (prev && prev !== next && fade > 0) next.crossFadeFrom(prev, fade, false);
   f.current = name;
 }
 
@@ -225,28 +311,49 @@ function play(f, name, restart = false, timeScale = 1) {
 const keys = new Set();
 const hud = document.getElementById('hud'), msg = document.getElementById('msg'), help = document.getElementById('help');
 const menu = document.getElementById('menu'), fightBtn = document.getElementById('fight');
-let fighters = [], over = false, shake = 0;
+let fighters = [], over = false, shake = 0, flashTimer;
 const sparks = [];
+
+function flash(text) {
+  if (over) return;
+  msg.innerHTML = text; clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => !over && (msg.innerHTML = ''), 800);
+}
 
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false });
+    Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null });
     f.root.position.set(0, 0, i ? 2 : -2);
-    play(f, 'idle', true);
+    f.root.rotation.y = i ? Math.PI : 0;
+    for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
+    play(f, 'idle', true, 1, 0);
   });
-  over = false; msg.innerHTML = 'FIGHT!'; setTimeout(() => !over && (msg.innerHTML = ''), 900);
+  over = false; flash('FIGHT!');
   updateBars();
 }
 function updateBars() {
   document.querySelector('#youBar .fill').style.width = `${fighters[0].hp}%`;
   document.querySelector('#cpuBar .fill').style.width = `${fighters[1].hp}%`;
 }
-function setMove(f, move) {
+function setMove(f, move, fade = 0.12) {
   f.move = move; f.t = 0; f.hitDone = false;
-  play(f, move.anim, true, f.actions[move.anim].getClip().duration / move.dur);
+  const action = f.actions[move.anim], peak = f.peaks[move.anim];
+  if (peak && move.limb) {
+    play(f, move.anim, true, STRIKE_SPEED, fade);
+    action.time = Math.max(0, peak.t - move.hit * STRIKE_SPEED);
+  } else if (move.speed) {
+    play(f, move.anim, true, move.speed, fade);
+  } else {
+    play(f, move.anim, true, action.getClip().duration / move.dur, fade);
+  }
 }
+const moveDuration = (f, mv) => mv.dur ?? f.actions[mv.anim].getClip().duration / mv.speed;
+const reachOf = (f, mv) => f.peaks[mv.anim].reach + TARGET_DEPTH;
+const strikeTarget = (mv, opp) => (mv.height > 1.2 ? opp.bones.Head : opp.bones.Spine1);
+const busy = f => f.ko || f.move || over;
+const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
-  if (f.ko || f.move || over) return;
+  if (busy(f)) return;
   setMove(f, MOVES[name]);
 }
 
@@ -265,24 +372,76 @@ function spark(pos, blocked) {
   m.position.copy(pos); scene.add(m); sparks.push({ m, t: 0 });
 }
 
+function knockOut(att, def, alreadyDown) {
+  def.ko = true; att.won = true; over = true;
+  if (!alreadyDown) { def.move = null; play(def, 'ko', true); }
+  const you = att === fighters[0];
+  clearTimeout(flashTimer);
+  msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>R rematch · Esc change fighters</small>`;
+}
+
 function resolveHit(att, def) {
-  const mv = att.move, d = att.root.position.distanceTo(def.root.position);
-  if (d > mv.range || def.ko) return;
-  const toAtt = V(0, 0, 0).subVectors(att.root.position, def.root.position).normalize();
+  const mv = att.move;
+  if (def.ko || def.move?.immune) return;
+  const contact = att.bones[mv.limb].getWorldPosition(V()).distanceTo(strikeTarget(mv, def).getWorldPosition(V()));
+  if (contact > CONTACT) return;
+  const toAtt = V().subVectors(att.root.position, def.root.position).normalize();
   const fwd = V(0, 0, 1).applyQuaternion(def.root.quaternion);
   const blocked = def.blocking && fwd.dot(toAtt) > 0.3;
-  def.hp = Math.max(0, def.hp - (blocked ? mv.dmg * 0.15 : mv.dmg));
+  const dmg = mv.dmg * massFactor(att, def);
+  def.hp = Math.max(0, def.hp - (blocked ? dmg * 0.15 : dmg));
   if (!blocked) setMove(def, mv.height > 1.2 ? HITS.hitHead : HITS.hitBody);
-  def.root.position.addScaledVector(toAtt, blocked ? -0.08 : -0.18);
-  spark(att.root.position.clone().lerp(def.root.position, 0.6).setY(mv.height), blocked);
+  def.root.position.addScaledVector(toAtt, -(blocked ? 0.08 : 0.18) * Math.min(1.6, att.mass / def.mass));
+  spark(att.root.position.clone().lerp(def.root.position, 0.6).setY(mv.height * def.height / 1.8), blocked);
   thud(blocked ? 0 : mv.dmg / 14); shake = blocked ? 0.03 : 0.08;
   updateBars();
-  if (def.hp <= 0) {
-    def.ko = true; def.move = null; att.won = true; over = true;
-    play(def, 'ko', true);
-    const you = att === fighters[0];
-    msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>R rematch · Esc change fighters</small>`;
+  if (def.hp <= 0) knockOut(att, def, false);
+}
+
+// Heavier and taller fighters take people down more easily; a blocking (sprawling) or fresh opponent resists.
+function takedownChance(att, def) {
+  const c = 0.5 + 1.0 * (att.mass - def.mass) / def.mass + 1.5 * (att.height - def.height)
+    - (def.blocking ? 0.3 : 0) + 0.25 * (1 - def.hp / 100) - 0.15 * (1 - att.hp / 100);
+  return THREE.MathUtils.clamp(c, 0.1, 0.9);
+}
+
+function attemptTakedown(att, def) {
+  if (busy(att) || def.ko || def.move?.immune) return;
+  if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
+  if (Math.random() > takedownChance(att, def)) {
+    setMove(att, STUFFED);
+    if (att === fighters[0] || def === fighters[0]) flash('STUFFED!');
+    return;
   }
+  // Line the pair up so the attacker's drive ends on top of the victim's hips.
+  const dir = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
+  const gap = THREE.MathUtils.clamp(att.td.forward - def.td.back - 0.12, 0.7, 2.2);
+  const mid = att.root.position.clone().lerp(def.root.position, 0.5);
+  const yaw = Math.atan2(dir.x, dir.z);
+  att.pair = { from: att.root.position.clone(), to: mid.clone().addScaledVector(dir, -gap / 2), yaw, t: 0 };
+  def.pair = { from: def.root.position.clone(), to: mid.clone().addScaledVector(dir, gap / 2), yaw: yaw + Math.PI, t: 0 };
+  def.blocking = false;
+  const length = att.td.settle / TD_SPEED;
+  setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 0.85) });
+  setMove(def, {
+    anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
+    dmg: TD_DAMAGE * massFactor(att, def), attacker: att, onEnd: f => standFrom(f, GET_UP),
+  });
+  flash('TAKEDOWN!');
+}
+
+// After a root-motion clip, move the fighter's root to where the body ended up, then cut to the next clip.
+// backOff: the top fighter ends on the opponent's hips, so ease back that far while standing up.
+function standFrom(f, next, backOff = 0) {
+  f.pair = null;
+  if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
+  const hips = f.bones.Hips.getWorldPosition(V());
+  f.root.position.set(hips.x, 0, hips.z);
+  if (backOff) {
+    const back = V(0, 0, -backOff).applyQuaternion(f.root.quaternion);
+    f.pair = { from: f.root.position.clone(), to: f.root.position.clone().add(back), yaw: f.root.rotation.y, t: 0, dur: 1.2, release: true };
+  }
+  setMove(f, next, 0);
 }
 
 function cpuThink(cpu, you, dt) {
@@ -292,34 +451,104 @@ function cpuThink(cpu, you, dt) {
   if (cpu.think > 0) return;
   cpu.think = 0.35 + Math.random() * 0.6;
   cpu.blocking = false;
-  cpu.intent = d > 1.15 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
-  if (d < 1.3 && Math.random() < 0.65) startMove(cpu, ['jab', 'jab', 'cross', 'hook', 'kick'][Math.random() * 5 | 0]);
+  if (d < TD_RANGE && Math.random() < 0.1) { attemptTakedown(cpu, you); return; }
+  const pick = ['jab', 'jab', 'cross', 'hook', 'kick'][Math.random() * 5 | 0];
+  const reach = reachOf(cpu, MOVES[pick]);
+  cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
+  if (d < reach && Math.random() < 0.65) startMove(cpu, pick);
+}
+
+function turnTowards(f, yaw, dt) {
+  let diff = yaw - f.root.rotation.y;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  f.root.rotation.y += THREE.MathUtils.clamp(diff, -dt * 9, dt * 9);
 }
 
 function updateFighter(f, opp, dt, input) {
-  const toOpp = V(0, 0, 0).subVectors(opp.root.position, f.root.position).setY(0);
+  const toOpp = V().subVectors(opp.root.position, f.root.position).setY(0);
   const dist = toOpp.length(); toOpp.normalize();
-  if (!f.ko) f.root.rotation.y = Math.atan2(toOpp.x, toOpp.z);
+  const locked = f.move?.locked;
+
+  if (f.pair) {
+    f.pair.t = Math.min(1, f.pair.t + dt / (f.pair.dur ?? 0.2));
+    f.root.position.lerpVectors(f.pair.from, f.pair.to, smoothstep(f.pair.t, 0, 1));
+    f.root.rotation.y = f.pair.yaw;
+    if (f.pair.t >= 1 && f.pair.release) f.pair = null;
+  } else if (!f.ko && !locked) {
+    turnTowards(f, Math.atan2(toOpp.x, toOpp.z), dt);
+  }
 
   let mx = 0, mz = 0;
-  if (!f.ko && !over) {
+  if (!f.ko && !over && !locked) {
     if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? 1 : 0; if (f.move) f.blocking = false; }
   }
-  const speed = (f.move ? 0.6 : f.blocking ? 1.2 : 2.4) * dt;
+  if (locked) f.blocking = false;
+  const agility = (84 / f.mass) ** 0.25;
+  const speed = (f.move ? 0.6 : f.blocking ? 1.2 : 2.4) * agility * dt;
   const side = V(toOpp.z, 0, -toOpp.x);
-  if (mz > 0 && dist < 0.85) mz = 0;
+  if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
   f.root.position.addScaledVector(toOpp, mz * speed).addScaledVector(side, mx * speed);
   const r = Math.hypot(f.root.position.x, f.root.position.z);
   if (r > LIMIT) f.root.position.multiplyScalar(LIMIT / r);
 
   if (f.move) {
+    const mv = f.move;
     f.t += dt;
-    if (f.move.dmg && !f.hitDone && f.t >= f.move.hit) { f.hitDone = true; resolveHit(f, opp); }
-    if (f.t >= f.move?.dur) f.move = null;
+    if (mv.dmg && mv.limb && !f.hitDone && f.t >= mv.hit) { f.hitDone = true; f.pendingHit = true; } // resolved after IK aims the limb
+    if (mv.slam && !f.hitDone && f.t >= mv.slam) {
+      f.hitDone = true;
+      f.hp = Math.max(0, f.hp - mv.dmg);
+      spark(f.bones.Hips.getWorldPosition(V()), false); thud(1); shake = 0.14; updateBars();
+      if (f.hp <= 0) knockOut(mv.attacker, f, true);
+    }
+    if (f.t >= moveDuration(f, mv) && f.move === mv) {
+      if (mv.onEnd) mv.onEnd(f); else f.move = null;
+    }
   }
   if (!f.ko && !f.move) play(f, over && f.won ? 'win' : f.blocking ? 'block' : (mz || mx) ? 'move' : 'idle');
   f.mixer.update(dt);
+}
+
+// ---------- IK pass (runs after both fighters are animated) ----------
+const HAND_CHAINS = { LeftHand: ['LeftArm', 'LeftForeArm', 'LeftHand'], RightHand: ['RightArm', 'RightForeArm', 'RightHand'] };
+const FOOT_CHAINS = { LeftFoot: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], RightFoot: ['RightUpLeg', 'RightLeg', 'RightFoot'] };
+const DOWN = V(0, -1, 0);
+const midpoint = (a, b) => a.getWorldPosition(V()).lerp(b.getWorldPosition(V()), 0.5);
+
+function applyIK(f, opp, dt) {
+  const B = f.bones, mv = f.move;
+  f.obj.updateMatrixWorld(true);
+  const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
+
+  // Feet: plant and step while standing; free during kicks, grappling, getting up and knockouts.
+  const planted = !f.ko && !mv?.locked && mv?.anim !== 'kick';
+  f.feet.left.update(dt, planted, f.feet.right, forward);
+  f.feet.right.update(dt, planted, f.feet.left, forward);
+
+  // Look at the opponent's head (neck takes some of the turn, head the rest).
+  f.lookWeight = THREE.MathUtils.clamp(f.lookWeight + (f.ko || mv?.locked ? -dt : dt) * 4, 0, 1);
+  const oppHead = opp.bones.Head.getWorldPosition(V());
+  lookAt(B.Neck, oppHead, f.forwardLocal.Neck, 0.6, 0.4 * f.lookWeight);
+  lookAt(B.Head, oppHead, f.forwardLocal.Head, 0.8, 0.6 * f.lookWeight);
+
+  // Strikes: pull the fist/foot onto the target around the moment of impact.
+  if (mv?.limb && !opp.ko) {
+    const w = Math.exp(-(((f.t - mv.hit) / 0.09) ** 2));
+    const target = strikeTarget(mv, opp).getWorldPosition(V());
+    target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), 0.08);
+    const chain = (HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb]).map(n => B[n]);
+    twoBoneIK(...chain, target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
+  }
+
+  // Double-leg: hands reach for and hold the opponent's thighs until the slam.
+  if (mv?.grab) {
+    const k = f.t / (mv.partner.td.impact / TD_SPEED);
+    const w = 0.9 * smoothstep(k, 0.1, 0.45) * (1 - smoothstep(k, 0.85, 1.05));
+    const P = mv.partner.bones;
+    twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
+    twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
+  }
 }
 
 // ---------- Loop ----------
@@ -330,16 +559,23 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
-    if (!over) cpuThink(cpu, you, dt);
+    if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
-    const sep = V(0, 0, 0).subVectors(cpu.root.position, you.root.position);
+    applyIK(you, cpu, dt);
+    applyIK(cpu, you, dt);
+    for (const [att, def] of [[you, cpu], [cpu, you]]) {
+      if (att.pendingHit) { att.pendingHit = false; if (att.move?.limb) resolveHit(att, def); }
+    }
+    const sep = V().subVectors(cpu.root.position, you.root.position);
     const d = sep.length(); sep.normalize();
-    if (d < 0.75 && !you.ko && !cpu.ko) { you.root.position.addScaledVector(sep, -(0.75 - d) / 2); cpu.root.position.addScaledVector(sep, (0.75 - d) / 2); }
-    const mid = you.root.position.clone().lerp(cpu.root.position, 0.5);
+    const grappling = you.move?.locked || cpu.move?.locked;
+    if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
+    // Frame the bodies (hips), not the roots: during takedowns the bodies travel away from their roots.
+    const mid = you.bones.Hips.getWorldPosition(V()).lerp(cpu.bones.Hips.getWorldPosition(V()), 0.5).setY(0);
     const camPos = mid.clone().addScaledVector(V(-sep.z, 0, sep.x), 3.2 + d * 0.7).setY(1.9);
     camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
-    camTarget.lerp(mid.setY(1.05), 1 - Math.exp(-dt * 6));
+    camTarget.lerp(mid.setY(grappling ? 0.7 : 1.05), 1 - Math.exp(-dt * 6));
     camera.lookAt(camTarget);
     if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
   } else {
@@ -362,6 +598,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') e.preventDefault();
   if (fighters.length !== 2 || e.repeat) return;
   if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
+  if (e.code === 'KeyU') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'KeyR') resetFight();
   if (e.code === 'Escape') showMenu();
 });
@@ -379,14 +616,17 @@ function cornerUI(id, defaults) {
   const el = document.getElementById(id);
   return {
     model: makeSelect(el, 'Fighter', MODELS.map(m => [label(m), m]), defaults.model),
+    height: makeSelect(el, 'Height', Object.entries(HEIGHTS), defaults.height),
+    weight: makeSelect(el, 'Weight class', Object.keys(WEIGHTS).map(k => [k, k]), defaults.weight),
     skin: makeSelect(el, 'Skin tone', Object.entries(SKINS), defaults.skin),
     shorts: makeSelect(el, 'Shorts / outfit', Object.entries(COLORS), defaults.shorts),
     gloves: makeSelect(el, 'Gloves', Object.entries(COLORS), defaults.gloves),
   };
 }
-const red = cornerUI('redCorner', { model: 'Character_Male_34', skin: SKINS.Tan, shorts: COLORS.Red, gloves: COLORS.Black });
-const blue = cornerUI('blueCorner', { model: 'Character_Male_45', skin: SKINS.Brown, shorts: COLORS.Blue, gloves: COLORS.White });
+const red = cornerUI('redCorner', { model: 'Character_Male_34', height: '1.80', weight: 'Middleweight', skin: SKINS.Tan, shorts: COLORS.Red, gloves: COLORS.Black });
+const blue = cornerUI('blueCorner', { model: 'Character_Male_45', height: '1.80', weight: 'Middleweight', skin: SKINS.Brown, shorts: COLORS.Blue, gloves: COLORS.White });
 const read = ui => Object.fromEntries(Object.entries(ui).map(([k, s]) => [k, s.value]));
+const statLine = (name, f) => `${name} · ${Math.round(f.height * 100)} cm · ${Math.round(f.mass)} kg`;
 
 function showMenu() {
   for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); }
@@ -397,6 +637,8 @@ fightBtn.onclick = async () => {
   fightBtn.disabled = true; fightBtn.textContent = 'LOADING...';
   try {
     fighters = await Promise.all([buildFighter(read(red)), buildFighter(read(blue))]);
+    document.querySelector('#youBar .name').textContent = statLine('You', fighters[0]);
+    document.querySelector('#cpuBar .name').textContent = statLine('CPU', fighters[1]);
     menu.style.display = 'none'; hud.style.display = 'flex'; help.style.display = 'block';
     resetFight();
   } catch (err) {
@@ -407,4 +649,4 @@ fightBtn.onclick = async () => {
 };
 
 // Debug hook for automated checks in the browser console.
-window.cageRivals = { fighters: () => fighters, startMove };
+window.cageRivals = { fighters: () => fighters, startMove, attemptTakedown, takedownChance };
