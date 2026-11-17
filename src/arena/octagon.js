@@ -289,13 +289,18 @@ export function buildOctagon(cfg, mats) {
     roughness: 0.93, normalMap: weave, normalScale: new THREE.Vector2(0.4, 0.4),
   });
 
+  // The sloping boards are optional. With cfg.cage.bumper.out and .drop at
+  // zero the platform has a plain square edge and a full-height skirt, as on a
+  // real cage. With a slope they are screens (bumper.led true) or printed
+  // black vinyl pads (led false).
   const boardSlope = Math.hypot(c.bumper.out, c.bumper.drop);
-  const led = createLedArt({
-    topWidth: 2 * halfWidth(boardTop), bottomWidth: 2 * halfWidth(boardFoot), slope: boardSlope, gateHalf: stepHalf,
-  });
-  // With cfg.cage.bumper.led off, the same sloping faces are printed black
-  // vinyl pads instead of screens: no glow, and the lettering does not change.
-  const lit = c.bumper.led === true;
+  const hasBoards = boardSlope > 0.01;
+  const lit = hasBoards && c.bumper.led === true;
+  const led = hasBoards
+    ? createLedArt({
+      topWidth: 2 * halfWidth(boardTop), bottomWidth: 2 * halfWidth(boardFoot), slope: boardSlope, gateHalf: stepHalf,
+    })
+    : { texture: null, draw() {}, row: () => ({ v0: 0, v1: 1 }) };
   let ledColour = lit ? brand.gold : brand.ink;
   led.draw(lit ? DEFAULT_MESSAGES : PRINTED_MESSAGES, ledColour);
   const ledMaterial = lit
@@ -401,7 +406,7 @@ export function buildOctagon(cfg, mats) {
         [stepHalf, halfWidth(boardTop), halfWidth(boardFoot), stepHalf]]
       : [undefined];
     for (const limits of pieces) {
-      band(shells.led, m, [boardTop, 0], [boardFoot, boardDrop], face, boardFacing, limits);
+      if (hasBoards) band(shells.led, m, [boardTop, 0], [boardFoot, boardDrop], face, boardFacing, limits);
       // Lower edge of the LED cabinets.
       const lip = limits && [limits[3], limits[2], limits[2], limits[3]];
       band(shells.deck, m, [boardFoot, boardDrop], [boardFoot, skirtTop], r.plain, [0, 0, 1], lip);
@@ -629,7 +634,7 @@ export function buildOctagon(cfg, mats) {
   };
   add('cage-platform', shells.deck, deckMaterial, true, true);
   add('cage-mat', shells.mat, matMaterial, false, true);
-  add('cage-led-boards', shells.led, ledMaterial, false, false);
+  if (hasBoards) add('cage-led-boards', shells.led, ledMaterial, false, false);
   add('cage-pads-black', shells.black, mats.vinylBlack, true, true);
   add('cage-pads-red', shells.red, mats.vinylRed, true, true);
   add('cage-pads-blue', shells.blue, mats.vinylBlue, true, true);

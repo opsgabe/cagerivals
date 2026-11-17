@@ -16,11 +16,13 @@ export const ARENA = {
     acrossFlats: 9.14, // 30 ft between opposite fence panels
     platformHeight: 1.2,
     fenceHeight: 1.83,
-    apron: 1.0, // flat walkway on the platform outside the fence
-    // Angled boards that ring the platform edge, sloping out and down. With
-    // `led` true they are glowing screens with a changeable message; with it
-    // false they are printed black pads.
-    bumper: { out: 0.45, drop: 0.55, led: false },
+    apron: 1.2, // flat walkway on the platform outside the fence (about 4 ft)
+    // Optional angled boards round the platform edge, sloping out and down.
+    // At zero the platform has a square edge and a full-height skirt, as on a
+    // real cage. For boards use about { out: 0.45, drop: 0.55 }: with `led`
+    // true they are glowing screens with a changeable message, with it false
+    // they are printed black pads.
+    bumper: { out: 0, drop: 0, led: false },
     // Flat k faces the angle k * 45 degrees. Gates sit on a diagonal so the
     // walkout aisle can meet one square-on.
     gateFlats: [1, 5],
