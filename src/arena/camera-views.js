@@ -17,7 +17,9 @@ export function createCameraRig(camera, domElement) {
   const controls = new OrbitControls(camera, domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.maxPolarAngle = Math.PI * 0.495; // never below the floor
+  // Allows looking up from a seat; the floor check in update() keeps the
+  // camera above ground.
+  controls.maxPolarAngle = Math.PI * 0.62;
   controls.minDistance = 1;
   controls.maxDistance = 62; // keeps the camera inside the building
 
@@ -45,6 +47,9 @@ export function createCameraRig(camera, domElement) {
     setCustom,
     get view() { return current; },
     names: Object.keys(VIEWS),
-    update: () => controls.update(),
+    update() {
+      controls.update();
+      if (camera.position.y < 0.4) camera.position.y = 0.4;
+    },
   };
 }

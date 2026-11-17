@@ -18,6 +18,7 @@ import { weaveNormal } from './surface-textures.js';
 const EIGHTH = Math.PI / 8;
 const TAN = Math.tan(EIGHTH);
 const DEFAULT_MESSAGES = ['CAGE RIVALS', 'ROUND 1'];
+const PRINTED_MESSAGES = ['CAGE RIVALS', 'FIGHT NIGHT'];
 
 // Pad and gate sizes, in metres.
 const RAIL = { depth: 0.17, height: 0.22, corner: 0.055, above: 0.02 }; // top pad; `above` the fence height
@@ -292,16 +293,21 @@ export function buildOctagon(cfg, mats) {
   const led = createLedArt({
     topWidth: 2 * halfWidth(boardTop), bottomWidth: 2 * halfWidth(boardFoot), slope: boardSlope, gateHalf: stepHalf,
   });
-  let ledColour = brand.gold;
-  led.draw(DEFAULT_MESSAGES, ledColour);
-  const ledMaterial = new THREE.MeshStandardMaterial({
-    color: 0x050506, roughness: 0.8, emissive: 0xffffff, emissiveMap: led.texture,
-  });
+  // With cfg.cage.bumper.led off, the same sloping faces are printed black
+  // vinyl pads instead of screens: no glow, and the lettering does not change.
+  const lit = c.bumper.led === true;
+  let ledColour = lit ? brand.gold : brand.ink;
+  led.draw(lit ? DEFAULT_MESSAGES : PRINTED_MESSAGES, ledColour);
+  const ledMaterial = lit
+    ? new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.8, emissive: 0xffffff, emissiveMap: led.texture })
+    : new THREE.MeshStandardMaterial({
+      map: led.texture, roughness: 0.5, normalMap: mats.vinylBlack.normalMap, normalScale: new THREE.Vector2(0.4, 0.4),
+    });
   // Up close a board shows its grid of LEDs; the grid fades out before it is
   // small enough on screen to shimmer. `ledCells` is LEDs per unit of uv.
   const ledPitch = 0.01;
   const ledCells = new THREE.Vector2((2 * halfWidth(boardFoot)) / ledPitch, (4 * boardSlope) / ledPitch);
-  ledMaterial.onBeforeCompile = (shader) => {
+  if (lit) ledMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.ledCells = { value: ledCells };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec2 ledCells;')
@@ -314,8 +320,10 @@ export function buildOctagon(cfg, mats) {
   };
   // Bright enough to read across the arena, but low enough to keep the board's
   // colour and stay under the level where bloom smears the letters.
-  ledMaterial.userData.intensity = { house: 1.0, fight: 0.9 };
-  ledMaterial.emissiveIntensity = ledMaterial.userData.intensity.fight;
+  if (lit) {
+    ledMaterial.userData.intensity = { house: 1.0, fight: 0.9 };
+    ledMaterial.emissiveIntensity = ledMaterial.userData.intensity.fight;
+  }
 
   const deck = deckArt(brand, {
     skirtWidth: 2 * halfWidth(skirtZ), skirtHeight: skirtTop - skirtFoot,
@@ -644,10 +652,11 @@ export function buildOctagon(cfg, mats) {
     corners: { red: cornerPoint(c.redFlat, inradius), blue: cornerPoint(c.blueFlat, inradius) },
     // Call when the message changes, not every frame: it redraws a texture.
     setApronMessage(text, colour) {
+      if (!lit) return; // printed pads cannot change
       if (colour !== undefined) ledColour = colour;
       const messages = (Array.isArray(text) ? text : [text]).map((line) => String(line ?? '').toUpperCase());
       led.draw(messages.length && messages[0] ? messages : DEFAULT_MESSAGES, ledColour);
     },
-    glow: { ledBoards: ledMaterial },
+    glow: lit ? { ledBoards: ledMaterial } : {},
   };
 }

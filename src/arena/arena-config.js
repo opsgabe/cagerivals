@@ -17,8 +17,10 @@ export const ARENA = {
     platformHeight: 1.2,
     fenceHeight: 1.83,
     apron: 1.0, // flat walkway on the platform outside the fence
-    // Angled LED boards that ring the platform edge, sloping out and down.
-    bumper: { out: 0.45, drop: 0.55 },
+    // Angled boards that ring the platform edge, sloping out and down. With
+    // `led` true they are glowing screens with a changeable message; with it
+    // false they are printed black pads.
+    bumper: { out: 0.45, drop: 0.55, led: false },
     // Flat k faces the angle k * 45 degrees. Gates sit on a diagonal so the
     // walkout aisle can meet one square-on.
     gateFlats: [1, 5],
