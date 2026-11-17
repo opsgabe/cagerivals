@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cage Rivals</title>
+    <link rel="stylesheet" href="./src/ui/base.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./src/vendor/three/three.module.js",
+          "three/addons/": "./src/vendor/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="hint"></div>
+    <nav id="controls" aria-label="View and lighting controls"></nav>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
