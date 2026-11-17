@@ -73,6 +73,14 @@ export function sectionCount(path, tier, index) {
   return path.isLong(index) ? tier.longSections : tier.shortSections;
 }
 
+// Where the suite level sits: behind the concourse, between the two tiers.
+export function suiteFrame(cfg) {
+  const lower = cfg.tiers[0];
+  const front = rowOffset(lower, lower.rows) + cfg.concourse.depth;
+  const floorY = rowY(lower, lower.rows);
+  return { front, back: front + cfg.suite.depth, floorY, topY: floorY + cfg.suite.height };
+}
+
 // Baked brightness for a row: rows further back sit a little darker.
 export function rowShade(tier, row) {
   return 1 - 0.28 * (row / tier.rows);
@@ -90,9 +98,20 @@ function makeCut(path, tier, segment, t, halfWidth, rowStart, rowEnd, portalHeig
   };
 }
 
+// Where the walkout tunnel's centre line crosses the floor edge.
+export function walkoutMouth(path, cfg) {
+  const w = cfg.walkout;
+  const s = path.segments[w.segment];
+  const t = ((w.x - s.x0) * (s.x1 - s.x0)) / (s.length * s.length);
+  return { t, ...path.pointAt(w.segment, t, 0) };
+}
+
 export function listCuts(path, cfg) {
   const w = cfg.walkout;
-  const cuts = [makeCut(path, cfg.tiers[0], w.segment, 0.5, w.halfWidth, 0, w.rows, w.portalHeight, 'walkout')];
+  const { t: walkoutT } = walkoutMouth(path, cfg);
+  const cuts = [
+    makeCut(path, cfg.tiers[0], w.segment, walkoutT, w.halfWidth, 0, w.rows, w.portalHeight, 'walkout'),
+  ];
   for (const tier of cfg.tiers) {
     const [r0, r1] = tier.vomitoryRows;
     for (const [segment, boundary] of tier.vomitories) {
@@ -118,9 +137,11 @@ export function openRanges(cuts, tier, segment, row) {
   return ranges;
 }
 
-// The cut, if any, centred on a section boundary at this row.
-export function cutAtBoundary(cuts, path, tier, segment, boundary, row) {
-  const t = boundary / sectionCount(path, tier, segment);
-  return cuts.find((c) => c.tier === tier && c.segment === segment
-    && Math.abs(c.t - t) < 1e-6 && row >= c.rowStart && row < c.rowEnd);
+// The stretches of a row (in metres along the segment, at offset d) that seats
+// must stay out of because a cut passes through, with a margin on each side.
+export function blockedSpans(cuts, path, tier, segment, row, d, margin = 0.25) {
+  const length = path.lengthAt(segment, d);
+  return cuts
+    .filter((c) => c.tier === tier && c.segment === segment && row >= c.rowStart && row < c.rowEnd)
+    .map((c) => [c.ta * length - margin, c.tb * length + margin]);
 }

@@ -1,24 +1,26 @@
 // Lays out and draws every seat. The layout is returned as plain data
-// (x, y, z, yaw per seat) so a later crowd system can sit people in it.
+// (x, y, z, yaw per seat) so the crowd system can sit people in it.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cutAtBoundary, listCuts, rowOffset, rowShade, rowY, sectionCount } from './bowl-path.js';
+import { blockedSpans, listCuts, rowOffset, rowShade, rowY, sectionCount } from './bowl-path.js';
+import { createChairs } from './chairs.js';
+import { distanceToAisle, walkoutAisle } from './floor-layout.js';
 
 const STRIDE = 4; // x, y, z, yaw
 
-function seatGeometry() {
-  const pan = new THREE.BoxGeometry(0.44, 0.07, 0.4);
-  pan.translate(0, 0.43, 0.02);
-  const back = new THREE.BoxGeometry(0.44, 0.46, 0.06);
-  back.translate(0, 0.67, -0.2);
-  return mergeGeometries([pan, back]);
-}
-
-// Space to leave at one end of a section: half an aisle, or more beside a tunnel.
-function endMargin(path, cuts, tier, segment, boundary, row) {
-  const cut = cutAtBoundary(cuts, path, tier, segment, boundary, row);
-  return cut ? cut.halfWidth + 0.25 : tier.aisle / 2;
+// What is left of [from, to] once the blocked stretches are taken out.
+function freeSpans(from, to, blocked) {
+  let spans = [[from, to]];
+  for (const [b0, b1] of blocked) {
+    spans = spans.flatMap(([a, b]) => {
+      if (b1 <= a || b0 >= b) return [[a, b]];
+      const parts = [];
+      if (b0 > a) parts.push([a, b0]);
+      if (b1 < b) parts.push([b1, b]);
+      return parts;
+    });
+  }
+  return spans;
 }
 
 // One chunk of seats per bowl segment, so off-screen parts can be culled.
@@ -34,17 +36,18 @@ export function layoutBowlSeats(path, cfg, tier, cuts) {
       const d = rowOffset(tier, row) + tier.rowDepth * 0.55;
       const y = rowY(tier, row);
       const length = path.lengthAt(segment, d);
+      const blocked = blockedSpans(cuts, path, tier, segment, row, d);
       for (let s = 0; s < sections; s++) {
-        const marginA = endMargin(path, cuts, tier, segment, s, row);
-        const marginB = endMargin(path, cuts, tier, segment, s + 1, row);
-        const usable = length / sections - marginA - marginB;
-        const count = Math.floor(usable / seatWidth);
-        if (count <= 0) continue;
-        const first = (length * s) / sections + marginA + (usable - count * seatWidth) / 2 + seatWidth / 2;
-        for (let k = 0; k < count; k++) {
-          const p = path.pointAt(segment, (first + k * seatWidth) / length, d);
-          out.push(p.x, y, p.z, Math.atan2(-p.nx, -p.nz));
-          shade.push(rowShade(tier, row));
+        const from = (length * s) / sections + tier.aisle / 2;
+        const to = (length * (s + 1)) / sections - tier.aisle / 2;
+        for (const [a, b] of freeSpans(from, to, blocked)) {
+          const count = Math.floor((b - a) / seatWidth);
+          const first = a + (b - a - count * seatWidth) / 2 + seatWidth / 2;
+          for (let k = 0; k < count; k++) {
+            const p = path.pointAt(segment, (first + k * seatWidth) / length, d);
+            out.push(p.x, y, p.z, Math.atan2(-p.nx, -p.nz));
+            shade.push(rowShade(tier, row));
+          }
         }
       }
     }
@@ -69,21 +72,24 @@ function blockLine(halfLength, firstGap, seatWidth, blockSeats, aisle) {
   return out;
 }
 
-// Floor seats: blocks of chairs on all four sides of the cageside ring.
+// Floor seats: blocks of chairs on all four sides of the ringside barricade,
+// facing the cage, with the diagonal walkout aisle kept clear.
 export function layoutFloorSeats(path, cfg) {
   const f = cfg.floorSeats;
   const seatWidth = cfg.seat.width;
+  const aisle = walkoutAisle(cfg);
+  const keepOut = aisle.halfWidth + 0.1 + f.aisleClearance;
+  const free = (x, z) => path.offsetOf(x, z) < -f.edgeMargin && distanceToAisle(aisle, x, z) > keepOut;
   const onFloor = (x, z) => path.offsetOf(x, z) < -f.edgeMargin;
   const chunks = [];
 
   for (const sign of [-1, 1]) {
-    // Ends of the floor. The +X end leaves a gap for the walkout.
+    // Ends of the floor.
     const out = [];
-    const gap = sign > 0 ? cfg.walkout.halfWidth + 0.6 : f.aisle / 2;
-    const line = blockLine(cfg.floor.halfZ, gap, seatWidth, f.blockSeats, f.aisle);
+    const line = blockLine(cfg.floor.halfZ, f.aisle / 2, seatWidth, f.blockSeats, f.aisle);
     for (let x = f.start; onFloor(sign * x, 0); x += f.rowSpacing) {
       for (const z of line) {
-        if (onFloor(sign * x, z)) out.push(sign * x, 0, z, Math.atan2(-sign, 0));
+        if (free(sign * x, z)) out.push(sign * x, 0, z, Math.atan2(-sign, 0));
       }
     }
     chunks.push({ data: new Float32Array(out) });
@@ -92,24 +98,26 @@ export function layoutFloorSeats(path, cfg) {
   for (const sign of [-1, 1]) {
     // Long sides of the floor.
     const out = [];
-    const line = blockLine(cfg.cageside.half + 1, f.aisle / 2, seatWidth, f.blockSeats, f.aisle);
+    const line = blockLine(cfg.ringside.barrier + 0.4, f.aisle / 2, seatWidth, f.blockSeats, f.aisle);
     for (let z = f.start; onFloor(0, sign * z); z += f.rowSpacing) {
-      for (const x of line) out.push(x, 0, sign * z, Math.atan2(0, -sign));
+      for (const x of line) {
+        if (free(x, sign * z)) out.push(x, 0, sign * z, Math.atan2(0, -sign));
+      }
     }
     chunks.push({ data: new Float32Array(out) });
   }
   return chunks;
 }
 
-function instancedSeats(geometry, material, data, colour, shadeOf) {
+function instancedSeats(chair, data, colour, shadeOf) {
   const count = data.length / STRIDE;
-  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const mesh = new THREE.InstancedMesh(chair.geometry, chair.material, count);
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
   const scale = new THREE.Vector3(1, 1, 1);
   const up = new THREE.Vector3(0, 1, 0);
-  const base = new THREE.Color(colour);
+  const base = new THREE.Color(chair.tint ? colour : 0xffffff);
   const shade = new THREE.Color();
   for (let i = 0; i < count; i++) {
     position.set(data[i * STRIDE], data[i * STRIDE + 1], data[i * STRIDE + 2]);
@@ -117,7 +125,7 @@ function instancedSeats(geometry, material, data, colour, shadeOf) {
     mesh.setMatrixAt(i, matrix.compose(position, quaternion, scale));
     // Slight per-seat shade variation keeps large empty blocks from looking flat.
     const noise = Math.sin(i * 12.9898) * 43758.5453;
-    const jitter = 0.86 + 0.26 * (noise - Math.floor(noise));
+    const jitter = chair.tint ? 0.86 + 0.26 * (noise - Math.floor(noise)) : 0.94 + 0.1 * (noise - Math.floor(noise));
     mesh.setColorAt(i, shade.copy(base).multiplyScalar(jitter * (shadeOf ? shadeOf[i] : 1)));
   }
   mesh.instanceMatrix.needsUpdate = true;
@@ -129,22 +137,36 @@ function instancedSeats(geometry, material, data, colour, shadeOf) {
 export function buildSeats(path, cfg, mats) {
   const group = new THREE.Group();
   group.name = 'seats';
-  const geometry = seatGeometry();
+  const chairs = createChairs(mats);
   const cuts = listCuts(path, cfg);
   const seats = [];
   let total = 0;
 
-  const add = (tierId, colour, chunks) => {
+  // `kind` names the chair model, so the crowd knows the seat height.
+  const add = (tierId, kind, colour, chunks) => {
     for (const { data, shade } of chunks) {
       if (data.length === 0) continue;
-      group.add(instancedSeats(geometry, mats.seat, data, colour, shade));
-      seats.push({ tier: tierId, data });
+      group.add(instancedSeats(chairs[kind], data, colour, shade));
+      seats.push({ tier: tierId, kind, data });
       total += data.length / STRIDE;
     }
   };
 
-  for (const tier of cfg.tiers) add(tier.id, tier.seatColor, layoutBowlSeats(path, cfg, tier, cuts));
-  add('floor', cfg.floorSeats.color, layoutFloorSeats(path, cfg));
+  const [lower, upper] = cfg.tiers;
+  add(lower.id, 'stadium', lower.seatColor, layoutBowlSeats(path, cfg, lower, cuts));
+  add(upper.id, 'stadiumFar', upper.seatColor, layoutBowlSeats(path, cfg, upper, cuts));
+  // Floor seats: the rows nearest the cage get the detailed chair.
+  const nearLimit = cfg.floorSeats.start + cfg.floorSeats.rowSpacing * (cfg.floorSeats.detailedRows - 0.5);
+  for (const { data } of layoutFloorSeats(path, cfg)) {
+    const near = [];
+    const far = [];
+    for (let i = 0; i < data.length; i += STRIDE) {
+      const reach = Math.max(Math.abs(data[i]), Math.abs(data[i + 2]));
+      (reach < nearLimit ? near : far).push(data[i], data[i + 1], data[i + 2], data[i + 3]);
+    }
+    add('floor', 'ringside', cfg.floorSeats.color, [{ data: new Float32Array(near) }]);
+    add('floor', 'floor', cfg.floorSeats.color, [{ data: new Float32Array(far) }]);
+  }
 
   return { group, seats, total, stride: STRIDE };
 }

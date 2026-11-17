@@ -1,5 +1,5 @@
 // Entry point: renderer, arena, lighting, camera and the render loop.
-// Keys: 1-5 switch viewpoint, L switches lighting, B switches bloom. Drag to look.
+// Keys: 1-6 switch viewpoint, L switches lighting, B switches bloom. Drag to look.
 // The same choices can be set in the URL: ?view=upper&light=fight
 // ?quality=low turns off bloom and shadows for slower machines.
 
@@ -36,10 +36,22 @@ const cameraRig = createCameraRig(camera, renderer.domElement);
 
 lighting.setPreset(lighting.names.includes(params.get('light')) ? params.get('light') : 'house');
 cameraRig.setView(cameraRig.names.includes(params.get('view')) ? params.get('view') : 'overview');
+// Free camera for close-up checks: ?cam=x,y,z&target=x,y,z
+const triple = (name) => (params.get(name) ?? '').split(',').map(Number);
+if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('cam'), ...triple('target')].some(Number.isNaN)) {
+  cameraRig.setCustom(triple('cam'), triple('target'));
+}
+if (Number(params.get('fov')) > 0) camera.fov = Number(params.get('fov'));
+
+arena.peopleReady.then(() => {
+  document.documentElement.dataset.people = 'ready';
+  describe();
+});
 
 function describe() {
   hint.textContent =
-    `${arena.seatCount.toLocaleString('en-US')} seats | view: ${cameraRig.view} (1-5) | ` +
+    `${arena.seatCount.toLocaleString('en-US')} seats | ${arena.peopleCount.toLocaleString('en-US')} people | ` +
+    `view: ${cameraRig.view} (1-${cameraRig.names.length}) | ` +
     `lights: ${lighting.preset} (L) | bloom: ${postFx.enabled ? 'on' : 'off'} (B) | drag to look`;
 }
 describe();
@@ -64,8 +76,11 @@ window.addEventListener('resize', resize);
 resize();
 
 let reported = false;
+const timer = new THREE.Timer();
 renderer.setAnimationLoop(() => {
+  timer.update();
   cameraRig.update();
+  arena.update(timer.getElapsed());
   postFx.render();
   if (!reported) {
     reported = true;

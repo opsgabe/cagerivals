@@ -39,8 +39,22 @@ export function createMaterials(brand) {
       side: both, depthWrite: false,
     }),
 
+    // Fighter tunnel interior: softly self-lit so it reads without a real light.
+    tunnelWall: standard({
+      color: 0x8a8378, emissive: 0x3a2a18, vertexColors: true, side: both, roughness: 1, ...concrete,
+    }),
+    tunnelLamp: standard({ color: 0x111111, emissive: 0xffe2b8, emissiveIntensity: 2.2, side: both }),
+
     // Seats: one material, per-seat colour comes from the instance colour.
     seat: standard({ color: 0xffffff, roughness: 0.5, metalness: 0.0 }),
+    // Padded chairs: fabric cushions on a brushed metal frame.
+    upholstery: standard({
+      color: 0xffffff, roughness: 0.92, normalMap: vinyl.normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
+    }),
+    chairFrame: standard({ color: 0xb9bcc2, roughness: 0.32, metalness: 0.9 }),
+    // Barricades and desks.
+    barrier: standard({ color: 0x0c0d11, roughness: 0.55, metalness: 0.3 }),
+    deskTop: standard({ color: 0x101217, roughness: 0.7 }),
 
     // Floor.
     slab: standard({ color: 0x3a3c42, roughness: 1, roughnessMap: floor.roughnessMap }),
