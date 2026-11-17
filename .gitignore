@@ -1,0 +1,22 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials*.json
+*token*.txt
+
+# Personal Claude / MCP config: stays on each person's machine
+.claude/settings.local.json
+.mcp.json
+CLAUDE.local.md
+
+# Junk
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
