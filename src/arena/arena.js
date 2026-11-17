@@ -14,7 +14,9 @@ import { buildSeats } from './seats.js';
 import { buildPeople } from './people.js';
 import { mergeStatic } from './merge-static.js';
 
-export function createArena({ config = ARENA, brand = BRAND } = {}) {
+// `renderer` lets the people module pre-render its distant crowd; `quality`
+// 'low' swaps in the cheap chairs and fewer people for slower machines.
+export function createArena({ config = ARENA, brand = BRAND, renderer = null, quality = 'high' } = {}) {
   const path = createBowlPath(config.floor);
   const materials = createMaterials(brand);
   const group = new THREE.Group();
@@ -26,16 +28,28 @@ export function createArena({ config = ARENA, brand = BRAND } = {}) {
   const ringside = buildRingside(config, materials);
   const bowl = buildSeatingBowl(path, config, materials);
   const suites = buildSuites(path, config, materials);
-  const seating = buildSeats(path, config, materials);
+  const seating = buildSeats(path, config, materials, quality);
   for (const part of [floor, ringside, bowl, suites, octagon, rig]) mergeStatic(part.group);
   group.add(floor.group, bowl.group, suites.group, seating.group, ringside.group, octagon.group, rig.group);
+
+  // Glowing materials made by the parts, keyed by part, for the lighting presets.
+  const glow = {};
+  const collectGlow = (part, source) => {
+    for (const [name, material] of Object.entries(source.glow ?? {})) glow[`${part}.${name}`] = material;
+  };
+  collectGlow('octagon', octagon);
+  collectGlow('rig', rig);
+  collectGlow('ringside', ringside);
+  collectGlow('suites', suites);
 
   // People load in the background and join the scene when they are ready.
   let people = null;
   const peopleReady = buildPeople({
     cfg: config, mats: materials, seats: seating.seats, seatStride: seating.stride, stations: ringside.stations,
+    renderer, options: quality === 'low' ? { maxDetailed: 120, bowlOccupancy: 0 } : undefined,
   }).then((result) => {
     people = result;
+    collectGlow('people', result);
     group.add(result.group);
     return result;
   });
@@ -64,6 +78,7 @@ export function createArena({ config = ARENA, brand = BRAND } = {}) {
       if (rig.update) rig.update(seconds);
     },
     beam: rig.beam,
+    glow,
     materials,
   };
 }

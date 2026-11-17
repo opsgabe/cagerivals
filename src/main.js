@@ -26,7 +26,7 @@ container.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.2, 400);
 
-const arena = createArena();
+const arena = createArena({ renderer, quality: lowQuality ? 'low' : 'high' });
 scene.add(arena.group);
 
 const postFx = createPostFx(renderer, scene, camera);
@@ -44,8 +44,9 @@ if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('
 if (Number(params.get('fov')) > 0) camera.fov = Number(params.get('fov'));
 
 arena.peopleReady.then(() => {
+  lighting.refresh();
   document.documentElement.dataset.people = 'ready';
-  describe();
+  refreshUi();
 });
 
 function describe() {
@@ -54,7 +55,30 @@ function describe() {
     `view: ${cameraRig.view} (1-${cameraRig.names.length}) | ` +
     `lights: ${lighting.preset} (L) | bloom: ${postFx.enabled ? 'on' : 'off'} (B) | drag to look`;
 }
-describe();
+
+// On-screen buttons for the same actions as the keys, so it works on touch.
+const controls = document.getElementById('controls');
+const buttons = [];
+function addButton(label, isOn, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.addEventListener('click', () => {
+    action();
+    refreshUi();
+  });
+  controls.appendChild(button);
+  buttons.push({ button, isOn });
+}
+for (const name of cameraRig.names) addButton(name, () => cameraRig.view === name, () => cameraRig.setView(name));
+addButton('fight lights', () => lighting.preset === 'fight', () => lighting.toggle());
+addButton('glow', () => postFx.enabled, () => { postFx.enabled = !postFx.enabled; });
+
+function refreshUi() {
+  describe();
+  for (const { button, isOn } of buttons) button.setAttribute('aria-pressed', String(isOn()));
+}
+refreshUi();
 
 window.addEventListener('keydown', (event) => {
   const index = Number(event.key) - 1;
@@ -62,7 +86,7 @@ window.addEventListener('keydown', (event) => {
   else if (event.key.toLowerCase() === 'l') lighting.toggle();
   else if (event.key.toLowerCase() === 'b') postFx.enabled = !postFx.enabled;
   else return;
-  describe();
+  refreshUi();
 });
 
 function resize() {

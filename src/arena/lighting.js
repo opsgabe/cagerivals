@@ -101,6 +101,11 @@ export function createLighting(scene, renderer, arena, postFx) {
     m.portal.emissiveIntensity = p.portal;
     m.ledStrip.emissiveIntensity = p.led;
     m.monitor.emissiveIntensity = p.monitor;
+    // Glowing materials made by the individual parts carry their own levels.
+    for (const material of Object.values(arena.glow)) {
+      const level = material.userData.intensity?.[name];
+      if (typeof level === 'number') material.emissiveIntensity = level;
+    }
     arena.beam.visible = p.beam;
     if (postFx) postFx.bloom.strength = p.bloom;
     if (fogChanged) {
@@ -113,6 +118,8 @@ export function createLighting(scene, renderer, arena, postFx) {
 
   return {
     setPreset,
+    // Re-apply the current preset, for parts that arrive after start-up.
+    refresh: () => setPreset(current),
     setShadows(on) { key.castShadow = on; },
     toggle: () => setPreset(current === 'house' ? 'fight' : 'house'),
     get preset() { return current; },

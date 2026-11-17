@@ -134,10 +134,16 @@ function instancedSeats(chair, data, colour, shadeOf) {
   return mesh;
 }
 
-export function buildSeats(path, cfg, mats) {
+// Cheaper stand-ins for each chair model, used when quality is 'low'.
+const LOW_QUALITY_KIND = { ringside: 'floor', floor: 'floor', stadium: 'stadiumFar', stadiumFar: 'stadiumFar' };
+
+export function buildSeats(path, cfg, mats, quality = 'high') {
   const group = new THREE.Group();
   group.name = 'seats';
-  const chairs = createChairs(mats);
+  const models = createChairs(mats);
+  const chairs = quality === 'low'
+    ? Object.fromEntries(Object.keys(models).map((kind) => [kind, models[LOW_QUALITY_KIND[kind]]]))
+    : models;
   const cuts = listCuts(path, cfg);
   const seats = [];
   let total = 0;

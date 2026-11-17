@@ -28,3 +28,43 @@ body {
   letter-spacing: 0.02em;
   pointer-events: none;
 }
+
+/* Tap targets for the same actions as the keyboard, for touch screens. */
+#controls {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(520px, calc(100vw - 24px));
+}
+
+#controls button {
+  padding: 8px 12px;
+  border: 1px solid rgba(215, 219, 230, 0.25);
+  border-radius: 6px;
+  background: rgba(5, 6, 10, 0.6);
+  color: #d7dbe6;
+  font: inherit;
+  font-size: 13px;
+  text-transform: capitalize;
+  cursor: pointer;
+}
+
+#controls button[aria-pressed="true"] {
+  border-color: #e8b23a;
+  color: #e8b23a;
+}
+
+#controls button:focus-visible {
+  outline: 2px solid #e8b23a;
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  #hint {
+    display: none;
+  }
+}
