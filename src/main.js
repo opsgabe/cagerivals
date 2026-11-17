@@ -131,7 +131,7 @@ function describe() {
       `quality: ${tier.label}`,
     ]
     : [`screen: ${flow.screen}`, `quality: ${tier.label}`];
-  if (showFps) parts.push(`${governor.fps} fps (target ${governor.target})`, `resolution ${Math.round(governor.scale * 100)}%`);
+  if (showFps) parts.push(`${governor.fps} fps (target ${governor.target})`, `resolution ${Math.round(governor.scale * 100)}%`, `quality ${tier.label}`);
   hint.textContent = parts.join(' | ');
   hint.hidden = !inTour && !showFps;
   hint.classList.toggle('is-counter', !inTour);
