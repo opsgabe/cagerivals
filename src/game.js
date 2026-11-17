@@ -716,7 +716,15 @@ function cpuThink(cpu, you, dt) {
     if (d < reachOf(cpu, MOVES[follow])) { startMove(cpu, follow); return; }
   }
   // A tired CPU backs off and recovers instead of swinging.
-  if (cpu.exhausted || cpu.stamina < 20) { cpu.intent = d < 2.5 ? 'out' : 'stay'; return; }
+  // A tired CPU doesn't back straight onto the fence: it circles toward open space at a safe distance.
+  if (cpu.exhausted || cpu.stamina < 20) {
+    const toCentre = cpu.root.position.clone().setY(0).negate();
+    const toYou = V().subVectors(you.root.position, cpu.root.position).setY(0).normalize();
+    const left = V(toYou.z, 0, -toYou.x);
+    cpu.circleDir = toCentre.dot(left) >= 0 ? 1 : -1;
+    cpu.intent = d < 1.6 ? 'out' : d < 3 ? 'circle' : 'stay';
+    return;
+  }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
   if (d < TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real striking: mostly jabs and head punches, the occasional body shot, kick or knee.
@@ -752,7 +760,7 @@ function updateFighter(f, opp, dt, input) {
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
     if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; }
-    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? 1 : 0; if (f.move) f.blocking = false; }
+    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (f.move) f.blocking = false; }
   }
   if (locked || f.dodge) f.blocking = false;
   if (f.dodge && (f.dodge.t += dt) >= DODGE.dur) f.dodge = null;
@@ -767,7 +775,8 @@ function updateFighter(f, opp, dt, input) {
   const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
-  const pace = agility * (f.sprinting ? RUN_PACE[f.locomotion] : f.exhausted ? EXHAUSTED_PACE : WALK_PACE);
+  // Tired legs: steps get slower and heavier as stamina drains, not only once fully gassed.
+  const pace = agility * (f.sprinting ? RUN_PACE[f.locomotion] : f.exhausted ? EXHAUSTED_PACE : WALK_PACE * (1 - 0.35 * tiredness(f)));
   updateStamina(f, dt);
 
   if (f.move) {
@@ -919,6 +928,46 @@ function dodgeMotion(f, forward) {
   B.Hips.updateMatrixWorld(true);
 }
 
+// 0 when fresh, rising below 40% stamina, 1 when gassed out.
+const TIRED_GUARD_DROP = 0.22; // metres the gloves sink when fully gassed
+const tiredness = f => (f.exhausted ? 1 : THREE.MathUtils.clamp((40 - f.stamina) / 40, 0, 1));
+
+// What a tired fighter looks like: shoulders slump and the guard sags, the torso hunches forward, the
+// chest heaves with hard breathing, and every step rolls the body side to side with heavy, flat feet.
+function tiredMotion(f, forward, dt) {
+  const target = f.move?.locked || f.down ? 0 : tiredness(f);
+  f.tiredWeight = THREE.MathUtils.lerp(f.tiredWeight ?? 0, target, 1 - Math.exp(-dt * 2)); // eases in and out
+  const k = f.tiredWeight;
+  if (k < 0.01) return;
+  const B = f.bones, left = V(forward.z, 0, -forward.x);
+  const breathe = Math.sin(simTime * (2.2 + 1.3 * k) * Math.PI); // faster breaths the more tired
+  rotateWorld(B.Spine, qTmp.setFromAxisAngle(left, 0.1 * k));
+  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(left, (0.2 + 0.05 * breathe) * k));   // hunch, heaving
+  rotateWorld(B.Neck, qTmp.setFromAxisAngle(left, -0.15 * k));                      // chin stays up a bit
+  if (!f.move && !f.blocking) {
+    // Guard sags: the gloves drop from the cheekbones to chest height and drift apart.
+    for (const [s, side] of [['Left', 1], ['Right', -1]]) {
+      const hand = B[`${s}Hand`].getWorldPosition(V());
+      hand.y -= TIRED_GUARD_DROP * k;
+      hand.addScaledVector(left, 0.05 * side * k);
+      twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], hand, 1, DOWN);
+    }
+  }
+  const sink = B.Hips.getWorldPosition(V()); // knees soften under the weight
+  sink.y -= 0.04 * k;
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(sink));
+  B.Hips.updateMatrixWorld(true);
+  // Heavy steps: the body rolls toward the planted foot and sinks a little on each step.
+  if (f.locomotion) {
+    const a = f.actions[f.locomotion], phase = (a.time / a.getClip().duration) * Math.PI * 2;
+    rotateWorld(B.Spine, qTmp.setFromAxisAngle(forward, Math.sin(phase) * 0.07 * k));
+    const hips = B.Hips.getWorldPosition(V());
+    hips.y -= (0.02 + 0.015 * Math.abs(Math.sin(phase))) * k;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.updateMatrixWorld(true);
+  }
+}
+
 function applyIK(f, opp, dt) {
   if (f.ragdoll) return;
   const B = f.bones, mv = f.move;
@@ -926,6 +975,7 @@ function applyIK(f, opp, dt) {
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
   bodyMotion(f, opp, dt, forward);
   dodgeMotion(f, forward);
+  tiredMotion(f, forward, dt);
 
   // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
   const legStrike = mv?.limb && !mv.limb.endsWith('Hand');
