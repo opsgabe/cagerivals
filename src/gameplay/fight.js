@@ -71,6 +71,7 @@ const MIN_GAP = 0.6;       // bodies can't get closer than this
 // swept along its real path each frame of that window against the opponent's hurtboxes.
 const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
+const AIM_STEER_RATE = 8;  // 1/s: how fast the strike IK may fade in or out (full in 0.125 s)
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
 // limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
@@ -359,7 +360,7 @@ function measure(f, hipsName) {
   const { root, bones, mixer, actions } = f, p = V();
   const sample = (key, steps, fn) => {
     const a = actions[key], d = a.getClip().duration;
-    mixer.stopAllAction(); a.reset().play();
+    mixer.stopAllAction(); a.reset().setEffectiveWeight(1).play();
     for (let i = 0; i <= steps; i++) { a.time = (d * i) / steps; mixer.update(0); root.updateMatrixWorld(true); fn(a.time); }
   };
   f.peaks = {};
@@ -397,15 +398,35 @@ function measure(f, hipsName) {
   };
 }
 
+// Blending between clips. three.js's crossFadeFrom always fades the old clip out from full weight, so when a
+// fade is interrupted (a step right after a strike) the half-faded clip jumps back to full for a frame. Here the
+// clips being left fade out from wherever they are, and the current clip takes the rest, so the weights always
+// add up to exactly 1 (below 1, three.js mixes in the model's T-pose).
 function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
   const next = f.actions[name];
   next.timeScale = timeScale;
   if (f.current === name && !restart) return;
-  const prev = f.actions[f.current];
-  if (prev && prev !== next && fade === 0) prev.stop();
-  next.reset().setEffectiveWeight(1).play();
-  if (prev && prev !== next && fade > 0) next.crossFadeFrom(prev, fade, false);
+  if (fade === 0) { for (const a of Object.values(f.actions)) if (a !== next) a.stop(); }
+  // The same clip again from the start (two jabs in a row): ease out of the pose on screen to hide the cut.
+  else if (restart && next.isScheduled() && next.getEffectiveWeight() > 0.05) holdPose(f, fade);
+  const weight = fade === 0 ? 1 : next.isScheduled() ? next.weight : 0;
+  next.reset().play();
+  next.setEffectiveWeight(weight);
+  f.fadeRate = fade > 0 ? 1 / fade : Infinity;
   f.current = name;
+}
+// Call every frame before the mixer: clips being left fade toward 0, the current clip gets what is left.
+function updateWeights(f, dt) {
+  const current = f.actions[f.current];
+  let others = 0;
+  for (const a of Object.values(f.actions)) {
+    if (a === current || !a.isScheduled()) continue;
+    const w = Math.max(0, a.weight - dt * f.fadeRate);
+    if (w <= 0) { a.stop(); continue; }
+    a.setEffectiveWeight(w);
+    others += w;
+  }
+  if (current) current.setEffectiveWeight(Math.max(0, 1 - others));
 }
 
 // ---------- Game state ----------
@@ -428,7 +449,7 @@ function resetFight() {
   fighters.forEach((f, i) => {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
-      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
+      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {}, knock: V(), poseBlend: null,
       check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
     const spawn = SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
     f.root.position.set(spawn.x, FLOOR, spawn.z);
@@ -465,7 +486,9 @@ function updateStamina(f, dt) {
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
-  f.move = move; f.t = 0; f.hitDone = false; f.strikePrev = null; f.aimPoint = null;
+  // A strike cut short (countered mid-kick): its aiming IK stops at once, so ease out of the pose on screen.
+  if (f.move?.limb && f.move !== move && fade > 0) holdPose(f, fade);
+  f.move = move; f.t = 0; f.hitDone = false; f.strikePrev = null; f.aimPoint = null; f.aimSteer = 0;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -598,7 +621,8 @@ function resolveHit(att, def, contact) {
   if (def.stamina <= 0) exhaust(def);
   const clean = !guarded && contact.zone !== 'arm';
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
-  def.root.position.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
+  // Knocked back over about a tenth of a second (see KNOCK_RATE), not moved in one frame.
+  def.knock.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
   spark(contact.point, !clean);
   sfx.hit(contact.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
@@ -606,6 +630,7 @@ function resolveHit(att, def, contact) {
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
+  if (def.dodge) holdPose(def, 0.15); // caught mid-slip or mid-duck: ease out of it rather than pop upright
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
   else if (contact.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
@@ -694,6 +719,7 @@ function attemptTakedown(att, def) {
   att.pair = { from: att.root.position.clone(), to: attTo, yaw, t: 0 };
   def.pair = { from: def.root.position.clone(), to: defTo, yaw: yaw + Math.PI, t: 0 };
   const sprawled = def.blocking;
+  if (def.dodge || def.check) holdPose(def, 0.15);
   def.blocking = false; def.dodge = null; def.check = null;
   const length = att.td.settle / TD_SPEED;
   if (finishes) {
@@ -724,11 +750,41 @@ function defends(f, sprawled) {
 function shovedOff(f, by) {
   f.pair = null;
   const hips = f.bones.Hips.getWorldPosition(V());
+  holdPose(f, POSE_BLEND);
   f.root.position.set(hips.x, FLOOR, hips.z);
   const away = V().subVectors(f.root.position, by.root.position).setY(0).normalize();
   f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, 0.45), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.35, release: true };
   setMove(f, STUFFED, 0.15);
   f.stamina = Math.max(0, f.stamina - 6);
+}
+
+// ---------- Pose blend ----------
+// Some changes cut straight to a new clip (after a takedown the root jumps to where the body ended up).
+// holdPose remembers the pose as it is now, in world space for the hips; for `dur` seconds afterwards
+// blendFromPose eases every bone from that remembered pose into the new animation, so the cut never shows.
+const KNOCK_RATE = 22;   // 1/s: knockback is ~90% done after 0.1 s
+const POSE_BLEND = 0.22; // seconds
+function holdPose(f, dur) {
+  const bones = f.blendBones ??= Object.values(f.bones);
+  f.poseBlend = {
+    t: 0, dur,
+    quats: bones.map(b => b.quaternion.clone()),
+    hips: f.bones.Hips.getWorldPosition(V()),
+  };
+}
+function blendFromPose(f, dt) {
+  const pb = f.poseBlend;
+  if (!pb) return;
+  pb.t += dt;
+  const k = smoothstep(pb.t / pb.dur, 0, 1);
+  if (k >= 1) { f.poseBlend = null; return; }
+  const animated = new THREE.Quaternion();
+  f.blendBones.forEach((b, i) => { animated.copy(b.quaternion); b.quaternion.copy(pb.quats[i]).slerp(animated, k); });
+  // The hips are held where they were in the world (the root may have jumped), then eased to the clip.
+  const H = f.bones.Hips;
+  f.root.updateMatrixWorld(true);
+  const held = H.parent.worldToLocal(pb.hips.clone());
+  H.position.lerpVectors(held, H.position.clone(), k);
 }
 
 // After a root-motion clip, move the fighter's root to where the body ended up, then cut to the next clip.
@@ -737,6 +793,7 @@ function standFrom(f, next, backOff = 0) {
   f.pair = null;
   if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
   const hips = f.bones.Hips.getWorldPosition(V());
+  holdPose(f, POSE_BLEND); // the cut below is hidden by easing out of the current pose
   f.root.position.set(hips.x, FLOOR, hips.z);
   fence(f.root.position, 0);
   if (backOff) {
@@ -882,7 +939,9 @@ function updateFighter(f, opp, dt, input) {
   // Advance the animation, then move the root by exactly what the footwork clips travelled
   // (weighted, so crossfades in and out of a step stay smooth).
   const before = LOCO.map(k => f.actions[k].time);
+  updateWeights(f, dt);
   f.mixer.update(dt);
+  blendFromPose(f, dt);
   const moved = V(), objRotation = f.obj.getWorldQuaternion(new THREE.Quaternion());
   LOCO.forEach((k, i) => {
     const a = f.actions[k], w = a.getEffectiveWeight();
@@ -904,6 +963,11 @@ function updateFighter(f, opp, dt, input) {
       const near = (r0 - (LIMIT - FENCE_ZONE)) / FENCE_ZONE;        // 0 entering the zone, 1 at the fence
       moved.setLength(speed).addScaledVector(radial, -speed * ANGLE_OUT * near);
     }
+  }
+  // Knockback from a landed strike: most of it in the first few frames, eased out (no teleport).
+  if (f.knock.lengthSq() > 1e-8) {
+    const take = f.knock.clone().multiplyScalar(1 - Math.exp(-dt * KNOCK_RATE));
+    moved.add(take); f.knock.sub(take);
   }
   f.root.position.add(moved);
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
@@ -958,9 +1022,10 @@ function bodyMotion(f, opp, dt, forward) {
   // Strikes and grappling keep the clip's own rotation (the body turns into the punch).
   const fade = (value, on) => THREE.MathUtils.clamp(value + (on ? dt : -dt) * 5, 0, 1);
   const free = !mv?.locked && !f.ko;
-  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : 0;
+  // Both fade out (over 0.2 s) rather than switch off when a takedown or knockout begins.
+  f.squareWeight = fade(f.squareWeight, free && !mv?.limb);
   // Footwork clips step along the clip's own forward, so the hips stay in the clip's stance while stepping.
-  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion) : 0;
+  f.hipSquare = fade(f.hipSquare, free && !mv?.limb && !f.locomotion);
   f.obj.rotation.y = -f.stanceYaw * SQUARE_HIPS * f.hipSquare;
   f.obj.updateMatrixWorld(true);
   const w = f.squareWeight;
@@ -1113,7 +1178,17 @@ function applyIK(f, opp, dt) {
       if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') f.aimPoint = target;
     }
     const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb]; // knees: the clip drives them
-    if (chain) twoBoneIK(...chain.map(n => B[n]), target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
+    if (chain) {
+      // Steer only a limb that is already heading for the target. Early in a hook the fist is still out to the
+      // side, and bending it round by nearly half a turn flips the arm from one side to the other between
+      // frames. The steering fades in and out at a limited rate, so it never switches on or off in one frame.
+      const [up, , end] = chain.map(n => B[n]);
+      const base = up.getWorldPosition(V());
+      const aligned = end.getWorldPosition(V()).sub(base).normalize().dot(target.clone().sub(base).normalize());
+      const gate = mv.limb.endsWith('Foot') ? 1 : smoothstep(aligned, -0.5, 0.05); // kicks track fine as they are
+      f.aimSteer = THREE.MathUtils.clamp(gate, f.aimSteer - dt * AIM_STEER_RATE, f.aimSteer + dt * AIM_STEER_RATE);
+      twoBoneIK(...chain.map(n => B[n]), target, w * f.aimSteer, mv.limb.endsWith('Foot') ? forward : DOWN);
+    }
   }
 
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
@@ -1147,9 +1222,9 @@ function applyIK(f, opp, dt) {
 // gives the flat, compressed telephoto look of a real broadcast. Styles mirror UFC 6's Tight/Medium/Wide.
 const CAMERA_STYLES = { Tight: 1.4, Medium: 2.4, Wide: 3.8 }; // metres of space framed around the fighters
 // height: high enough that the line of sight to the feet clears the fence top (2 m at the cage edge).
-const CAM = { outside: 3.1, height: 3.3, walk: 0.9, zoomRate: 3, aimRate: 6 }; // outside: rail distance past the fence
+const CAM = { outside: 3.1, height: 3.3, walk: 0.9, accel: 1.8, zoomRate: 3, aimRate: 6 }; // outside: rail distance past the fence
 const FOV_WIDEN = 1.35; // show more of the cage around the fighters
-let cameraStyle = 'Medium', camAngle = 0, camPunch = 1;
+let cameraStyle = 'Medium', camAngle = 0, camSpeed = 0, camPunch = 1;
 const camTarget = V(0, 1.1, 0);
 
 function broadcastCamera(you, cpu, dt, grappling) {
@@ -1162,7 +1237,10 @@ function broadcastCamera(you, cpu, dt, grappling) {
   const perp = V(-line.z, 0, line.x).normalize();
   let want = Math.atan2(perp.x, perp.z);
   if (Math.abs(wrapAngle(want - camAngle)) > Math.PI / 2) want = wrapAngle(want + Math.PI);
-  camAngle += THREE.MathUtils.clamp(wrapAngle(want - camAngle), -CAM.walk * dt, CAM.walk * dt);
+  // The operator walks the rail: speeds up and slows down instead of turning around in one frame.
+  const wantSpeed = THREE.MathUtils.clamp(wrapAngle(want - camAngle) * 2, -CAM.walk, CAM.walk);
+  camSpeed += THREE.MathUtils.clamp(wantSpeed - camSpeed, -CAM.accel * dt, CAM.accel * dt);
+  camAngle += camSpeed * dt;
 
   const someoneDown = you.down || cpu.down || you.ko || cpu.ko;
   const low = grappling || someoneDown;
@@ -1174,7 +1252,8 @@ function broadcastCamera(you, cpu, dt, grappling) {
   const aim = mid.clone().setY(FLOOR + (low ? 0.55 : 1.05));
   camTarget.lerp(aim, 1 - Math.exp(-dt * CAM.aimRate));
   const look = camTarget.clone().add(V(Math.sin(now * 1.3) * 0.02, Math.sin(now * 1.7) * 0.015, 0));
-  if (shake > 0) { look.x += (Math.random() - 0.5) * shake; look.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
+  // Impact shake: a quick decaying wobble (about 18 Hz), not new random jitter every frame.
+  if (shake > 0.001) { look.x += Math.sin(now * 113) * shake * 0.5; look.y += Math.sin(now * 97 + 1) * shake * 0.5; shake *= Math.exp(-dt * 10); }
   camera.lookAt(look);
 
   // Zoom with the lens to fit both fighters plus the style's margin (wider for knockdowns, never stuck there).

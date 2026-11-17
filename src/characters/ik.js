@@ -62,6 +62,7 @@ export function lookAt(bone, target, localForward, maxAngle, weight) {
 }
 
 const STEP_DIST = 0.2, STEP_TIME = 0.26, STEP_HEIGHT = 0.06, OVERSHOOT = 0.1;
+const MAX_FOOT_SPEED = 3; // m/s: a footwork step never lands further ahead than this allows, even if the body was shoved
 const smooth = k => k * k * (3 - 2 * k);
 
 // Keeps a foot planted where it landed and steps it when the body drifts too far,
@@ -75,7 +76,7 @@ export class FootPlanter {
 
   update(dt, enabled, other, poleHint) {
     const anim = this.foot.getWorldPosition(new THREE.Vector3());
-    if (this.hasPrev && dt > 0) this.vel.subVectors(anim, this.prev).divideScalar(dt).setY(0);
+    if (this.hasPrev && dt > 0) this.vel.subVectors(anim, this.prev).divideScalar(dt).setY(0).clampLength(0, MAX_FOOT_SPEED);
     this.prev.copy(anim); this.hasPrev = true;
     this.weight = enabled ? Math.min(1, this.weight + dt * 6) : Math.max(0, this.weight - dt * 6);
     if (this.weight <= 0.001) { this.lock = null; this.step = null; return; }
