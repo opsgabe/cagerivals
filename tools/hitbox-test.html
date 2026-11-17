@@ -50,7 +50,7 @@ hit = strike([0.15, 1.45, -1], [0.15, 1.45, -0.2]);
 check('punch into a raised guard hits the arm first', hit?.zone === 'arm', hit?.box.name);
 def.blocking = false;
 hit = strike([0, 1.65, -1], [0, 1.65, 0]);
-check('contact point sits on the face, toward the striker', hit && Math.abs(hit.point.distanceTo(V(0, 1.65, 0)) - 0.105 * (0.85 + 0.5 * 0.55)) < 0.03 && hit.point.z < 0, hit?.point.toArray().map(n => n.toFixed(2)).join(','));
+check('contact point sits on the face, toward the striker', hit && Math.abs(hit.point.distanceTo(V(0, 1.65, 0)) - 0.105) < 0.01 && hit.point.z < 0, hit?.point.toArray().map(n => n.toFixed(2)).join(','));
 
 document.getElementById('out').textContent = results.join('\n');
 window.hitboxTestResults = results;

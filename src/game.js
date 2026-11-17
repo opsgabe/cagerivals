@@ -91,7 +91,9 @@ const HITS = {
   guard:     { anim: 'blockHit', dur: 0.4 },
 };
 // Space + A/D/S: slip left/right or pull back. Procedural, so the head hurtbox really moves off the line.
-const DODGE = { dur: 0.45, lean: 0.55, drop: 0.09, shift: 0.1 };
+// Real slips move the head only as far as needed (coaching: "a few inches"); a glove plus a head is
+// ~0.19 m wide, so the head travels `head` metres: quick out (`peak` share of dur), slower recovery.
+const DODGE = { dur: 0.4, peak: 0.35, head: 0.2, lean: 0.4, twist: 0.25, drop: 0.05 };
 const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
@@ -138,7 +140,7 @@ const apron = new THREE.Mesh(new THREE.CylinderGeometry(RING + 1.2, RING + 1.4, 
 apron.position.y = -0.3; apron.rotation.y = Math.PI / 8; scene.add(apron);
 const logo = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), mat(0xb3121f));
 logo.rotation.x = -Math.PI / 2; logo.position.y = 0.005; logo.receiveShadow = true; scene.add(logo);
-const fenceMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+const fenceMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide }); // the camera films through it
 for (let i = 0; i < 8; i++) {
   const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / 8) * Math.PI * 2 + Math.PI / 8;
   const p0 = V(Math.sin(a0) * RING, 0, Math.cos(a0) * RING), p1 = V(Math.sin(a1) * RING, 0, Math.cos(a1) * RING);
@@ -514,7 +516,8 @@ function resolveHit(att, def, contact) {
   const clean = contact.zone !== 'arm';
   def.root.position.addScaledVector(toAtt, -(clean ? 0.18 : 0.08) * Math.min(1.6, att.mass / def.mass));
   spark(contact.point, !clean);
-  thud(clean ? mv.dmg / 14 : 0); shake = clean ? 0.08 : 0.03;
+  thud(clean ? mv.dmg / 14 : 0); shake = clean ? 0.05 : 0.02;
+  if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg };
   updateBars();
   if (def.hp <= 0) return knockOut(att, def, false);
@@ -779,18 +782,24 @@ function bodyMotion(f, opp, dt, forward) {
 // Slip/pull: bend the spine off the centre line and sink the hips, rising in and out over DODGE.dur.
 function dodgeMotion(f, forward) {
   if (!f.dodge) return;
-  const B = f.bones, s = Math.sin(Math.PI * Math.min(1, f.dodge.t / DODGE.dur));
+  const B = f.bones, k = Math.min(1, f.dodge.t / DODGE.dur);
+  const s = k < DODGE.peak ? smoothstep(k / DODGE.peak, 0, 1) : 1 - smoothstep((k - DODGE.peak) / (1 - DODGE.peak), 0, 1);
   const left = V(forward.z, 0, -forward.x);
-  const hips = B.Hips.getWorldPosition(V());
-  hips.y -= DODGE.drop * s;
+  const headBefore = B.Head.getWorldPosition(V());
+  let wanted;
   if (f.dodge.dir === 'back') {
-    hips.addScaledVector(forward, -DODGE.shift * s);
     for (const b of [B.Spine, B.Spine1, B.Spine2]) rotateWorld(b, qTmp.setFromAxisAngle(left, (-DODGE.lean / 3) * s));
+    wanted = forward.clone().multiplyScalar(-DODGE.head * s);
   } else {
     const side = f.dodge.dir === 'left' ? 1 : -1; // +left axis is the fighter's left
-    hips.addScaledVector(left, DODGE.shift * side * s);
     for (const b of [B.Spine, B.Spine1, B.Spine2]) rotateWorld(b, qTmp.setFromAxisAngle(forward, (-DODGE.lean / 3) * side * s));
+    rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, DODGE.twist * side * s)); // shoulders turn into the slip
+    wanted = left.clone().multiplyScalar(DODGE.head * side * s);
   }
+  // Move the hips so the head ends exactly `wanted` off its line, whatever the lean produced in this stance.
+  const moved = B.Head.getWorldPosition(V()).sub(headBefore).setY(0);
+  const hips = B.Hips.getWorldPosition(V()).add(wanted.sub(moved).clampLength(0, 0.2));
+  hips.y -= DODGE.drop * s;
   B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
   B.Hips.updateMatrixWorld(true);
 }
@@ -849,9 +858,53 @@ function applyIK(f, opp, dt) {
   }
 }
 
+// ---------- Broadcast camera ----------
+// Filmed like a cageside TV camera: it rides a rail outside the fence, an operator walks it around at a
+// limited speed to stay side-on to the action, and framing is done with the lens (field of view), which
+// gives the flat, compressed telephoto look of a real broadcast. Styles mirror UFC 6's Tight/Medium/Wide.
+const CAMERA_STYLES = { Tight: 1.4, Medium: 2.4, Wide: 3.8 }; // metres of space framed around the fighters
+// height: high enough that the line of sight to the feet clears the fence top (2 m at the cage edge).
+const CAM = { rail: RING + 2.6, height: 3.3, walk: 0.9, zoomRate: 3, aimRate: 6 };
+let cameraStyle = 'Medium', camAngle = 0, camPunch = 1;
+const camTarget = V(0, 1.1, 0);
+
+function broadcastCamera(you, cpu, dt, grappling) {
+  // Frame the bodies (hips), not the roots: during takedowns the bodies travel away from their roots.
+  const a = you.bones.Hips.getWorldPosition(V()), b = cpu.bones.Hips.getWorldPosition(V());
+  const mid = a.clone().lerp(b, 0.5).setY(0);
+  const line = V().subVectors(b, a).setY(0);
+  const spread = line.length();
+  // Side-on: the rail point on the perpendicular to the fighters' line, on whichever side the camera already is.
+  const perp = V(-line.z, 0, line.x).normalize();
+  let want = Math.atan2(perp.x, perp.z);
+  if (Math.abs(wrapAngle(want - camAngle)) > Math.PI / 2) want = wrapAngle(want + Math.PI);
+  camAngle += THREE.MathUtils.clamp(wrapAngle(want - camAngle), -CAM.walk * dt, CAM.walk * dt);
+
+  const someoneDown = you.down || cpu.down || you.ko || cpu.ko;
+  const low = grappling || someoneDown;
+  camera.position.set(Math.sin(camAngle) * CAM.rail, CAM.height, Math.cos(camAngle) * CAM.rail);
+
+  // Aim at the action with a little operator lag and handheld sway.
+  const now = performance.now() / 1000;
+  const aim = mid.clone().setY(low ? 0.55 : 1.05);
+  camTarget.lerp(aim, 1 - Math.exp(-dt * CAM.aimRate));
+  const look = camTarget.clone().add(V(Math.sin(now * 1.3) * 0.02, Math.sin(now * 1.7) * 0.015, 0));
+  if (shake > 0) { look.x += (Math.random() - 0.5) * shake; look.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
+  camera.lookAt(look);
+
+  // Zoom with the lens to fit both fighters plus the style's margin (wider for knockdowns, never stuck there).
+  const dist = camera.position.distanceTo(look);
+  const width = spread + CAMERA_STYLES[cameraStyle] + (someoneDown ? 1.2 : 0);
+  const fitWidth = 2 * Math.atan(width / 2 / dist / camera.aspect);
+  const fitHeight = 2 * Math.atan(1.3 / dist);
+  camPunch = THREE.MathUtils.lerp(camPunch, 1, 1 - Math.exp(-dt * 5));
+  const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(fitWidth, fitHeight)) * camPunch, 8, 60);
+  camera.fov = THREE.MathUtils.lerp(camera.fov, fov, 1 - Math.exp(-dt * CAM.zoomRate));
+  camera.updateProjectionMatrix();
+}
+
 // ---------- Loop ----------
 const clock = new THREE.Clock();
-const camTarget = V(0, 1.1, 0);
 function tick() {
   requestAnimationFrame(tick);
   simulate(Math.min(clock.getDelta(), 0.05));
@@ -875,16 +928,11 @@ function simulate(dt) {
     const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
     if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
-    // Frame the bodies (hips), not the roots: during takedowns the bodies travel away from their roots.
-    const mid = you.bones.Hips.getWorldPosition(V()).lerp(cpu.bones.Hips.getWorldPosition(V()), 0.5).setY(0);
-    const camPos = mid.clone().addScaledVector(V(-sep.z, 0, sep.x), 3.2 + d * 0.7).setY(1.9);
-    camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
-    camTarget.lerp(mid.setY(grappling ? 0.7 : 1.05), 1 - Math.exp(-dt * 6));
-    camera.lookAt(camTarget);
-    if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
+    broadcastCamera(you, cpu, dt, grappling);
   } else {
     const a = performance.now() / 4000;
     camera.position.set(Math.sin(a) * 10, 4, Math.cos(a) * 10); camera.lookAt(0, 1, 0);
+    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i]; s.t += dt;
@@ -908,6 +956,11 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
   if (e.code === 'KeyH') { showHitboxes = !showHitboxes; for (const f of fighters) f.debug.group.visible = showHitboxes; }
+  if (e.code === 'KeyB') {
+    const styles = Object.keys(CAMERA_STYLES);
+    cameraStyle = styles[(styles.indexOf(cameraStyle) + 1) % styles.length];
+    flash(`CAMERA: ${cameraStyle.toUpperCase()}`);
+  }
   if (DODGE_KEYS[e.code] && keys.has('Space')) startDodge(fighters[0], DODGE_KEYS[e.code]);
   if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);

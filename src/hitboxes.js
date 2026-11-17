@@ -47,7 +47,8 @@ export function strikerPosition(f, limb, out = new THREE.Vector3()) {
 // Radii grow a little with muscle so heavier fighters are bigger targets.
 export function hurtboxRadius(f, box, blocking) {
   const guard = box.zone === 'arm' && blocking ? 1.35 : 1; // a tight guard covers more
-  return box.r * (0.85 + 0.5 * f.bulk) * guard;
+  const muscle = box.zone === 'head' ? 1 : 0.85 + 0.5 * f.bulk; // muscle doesn't make the head bigger
+  return box.r * muscle * guard;
 }
 
 // Closest points between segments p1-q1 and p2-q2 (Ericson, Real-Time Collision Detection 5.1.9).
