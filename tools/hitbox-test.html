@@ -2,12 +2,12 @@
 <!-- Open via the dev server (http://localhost:8123/repo/tools/hitbox-test.html); result prints on the page. -->
 <meta charset="utf-8"><title>Hitbox self-test</title>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+{ "imports": { "three": "../src/vendor/three/three.module.js" } }
 </script>
 <pre id="out">running…</pre>
 <script type="module">
 import * as THREE from 'three';
-import { closestSegments, sweepStrike, HURTBOXES } from '../src/hitboxes.js';
+import { closestSegments, sweepStrike, HURTBOXES } from '../src/gameplay/hitboxes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const results = [];

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cage Rivals: fight in the arena (dev test)</title>
+<!-- Dev page for gameplay: arena's cage + createFight, with plain bars. The real page and HUD are arena's. -->
+<script type="importmap">
+{ "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 14px system-ui, sans-serif; }
+  #bars { position: fixed; top: 10px; left: 20px; right: 20px; display: flex; justify-content: space-between; pointer-events: none; }
+  .bar { width: 38vw; } .bar:last-child { text-align: right; }
+  .track { height: 14px; background: #333; border: 2px solid #fff; margin-top: 3px; }
+  .hp { height: 100%; background: #ffd23f; } .st { height: 5px; background: #3fc6ff; margin-top: 2px; }
+  .bar:last-child .hp, .bar:last-child .st { margin-left: auto; }
+  #msg { position: fixed; top: 38%; width: 100%; text-align: center; font-size: 56px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; }
+  #msg small { display: block; font-size: 18px; }
+  #help { position: fixed; bottom: 8px; width: 100%; text-align: center; opacity: .8; }
+</style>
+</head>
+<body>
+<div id="bars"><div class="bar" id="b0"></div><div class="bar" id="b1"></div></div>
+<div id="msg">Loading fighters...</div>
+<div id="help">WASD move · Shift sprint · Q E R punches · F kicks · C takedown · Space guard/parry/dodge · H hitboxes · B camera · M sound · Enter rematch</div>
+<script type="module">
+import * as THREE from 'three';
+import { createArena } from '../src/arena/arena.js';
+import { createLighting } from '../src/arena/lighting.js';
+import { createPostFx } from '../src/arena/post-fx.js';
+import { chooseTier } from '../src/quality.js';
+import { createFight } from '../src/gameplay/fight.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+const tier = chooseTier(renderer, new URLSearchParams(location.search).get('quality'));
+renderer.setPixelRatio(Math.min(devicePixelRatio, tier.maxPixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = tier.shadows;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const arena = createArena({ renderer, tier });
+scene.add(arena.group);
+
+const fight = createFight({ scene, arena });
+const postFx = createPostFx(renderer, scene, fight.camera);
+postFx.enabled = tier.bloom;
+const lighting = createLighting(scene, renderer, arena, postFx);
+lighting.setLightSet(tier.lightSet, tier.shadows);
+lighting.setPreset('fight');
+arena.setMode('fight');
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); postFx.setSize(innerWidth, innerHeight);
+  fight.camera.aspect = innerWidth / innerHeight; fight.camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const msg = document.getElementById('msg');
+fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
+const bars = [0, 1].map(i => document.getElementById(`b${i}`));
+let last = '';
+function drawBars(state) {
+  const key = state.fighters.map(f => `${f.health|0},${f.stamina|0},${f.maxStamina|0}`).join();
+  if (key === last) return; last = key;
+  state.fighters.forEach((f, i) => {
+    bars[i].innerHTML = `<b>${f.name} · ${Math.round(f.height * 100)} cm · ${Math.round(f.mass)} kg</b>`
+      + `<div class="track"><div class="hp" style="width:${f.health}%"></div></div>`
+      + `<div class="st" style="width:${f.stamina * f.maxStamina / 100}%"></div>`;
+  });
+}
+
+const timer = new THREE.Timer();
+renderer.setAnimationLoop(now => {
+  timer.update(now);
+  fight.update(timer.getDelta());
+  arena.update(timer.getElapsed());
+  drawBars(fight.getState());
+  postFx.render();
+});
+</script>
+</body>
+</html>

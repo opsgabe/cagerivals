@@ -24,15 +24,15 @@ const RADIUS = { Head: 0.11, HeadTop_End: 0.06, Hips: 0.12, Spine1: 0.13, Spine2
 const GRAVITY = -9.8, DAMPING = 0.992, FRICTION = 0.9, ITERATIONS = 10, SUBSTEPS = 3;
 
 export class Ragdoll {
-  // impulse: world velocity (m/s) for the head; it fades toward the feet so the body tips over.
-  constructor(bones, impulse, fenceRadius, onImpact) {
-    this.bones = bones; this.fence = fenceRadius; this.onImpact = onImpact;
+  // impulse: world velocity (m/s) for the head; it fades toward the feet so the body tips over. floorY: floor height.
+  constructor(bones, impulse, fenceRadius, floorY, onImpact) {
+    this.bones = bones; this.fence = fenceRadius; this.floor = floorY; this.onImpact = onImpact;
     this.p = {};
     const names = new Set(LINKS.flat().filter(n => typeof n === 'string' && bones[n]));
-    const headY = bones.Head.getWorldPosition(new THREE.Vector3()).y || 1;
+    const headY = bones.Head.getWorldPosition(new THREE.Vector3()).y - floorY || 1;
     for (const n of names) {
       const pos = bones[n].getWorldPosition(new THREE.Vector3());
-      const v = impulse.clone().multiplyScalar(THREE.MathUtils.clamp(pos.y / headY, 0, 1) ** 1.5);
+      const v = impulse.clone().multiplyScalar(THREE.MathUtils.clamp((pos.y - floorY) / headY, 0, 1) ** 1.5);
       this.p[n] = { pos, prev: pos.clone().addScaledVector(v, -1 / 60), r: RADIUS[n] ?? 0.05, grounded: false };
     }
     const dist = (a, b) => this.p[a].pos.distanceTo(this.p[b].pos);
@@ -81,14 +81,15 @@ export class Ragdoll {
 
   collide() {
     for (const [name, q] of Object.entries(this.p)) {
-      if (q.pos.y < q.r) {
+      const ground = this.floor + q.r;
+      if (q.pos.y < ground) {
         const speed = (q.prev.y - q.pos.y) / (1 / 60 / SUBSTEPS);
         if (!q.grounded && speed > 1.2) this.onImpact?.(name, speed);
-        q.pos.y = q.r; q.grounded = true;
+        q.pos.y = ground; q.grounded = true;
         q.prev.x = THREE.MathUtils.lerp(q.prev.x, q.pos.x, FRICTION); // floor friction
         q.prev.z = THREE.MathUtils.lerp(q.prev.z, q.pos.z, FRICTION);
         q.prev.y = Math.min(q.prev.y, q.pos.y);
-      } else if (q.pos.y > q.r + 0.03) q.grounded = false;
+      } else if (q.pos.y > ground + 0.03) q.grounded = false;
       const r = Math.hypot(q.pos.x, q.pos.z);
       if (r > this.fence) { q.pos.x *= this.fence / r; q.pos.z *= this.fence / r; }
     }

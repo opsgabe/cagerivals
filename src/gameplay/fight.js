@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from './ik.js';
+import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from '../characters/ik.js';
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
-import { Ragdoll } from './ragdoll.js';
-import * as sfx from './audio.js';
+import { Ragdoll } from '../characters/ragdoll.js';
+import * as sfx from '../audio/audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -156,63 +156,25 @@ const STUFFED = { anim: 'hitBody', dur: 0.7, locked: true };
 const GET_UP = { anim: 'getUp', speed: 1.4, locked: true, immune: true };
 const STAND_UP = { anim: 'standUp', speed: 2.2, locked: true, immune: true };
 
-// ---------- Renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-// Dynamic resolution: start at native (max 1.5x) and drop render scale when frames run long, so the game
-// holds ~60 fps on slower GPUs instead of stuttering; it climbs back when there is headroom.
-const MAX_SCALE = Math.min(devicePixelRatio, 1.5), MIN_SCALE = 0.6;
-let renderScale = MAX_SCALE, frameAvg = 16.7, lastScaleChange = 0;
-renderer.setPixelRatio(renderScale);
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x07070a);
-scene.fog = new THREE.Fog(0x07070a, 14, 40);
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 2.5, 6);
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-});
-
-scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x302020, 0.9));
-const spot = new THREE.SpotLight(0xffffff, 300, 30, 0.7, 0.5);
-spot.position.set(0, 12, 0); spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024);
-spot.shadow.camera.near = 6; spot.shadow.camera.far = 14; // tight depth range: only the canvas and fighters
-scene.add(spot, spot.target);
-
-const RING = 7, LIMIT = 6.0; // flat fence walls are at 6.47 m; leave room for arms and legs
-const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
-const floor = new THREE.Mesh(new THREE.CylinderGeometry(RING, RING, 0.4, 8), mat(0xd9d9d9));
-floor.position.y = -0.2; floor.rotation.y = Math.PI / 8; floor.receiveShadow = true; scene.add(floor);
-const apron = new THREE.Mesh(new THREE.CylinderGeometry(RING + 1.2, RING + 1.4, 0.5, 8), mat(0x111111));
-apron.position.y = -0.3; apron.rotation.y = Math.PI / 8; scene.add(apron);
-const logo = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), mat(0xb3121f));
-logo.rotation.x = -Math.PI / 2; logo.position.y = 0.005; logo.receiveShadow = true; scene.add(logo);
-const fenceMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide }); // the camera films through it
-for (let i = 0; i < 8; i++) {
-  const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / 8) * Math.PI * 2 + Math.PI / 8;
-  const p0 = V(Math.sin(a0) * RING, 0, Math.cos(a0) * RING), p1 = V(Math.sin(a1) * RING, 0, Math.cos(a1) * RING);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2), mat(0x111111));
-  post.position.copy(p0).setY(1); scene.add(post);
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(p0.distanceTo(p1), 0.12, 0.12), mat(0x111111));
-  pad.position.copy(p0).lerp(p1, 0.5).setY(2); pad.lookAt(p1.clone().setY(2)); pad.rotateY(Math.PI / 2); scene.add(pad);
-  const panel = new THREE.Mesh(new THREE.PlaneGeometry(p0.distanceTo(p1), 1.9), fenceMat);
-  panel.position.copy(p0).lerp(p1, 0.5).setY(1.05); panel.lookAt(0, 1.05, 0); scene.add(panel);
-}
+// ---------- Scene and cage (set by createFight from the arena) ----------
+// FENCE: distance from the centre to the flat fence panels. LIMIT: how far a fighter's root may go
+// (room for arms and legs). FLOOR: height of the cage floor.
+let scene, camera, FENCE = 6.47, LIMIT = 6.0, FLOOR = 0, SPAWNS = null;
 
 // ---------- Loading ----------
+// Asset URLs are relative to this file, so any page (the game, a dev page in tools/) can load the fight.
+const ASSETS = new URL('../../assets/', import.meta.url).href;
 // The FBX files embed texture paths from the artist's PC; point them at our texture folder instead.
 const manager = new THREE.LoadingManager();
-manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? `assets/textures/characters/${decodeURIComponent(url).split(/[\\/]/).pop()}` : url));
+manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? `${ASSETS}textures/characters/${decodeURIComponent(url).split(/[\\/]/).pop()}` : url));
 const loader = new FBXLoader(manager);
 const imgCache = {};
 const loadImg = name => imgCache[name] ??= new Promise((res, rej) => {
-  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `assets/textures/characters/${name}.png`;
+  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `${ASSETS}textures/characters/${name}.png`;
 });
 let clipsPromise;
 const loadClips = () => clipsPromise ??= Promise.all(Object.entries(CLIPS).map(async ([key, path]) => {
-  const fbx = await loader.loadAsync(`assets/animations/${path}.fbx`);
+  const fbx = await loader.loadAsync(`${ASSETS}animations/${path}.fbx`);
   if (!fbx.animations[0]) throw new Error(`${path}: no animation in file`);
   return [key, fbx.animations[0]];
 })).then(Object.fromEntries);
@@ -295,7 +257,7 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 
 async function buildFighter(cfg) {
   const [obj, img, clips] = await Promise.all([
-    loader.loadAsync(`assets/models/characters/${modelFolder(cfg.model)}/${cfg.model}.fbx`), loadImg(cfg.model), loadClips(),
+    loader.loadAsync(`${ASSETS}models/characters/${modelFolder(cfg.model)}/${cfg.model}.fbx`), loadImg(cfg.model), loadClips(),
   ]);
   const height = Number(cfg.height), weightClass = WEIGHTS[cfg.weight];
   const tex = recolor(img, cfg.skin, cfg.shorts);
@@ -364,8 +326,8 @@ async function buildFighter(cfg) {
     }];
   }));
   f.feet = {
-    left: new FootPlanter(bones.LeftUpLeg, bones.LeftLeg, bones.LeftFoot, f.footGround),
-    right: new FootPlanter(bones.RightUpLeg, bones.RightLeg, bones.RightFoot, f.footGround),
+    left: new FootPlanter(bones.LeftUpLeg, bones.LeftLeg, bones.LeftFoot, f.footGround + FLOOR),
+    right: new FootPlanter(bones.RightUpLeg, bones.RightLeg, bones.RightFoot, f.footGround + FLOOR),
   };
   return f;
 }
@@ -433,15 +395,18 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
-const hud = document.getElementById('hud'), msg = document.getElementById('msg'), help = document.getElementById('help');
-const menu = document.getElementById('menu'), fightBtn = document.getElementById('fight');
-let fighters = [], over = false, shake = 0, flashTimer, showHitboxes = false, simTime = 0;
+let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0;
+// The page shows messages; the fight only reports them. text '' clears the current message.
+const listeners = new Set();
+let lastMessage = '';
+const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
 const sparks = [];
 
+let flashTimer;
 function flash(text) {
   if (over) return;
-  msg.innerHTML = text; clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => !over && (msg.innerHTML = ''), 800);
+  say(text); clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => !over && say(''), 800);
 }
 
 function resetFight() {
@@ -450,32 +415,15 @@ function resetFight() {
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
       check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
-    f.root.position.set(0, 0, i ? 2 : -2);
-    f.root.rotation.y = i ? Math.PI : 0;
+    const spawn = SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
+    f.root.position.set(spawn.x, FLOOR, spawn.z);
+    f.root.rotation.y = Math.atan2(-spawn.x, -spawn.z); // face the centre
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
     play(f, 'idle', true, 1, 0);
   });
   over = false; flash('FIGHT!');
   sfx.bell(1);
-  updateBars();
 }
-// Called every frame, so only touch the page when a bar actually changes (style writes force re-layout).
-const barCache = new Map();
-function setStyle(sel, value, apply) {
-  if (barCache.get(sel) === value) return;
-  barCache.set(sel, value);
-  apply(document.querySelector(sel), value);
-}
-function updateBars() {
-  for (const [f, id] of [[fighters[0], '#youBar'], [fighters[1], '#cpuBar']]) {
-    const width = (el, v) => { el.style.width = `${v}%`; };
-    setStyle(`${id} .fill`, Math.round(f.hp * 2) / 2, width);
-    setStyle(`${id} .sfill`, Math.round(f.stamina * 2) / 2, width);
-    setStyle(`${id} .lost`, 100 - f.staminaCap, width);
-    setStyle(`${id} .stamina`, f.exhausted, (el, v) => el.classList.toggle('tired', v));
-  }
-}
-
 function exhaust(f) {
   if (f.exhausted) return;
   f.exhausted = true; f.stamina = 0;
@@ -572,14 +520,14 @@ function knockOut(att, def, alreadyDown, impact) {
     const away = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
     const push = impact ?? 2.5;
     def.root.updateMatrixWorld(true);
-    def.ragdoll = new Ragdoll(def.bones, away.multiplyScalar(push).setY(0.4), RING - 0.35,
+    def.ragdoll = new Ragdoll(def.bones, away.multiplyScalar(push).setY(0.4), FENCE - 0.1, FLOOR,
       (part, speed) => { if (part === 'Hips' || part === 'Head' || part === 'Spine2') sfx.fall(speed); });
   }
   sfx.crowdSwell(1.4, 2.5);
   setTimeout(() => sfx.bell(3), 700);
   const you = att === fighters[0];
   clearTimeout(flashTimer);
-  msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>Enter rematch · Esc change fighters</small>`;
+  say(you ? 'KO! YOU WIN' : 'KO! YOU LOSE', 'Enter rematch');
 }
 
 // Sweep the active strike's sphere along this frame's path; the first hurtbox it touches takes the hit.
@@ -640,7 +588,6 @@ function resolveHit(att, def, contact) {
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
-  updateBars();
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
   def.dodge = null;
@@ -680,14 +627,14 @@ function updateDown(f, dt) {
     f.exhausted = false;
     f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
     setMove(f, GET_UP, 0.3);
-    if (!over) msg.innerHTML = '';
+    if (!over) say('');
   } else if (left <= 0) {
     f.down = null;
     knockOut(d.by, f, true);
   } else if (!over) {
     const bar = '■'.repeat(Math.round(d.progress * 10)).padEnd(10, '□');
     const who = f === fighters[0] ? 'MASH SPACE TO GET UP!' : 'CPU IS DOWN!';
-    msg.innerHTML = `${Math.ceil(left)}<small>${who}<br>${bar}</small>`;
+    say(String(Math.ceil(left)), `${who} ${bar}`);
   }
 }
 
@@ -703,7 +650,7 @@ function takedownChance(att, def) {
   return THREE.MathUtils.clamp(c, 0.05, 0.95) * (def.blocking ? SPRAWL : 1);
 }
 
-const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margin; if (r > m) p.multiplyScalar(m / r); return p; };
+const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margin; if (r > m) { p.x *= m / r; p.z *= m / r; } return p; };
 
 function attemptTakedown(att, def) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
@@ -761,7 +708,7 @@ function defends(f, sprawled) {
 function shovedOff(f, by) {
   f.pair = null;
   const hips = f.bones.Hips.getWorldPosition(V());
-  f.root.position.set(hips.x, 0, hips.z);
+  f.root.position.set(hips.x, FLOOR, hips.z);
   const away = V().subVectors(f.root.position, by.root.position).setY(0).normalize();
   f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, 0.45), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.35, release: true };
   setMove(f, STUFFED, 0.15);
@@ -774,7 +721,7 @@ function standFrom(f, next, backOff = 0) {
   f.pair = null;
   if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
   const hips = f.bones.Hips.getWorldPosition(V());
-  f.root.position.set(hips.x, 0, hips.z);
+  f.root.position.set(hips.x, FLOOR, hips.z);
   fence(f.root.position, 0);
   if (backOff) {
     const back = V(0, 0, -backOff).applyQuaternion(f.root.quaternion);
@@ -905,7 +852,7 @@ function updateFighter(f, opp, dt, input) {
     if (mv.slam && !f.hitDone && f.t >= mv.slam) {
       f.hitDone = true;
       f.hp = Math.max(0, f.hp - mv.dmg);
-      spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14; updateBars();
+      spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
       if (f.hp <= 0) knockOut(mv.attacker, f, true);
     }
     if (f.t >= moveDuration(f, mv) && f.move === mv) {
@@ -945,14 +892,14 @@ function updateFighter(f, opp, dt, input) {
   f.root.position.add(moved);
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
   const r = Math.hypot(f.root.position.x, f.root.position.z);
-  if (r > LIMIT) f.root.position.multiplyScalar(LIMIT / r);
+  if (r > LIMIT) { f.root.position.x *= LIMIT / r; f.root.position.z *= LIMIT / r; }
   // The feet reach past the root (a back step plants ~0.4 m behind): push the whole fighter in if one crosses.
   if (!f.move?.locked) {
     f.root.updateMatrixWorld(true);
     let over = 0;
     for (const b of ['LeftFoot', 'RightFoot', 'Head']) {
       const p = f.bones[b].getWorldPosition(V());
-      over = Math.max(over, Math.hypot(p.x, p.z) - (RING - 0.75));
+      over = Math.max(over, Math.hypot(p.x, p.z) - (FENCE - 0.22));
     }
     if (over > 0) f.root.position.addScaledVector(f.root.position.clone().setY(0).normalize(), -over);
   }
@@ -1184,7 +1131,7 @@ function applyIK(f, opp, dt) {
 // gives the flat, compressed telephoto look of a real broadcast. Styles mirror UFC 6's Tight/Medium/Wide.
 const CAMERA_STYLES = { Tight: 1.4, Medium: 2.4, Wide: 3.8 }; // metres of space framed around the fighters
 // height: high enough that the line of sight to the feet clears the fence top (2 m at the cage edge).
-const CAM = { rail: RING + 2.6, height: 3.3, walk: 0.9, zoomRate: 3, aimRate: 6 };
+const CAM = { outside: 3.1, height: 3.3, walk: 0.9, zoomRate: 3, aimRate: 6 }; // outside: rail distance past the fence
 const FOV_WIDEN = 1.35; // show more of the cage around the fighters
 let cameraStyle = 'Medium', camAngle = 0, camPunch = 1;
 const camTarget = V(0, 1.1, 0);
@@ -1203,11 +1150,12 @@ function broadcastCamera(you, cpu, dt, grappling) {
 
   const someoneDown = you.down || cpu.down || you.ko || cpu.ko;
   const low = grappling || someoneDown;
-  camera.position.set(Math.sin(camAngle) * CAM.rail, CAM.height, Math.cos(camAngle) * CAM.rail);
+  const rail = FENCE + CAM.outside;
+  camera.position.set(Math.sin(camAngle) * rail, FLOOR + CAM.height, Math.cos(camAngle) * rail);
 
   // Aim at the action with a little operator lag and handheld sway.
   const now = performance.now() / 1000;
-  const aim = mid.clone().setY(low ? 0.55 : 1.05);
+  const aim = mid.clone().setY(FLOOR + (low ? 0.55 : 1.05));
   camTarget.lerp(aim, 1 - Math.exp(-dt * CAM.aimRate));
   const look = camTarget.clone().add(V(Math.sin(now * 1.3) * 0.02, Math.sin(now * 1.7) * 0.015, 0));
   if (shake > 0) { look.x += (Math.random() - 0.5) * shake; look.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
@@ -1224,26 +1172,7 @@ function broadcastCamera(you, cpu, dt, grappling) {
   camera.updateProjectionMatrix();
 }
 
-// ---------- Loop ----------
-const clock = new THREE.Clock();
-function tick(now) {
-  requestAnimationFrame(tick);
-  const raw = clock.getDelta();
-  simulate(Math.min(raw, 0.05));
-  renderer.render(scene, camera);
-  adaptResolution(raw * 1000, now);
-}
-
-function adaptResolution(ms, now) {
-  if (ms > 100 || document.hidden) return; // tab switches and hitches aren't the GPU's fault
-  frameAvg += (ms - frameAvg) * 0.05;
-  if (now - lastScaleChange < 1000) return;
-  let next = renderScale;
-  if (frameAvg > 18.5) next = Math.max(MIN_SCALE, renderScale - 0.1);      // under ~54 fps: render fewer pixels
-  else if (frameAvg < 15 && renderScale < MAX_SCALE) next = Math.min(MAX_SCALE, renderScale + 0.05);
-  if (next !== renderScale) { renderScale = next; renderer.setPixelRatio(renderScale); lastScaleChange = now; }
-}
-
+// ---------- Simulation ----------
 function simulate(dt) {
   simTime += dt;
   if (fighters.length === 2) {
@@ -1251,8 +1180,7 @@ function simulate(dt) {
     if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
-    updateBars();
-    applyIK(you, cpu, dt);
+      applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     checkStrike(you, cpu);
     checkStrike(cpu, you);
@@ -1263,10 +1191,6 @@ function simulate(dt) {
     const grappling = you.move?.locked || cpu.move?.locked;
     if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
     broadcastCamera(you, cpu, dt, grappling);
-  } else {
-    const a = performance.now() / 4000;
-    camera.position.set(Math.sin(a) * 10, 4, Math.cos(a) * 10); camera.lookAt(0, 1, 0);
-    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i]; s.t += dt;
@@ -1274,9 +1198,8 @@ function simulate(dt) {
     if (s.t > 0.18) { scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); sparks.splice(i, 1); }
   }
 }
-tick();
 
-// ---------- Input & menu ----------
+// ---------- Input ----------
 // Five strike/grapple keys (Q E R F C) plus Space for defense; Shift, V and the WASD direction held at the
 // time change what they throw. (No Ctrl: Ctrl+R/W would reload or close the browser tab.)
 //   Q  jab        · Shift lead hook  · V lead elbow · S held: jab to the body
@@ -1297,7 +1220,7 @@ function strikeFor(code) {
   return null;
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
-addEventListener('keydown', e => {
+function onKeyDown(e) {
   keys.add(e.code);
   sfx.unlock();
   if (e.code === 'KeyM' && !e.repeat) flash(sfx.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
@@ -1321,62 +1244,82 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter') resetFight();
-  if (e.code === 'Escape') showMenu();
-});
-addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+}
+const onKeyUp = e => keys.delete(e.code);
+const onBlur = () => keys.clear();
 
-function makeSelect(parent, labelText, options, value) {
-  const l = document.createElement('label'); l.textContent = labelText;
-  const s = document.createElement('select');
-  for (const [text, val] of options) s.add(new Option(text, val, false, val === value));
-  parent.append(l, s);
-  return s;
-}
-function cornerUI(id, defaults) {
-  const el = document.getElementById(id);
-  return {
-    model: makeSelect(el, 'Fighter', MODELS.map(m => [label(m), m]), defaults.model),
-    height: makeSelect(el, 'Height', Object.entries(HEIGHTS), defaults.height),
-    weight: makeSelect(el, 'Weight class', Object.keys(WEIGHTS).map(k => [k, k]), defaults.weight),
-    skin: makeSelect(el, 'Skin tone', Object.entries(SKINS), defaults.skin),
-    shorts: makeSelect(el, 'Shorts / outfit', Object.entries(COLORS), defaults.shorts),
-    gloves: makeSelect(el, 'Gloves', Object.entries(COLORS), defaults.gloves),
-  };
-}
-const red = cornerUI('redCorner', { model: 'Character_Male_34', height: '1.80', weight: 'Middleweight', skin: SKINS.Tan, shorts: COLORS.Red, gloves: COLORS.Black });
-const blue = cornerUI('blueCorner', { model: 'Character_Male_45', height: '1.80', weight: 'Middleweight', skin: SKINS.Brown, shorts: COLORS.Blue, gloves: COLORS.White });
-const read = ui => Object.fromEntries(Object.entries(ui).map(([k, s]) => [k, s.value]));
-const statLine = (name, f) => `${name} · ${Math.round(f.height * 100)} cm · ${Math.round(f.mass)} kg`;
+// ---------- The fight contract ----------
+// createFight({ scene, arena, fighters, camera? }) puts two fighters in the arena's cage and returns
+//   update(dt)    advance the fight; call once per frame (dt in seconds)
+//   getState()    { phase, round, timeLeft, fighters: [{ name, health, stamina, maxStamina }], winner }
+//   onEvent(cb)   cb({ type: 'message', text, sub }) for on-screen messages; text '' clears; returns an unsubscribe
+//   camera        the broadcast camera to render with during the fight (the page keeps its aspect up to date)
+//   dispose()     remove the fighters and the keyboard listeners
+// arena: { bounds: { inradius, floorY }, spawnPoints: { red, blue } } as createArena returns. Without one,
+// the fight uses its old 6.47 m cage at floor height 0.
+// fighters: two { name, model, height, weight, skin, shorts, gloves }; index 0 is the player, 1 the CPU.
+// shortcut: fight state lives at module level, so only one fight can exist at a time; fine for one cage.
+export const ROSTER = { MODELS, SKINS, COLORS, HEIGHTS, WEIGHTS, label };
+export const DEFAULT_FIGHTERS = [
+  { name: 'You', model: 'Character_Male_34', height: '1.80', weight: 'Middleweight', skin: SKINS.Tan, shorts: COLORS.Red, gloves: COLORS.Black },
+  { name: 'CPU', model: 'Character_Male_45', height: '1.80', weight: 'Middleweight', skin: SKINS.Brown, shorts: COLORS.Blue, gloves: COLORS.White },
+];
 
-function showMenu() {
-  for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
-  fighters = []; over = true;
-  menu.style.display = 'flex'; hud.style.display = 'none'; help.style.display = 'none'; msg.innerHTML = '';
-}
-fightBtn.onclick = async () => {
-  sfx.unlock();
-  if (fightBtn.disabled) return;
-  fightBtn.disabled = true; fightBtn.textContent = 'LOADING...';
-  try {
-    const loaded = await Promise.all([buildFighter(read(red)), buildFighter(read(blue))]);
-    // Clear any pair still in the ring (e.g. a fight started again before the menu closed).
-    for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
+export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam } = {}) {
+  if (scene) throw new Error('createFight: dispose the current fight first');
+  scene = target;
+  camera = cam ?? new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
+  const bounds = arena?.bounds;
+  FENCE = bounds ? bounds.inradius + 0.2 : 6.47; // arena bounds already sit 0.2 m inside the fence
+  LIMIT = FENCE - 0.47;
+  FLOOR = bounds?.floorY ?? 0;
+  SPAWNS = arena?.spawnPoints ?? null;
+  camTarget.set(0, FLOOR + 1.1, 0);
+  over = true; lastMessage = '';
+  addEventListener('keydown', onKeyDown);
+  addEventListener('keyup', onKeyUp);
+  addEventListener('blur', onBlur);
+  let phase = 'loading', disposed = false;
+  Promise.all(picks.map(buildFighter)).then(loaded => {
+    if (disposed) { for (const f of loaded) { scene?.remove(f.root); } return; }
     fighters = loaded;
-    document.querySelector('#youBar .name').textContent = statLine('You', fighters[0]);
-    document.querySelector('#cpuBar .name').textContent = statLine('CPU', fighters[1]);
-    menu.style.display = 'none'; hud.style.display = 'flex'; help.style.display = 'block';
     resetFight();
-  } catch (err) {
-    console.error(err); alert(`Could not load fighters: ${err.message}`);
-  } finally {
-    fightBtn.disabled = false; fightBtn.textContent = 'FIGHT';
-  }
-};
+    phase = 'fight';
+  }).catch(err => { phase = 'error'; console.error(err); say('Could not load fighters', err.message); });
 
-// Debug hook for automated checks in the browser console.
-// step(seconds) advances the game at 60 fps without waiting for real frames.
-window.cageRivals = {
-  fighters: () => fighters, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
-  step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
-};
+  const fight = {
+    camera,
+    update(dt) { if (fighters.length === 2) simulate(Math.min(dt, 0.05)); },
+    getState() {
+      if (fighters.length === 2) phase = fighters.some(f => f.ko) ? 'ko' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
+      const winner = fighters.find(f => f.won);
+      return {
+        phase, round: 1, timeLeft: null, winner: winner ? fighters.indexOf(winner) : null,
+        fighters: fighters.map((f, i) => ({
+          name: picks[i].name ?? (i ? 'CPU' : 'You'), height: f.height, mass: f.mass,
+          health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
+        })),
+      };
+    },
+    onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    reset: () => fighters.length === 2 && resetFight(),
+    dispose() {
+      disposed = true;
+      removeEventListener('keydown', onKeyDown);
+      removeEventListener('keyup', onKeyUp);
+      removeEventListener('blur', onBlur);
+      for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
+      for (const sp of sparks) scene.remove(sp.m);
+      sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer);
+      scene = null;
+      delete window.cageRivals;
+    },
+  };
+  // Debug hook for automated checks in the browser console.
+  // step(seconds) advances the game at 60 fps without waiting for real frames.
+  window.cageRivals = {
+    fight, fighters: () => fighters, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
+  };
+  return fight;
+}
