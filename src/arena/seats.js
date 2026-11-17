@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { blockedSpans, listCuts, rowOffset, rowShade, rowY, sectionCount } from './bowl-path.js';
-import { createChairs } from './chairs.js';
+import { CHAIR, createChairs } from './chairs.js';
 import { distanceToAisle, walkoutAisle } from './floor-layout.js';
 
 const STRIDE = 4; // x, y, z, yaw
@@ -109,7 +109,9 @@ export function layoutFloorSeats(path, cfg) {
   return chunks;
 }
 
-function instancedSeats(chair, data, colour, shadeOf) {
+// `lift` raises every chair by that many metres, for a chair model whose seat
+// sits lower than the one the crowd was placed for.
+function instancedSeats(chair, data, colour, shadeOf, lift = 0) {
   const count = data.length / STRIDE;
   const mesh = new THREE.InstancedMesh(chair.geometry, chair.material, count);
   const matrix = new THREE.Matrix4();
@@ -120,7 +122,7 @@ function instancedSeats(chair, data, colour, shadeOf) {
   const base = new THREE.Color(chair.tint ? colour : 0xffffff);
   const shade = new THREE.Color();
   for (let i = 0; i < count; i++) {
-    position.set(data[i * STRIDE], data[i * STRIDE + 1], data[i * STRIDE + 2]);
+    position.set(data[i * STRIDE], data[i * STRIDE + 1] + lift, data[i * STRIDE + 2]);
     quaternion.setFromAxisAngle(up, data[i * STRIDE + 3]);
     mesh.setMatrixAt(i, matrix.compose(position, quaternion, scale));
     // Slight per-seat shade variation keeps large empty blocks from looking flat.
@@ -170,11 +172,12 @@ export function buildSeats(path, cfg, mats, quality = 'high') {
   const seats = [];
   let total = 0;
 
-  // `kind` names the chair model, so the crowd knows the seat height.
-  const add = (tierId, kind, colour, chunks) => {
+  // `kind` names the chair model, so the crowd knows the seat height. `model`
+  // draws a different chair for the same seats, raised by `lift`.
+  const add = (tierId, kind, colour, chunks, { model = kind, lift = 0 } = {}) => {
     for (const { data, shade } of chunks) {
       if (data.length === 0) continue;
-      const mesh = instancedSeats(chairs[kind], data, colour, shade);
+      const mesh = instancedSeats(chairs[model], data, colour, shade, lift);
       mesh.userData.tier = tierId;
       group.add(mesh);
       seats.push({ tier: tierId, kind, data });
@@ -195,7 +198,13 @@ export function buildSeats(path, cfg, mats, quality = 'high') {
       (reach < nearLimit ? near : far).push(data[i], data[i + 1], data[i + 2], data[i + 3]);
     }
     add('floor', 'ringside', cfg.floorSeats.color, [{ data: new Float32Array(near) }]);
-    add('floor', 'floor', cfg.floorSeats.color, [{ data: new Float32Array(far) }]);
+    // On a slow machine the rows past the detailed ones use the plainest seat
+    // (24 triangles, not 108); there are about 1,900 of them, and 3 cm of lift
+    // keeps its seat at the height the crowd sits for.
+    const farLook = quality === 'low'
+      ? { model: 'stadiumFar', lift: CHAIR.floor.seatHeight - CHAIR.stadiumFar.seatHeight }
+      : {};
+    add('floor', 'floor', cfg.floorSeats.color, [{ data: new Float32Array(far) }], farLook);
   }
 
   return { group, seats, total, stride: STRIDE };

@@ -20,7 +20,8 @@ const BACKDROP_ORIGIN = new THREE.Vector3(0, 2.6, 0);
 
 // `renderer` lets the people module pre-render its distant crowd and lets fight
 // mode bake its backdrop. `tier` is one of the entries in src/quality.js; it
-// picks the chair models, the number of people and the backdrop's size.
+// picks the chair models, the number of people, the backdrop's size and
+// whether the backdrop is a plain dome (fightDome).
 export function createArena({ config = ARENA, brand = BRAND, renderer = null, tier = null } = {}) {
   const path = createBowlPath(config.floor);
   const materials = createMaterials(brand);
@@ -126,6 +127,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     if (!renderer) return;
     backdrop = createFightBackdrop({
       renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
+      dome: tier?.fightDome ? { parent: group } : null,
     });
     if (bakeNow) bakeBackdrop();
     else backdropStale = true;
