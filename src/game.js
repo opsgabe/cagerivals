@@ -36,13 +36,17 @@ const CLIPS = {
   idle: 'stance/Fighting_Idle', block: 'block/Standing_Block_Idle',
   stepFwd: 'footwork/Walking_14', stepBack: 'footwork/Step_Backward_3',
   stepLeft: 'footwork/Medium_Left_Side_Step', stepRight: 'footwork/Medium_Right_Side_Step',
+  runFwd: 'footwork/Standing_Sprint_Forward', runBack: 'footwork/Unarmed_Run_Back',
+  runLeft: 'footwork/Standing_Run_Left', runRight: 'footwork/Standing_Run_Right_2',
   jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', kick: 'kick/Mma_Kick',
   hitHead: 'hit/Head_Hit', hitBody: 'hit/Hit_To_Body', ko: 'ko/Knocked_Out', win: 'stance/Victory',
+  knockdown: 'ko/Falling_Back_Death', // ends on the back, which is the pose getUp starts from
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
 };
 // Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
-const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight'];
+const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight', 'runFwd', 'runBack', 'runLeft', 'runRight'];
+const RUN_OF = { stepFwd: 'runFwd', stepBack: 'runBack', stepLeft: 'runLeft', stepRight: 'runRight' };
 const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
 const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
 
@@ -61,10 +65,15 @@ const MOVES = {
 const HITS = { hitHead: { anim: 'hitHead', dur: 0.55 }, hitBody: { anim: 'hitBody', dur: 0.65 } };
 const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
-const WALK_PACE = 1.6, SPRINT_PACE = 3.2, EXHAUSTED_PACE = 0.8;
+const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
+// Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
+const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 // Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
 const COST = { jab: 4, cross: 7, hook: 9, kick: 12, takedown: 16 };
+// Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
+const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
+const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
 const TURN_RATE = 4;         // max rad/s when turning to face the opponent
 const SQUARE_HIPS = 0.6;     // share of the bladed stance the whole body turns back toward the opponent
 const LOCOMOTION_FADE = 0.25;
@@ -355,7 +364,7 @@ function flash(text) {
 function resetFight() {
   fighters.forEach((f, i) => {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false });
+      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null });
     f.root.position.set(0, 0, i ? 2 : -2);
     f.root.rotation.y = i ? Math.PI : 0;
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
@@ -416,7 +425,7 @@ const strikeTarget = (mv, opp) => (mv.height > 1.2 ? opp.bones.Head : opp.bones.
 const busy = f => f.ko || f.move || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
-  if (busy(f) || !spend(f, COST[name])) return;
+  if (busy(f) || opponentOf(f).down || !spend(f, COST[name])) return;
   setMove(f, MOVES[name]);
 }
 
@@ -453,12 +462,51 @@ function resolveHit(att, def) {
   const blocked = def.blocking && fwd.dot(toAtt) > 0.3;
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att);
   def.hp = Math.max(0, def.hp - (blocked ? dmg * 0.15 : dmg));
-  if (!blocked) setMove(def, mv.height > 1.2 ? HITS.hitHead : HITS.hitBody);
   def.root.position.addScaledVector(toAtt, -(blocked ? 0.08 : 0.18) * Math.min(1.6, att.mass / def.mass));
   spark(att.root.position.clone().lerp(def.root.position, 0.6).setY(mv.height * def.height / 1.8), blocked);
   thud(blocked ? 0 : mv.dmg / 14); shake = blocked ? 0.03 : 0.08;
   updateBars();
   if (def.hp <= 0) knockOut(att, def, false);
+  else if (!blocked && def.exhausted) knockDown(def, att);
+  else if (!blocked) setMove(def, mv.height > 1.2 ? HITS.hitHead : HITS.hitBody);
+}
+
+// ---------- Knockdowns ----------
+const opponentOf = f => (f === fighters[0] ? fighters[1] : fighters[0]);
+
+function knockDown(f, by) {
+  f.blocking = false; f.locomotion = null; f.sprinting = false;
+  setMove(f, KNOCKED_DOWN);
+  // The CPU mashes at a random human-ish rate, so it doesn't always make it up.
+  f.down = { t: 0, progress: 0, by, cpuRate: 1.8 + Math.random() * 2.4 };
+  shake = 0.16;
+}
+
+function mash(f) {
+  if (!f.down || f.down.t < 0.6) return; // let the fall land first
+  f.down.progress = Math.min(1, f.down.progress + 1 / KNOCKDOWN.presses);
+}
+
+function updateDown(f, dt) {
+  const d = f.down;
+  d.t += dt;
+  if (f !== fighters[0] && Math.random() < d.cpuRate * dt) mash(f);
+  const left = Math.max(0, KNOCKDOWN.count - d.t);
+  if (d.progress < 1) d.progress = Math.max(0, d.progress - KNOCKDOWN.decay * dt); // a full meter stays full
+  if (d.progress >= 1) {
+    f.down = null;
+    f.exhausted = false;
+    f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
+    setMove(f, GET_UP, 0.3);
+    if (!over) msg.innerHTML = '';
+  } else if (left <= 0) {
+    f.down = null;
+    knockOut(d.by, f, true);
+  } else if (!over) {
+    const bar = '■'.repeat(Math.round(d.progress * 10)).padEnd(10, '□');
+    const who = f === fighters[0] ? 'MASH SPACE TO GET UP!' : 'CPU IS DOWN!';
+    msg.innerHTML = `${Math.ceil(left)}<small>${who}<br>${bar}</small>`;
+  }
 }
 
 // Heavier and taller fighters take people down more easily; a blocking (sprawling) or fresh opponent resists.
@@ -470,7 +518,7 @@ function takedownChance(att, def) {
 }
 
 function attemptTakedown(att, def) {
-  if (busy(att) || def.ko || def.move?.immune) return;
+  if (busy(att) || def.ko || def.move?.immune || def.down) return;
   if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
   const chance = takedownChance(att, def);
   if (!spend(att, COST.takedown)) return;
@@ -553,14 +601,18 @@ function updateFighter(f, opp, dt, input) {
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? 1 : 0; if (f.move) f.blocking = false; }
   }
   if (locked) f.blocking = false;
+  // Opponent knocked down: back away to a neutral distance and wait (no attacking a downed fighter).
+  if (opp.down && !f.ko) { mz = dist < KNOCKDOWN.backOff ? -1 : 0; mx = 0; f.blocking = false; }
   const agility = (84 / f.mass) ** 0.25;
   if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
   f.locomotion = !f.move && !f.blocking && !f.ko && !locked && (mz || mx)
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
-  const wantsSprint = input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5;
+  if (f.down) updateDown(f, dt);
+  const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
-  const pace = agility * (f.exhausted ? EXHAUSTED_PACE : f.sprinting ? SPRINT_PACE : WALK_PACE);
+  if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
+  const pace = agility * (f.sprinting ? RUN_PACE[f.locomotion] : f.exhausted ? EXHAUSTED_PACE : WALK_PACE);
   updateStamina(f, dt);
 
   if (f.move) {
@@ -749,6 +801,7 @@ const ATTACK_KEYS = { KeyQ: 'jab', KeyE: 'cross', KeyR: 'hook', KeyF: 'kick' };
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
   if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
@@ -804,6 +857,6 @@ fightBtn.onclick = async () => {
 // Debug hook for automated checks in the browser console.
 // step(seconds) advances the game at 60 fps without waiting for real frames.
 window.cageRivals = {
-  fighters: () => fighters, startMove, attemptTakedown, takedownChance, keys,
+  fighters: () => fighters, startMove, attemptTakedown, takedownChance, keys, mash,
   step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
 };
