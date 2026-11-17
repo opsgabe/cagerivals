@@ -14,7 +14,7 @@
 
 import { buildOctagon } from '../../../src/arena/octagon.js';
 import { mergeStatic } from '../../../src/arena/merge-static.js';
-import { createFight, roster } from '../../../src/shell/standin-fight.js';
+import { createFight, roster } from '../../../src/shell/fight-source.js';
 import { checkEvent, checkFight, checkRoster, checkState } from '../../../src/shell/fight-contract.js';
 
 const STEP = 1 / 30;

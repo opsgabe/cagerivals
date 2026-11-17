@@ -65,7 +65,9 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
       }
       for (const [chunk, indices] of byChunk) dropSeats(seating.group.children[chunk], indices);
     }
-    if (mode === 'fight') enterFight();
+    // The page usually changes the lights next and asks for a new picture,
+    // so the picture is not taken here; update() takes it if nobody asks.
+    if (mode === 'fight') enterFight(false);
     return result;
   });
 
@@ -74,6 +76,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
   // stands and shows a baked image of them on the stands' bare structure.
   let mode = 'walkout';
   let backdrop = null;
+  let backdropStale = false; // made, but its picture has not been taken yet
 
   const sceneRoot = () => {
     let root = group;
@@ -109,6 +112,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     const hidden = root.children.filter((child) => child !== group && !child.isLight && child.visible);
     for (const child of hidden) child.visible = false;
     backdrop.bake(root);
+    backdropStale = false;
     for (const child of hidden) child.visible = true;
   }
 
@@ -117,13 +121,14 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     backdrop = null;
   }
 
-  function enterFight() {
+  function enterFight(bakeNow = true) {
     leaveFight();
     if (!renderer) return;
     backdrop = createFightBackdrop({
       renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
     });
-    bakeBackdrop();
+    if (bakeNow) bakeBackdrop();
+    else backdropStale = true;
     backdrop.apply(true);
   }
 
@@ -159,6 +164,7 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     get peopleCount() { return people ? people.count : 0; },
     // Call once per frame with the elapsed time in seconds.
     update(seconds) {
+      if (backdrop && backdropStale) bakeBackdrop();
       if (people) people.update(seconds);
       if (octagon.update) octagon.update(seconds);
       if (rig.update) rig.update(seconds);

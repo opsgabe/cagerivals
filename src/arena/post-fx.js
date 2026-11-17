@@ -22,6 +22,8 @@ export function createPostFx(renderer, scene, camera) {
     get enabled() { return enabled; },
     set enabled(value) { enabled = value; },
     setSize(width, height) { composer.setSize(width, height); },
+    // The glow path keeps its own copy of the drawing resolution.
+    setPixelRatio(ratio) { composer.setPixelRatio(ratio); },
     // Draw through another camera from now on, with or without the glow.
     setCamera(next) {
       camera = next;

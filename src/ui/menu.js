@@ -145,7 +145,7 @@ export function createMenu(parent, roster) {
   // those key presses inside the menu so the page does not also treat them as
   // its own shortcut keys. Escape, Enter, Tab and the arrows pass through.
   element.addEventListener('keydown', (event) => {
-    const typing = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const typing = typeof event.key === 'string' && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
     if (typing && event.target instanceof HTMLSelectElement) event.stopPropagation();
   });
 
@@ -157,6 +157,8 @@ export function createMenu(parent, roster) {
       element.hidden = false;
       // Start on the FIGHT button so Enter or Space starts a fight right away.
       if (!busy) fightButton.focus({ preventScroll: true });
+      // A load error sits under the buttons; bring it into view on a small screen.
+      if (!error.hidden) error.scrollIntoView({ block: 'nearest' });
     },
 
     hide() {

@@ -20,7 +20,7 @@
 
 const FLASH_MS = 800;
 const METER_STEPS = 10;
-const RESULT_HINT = 'Enter rematch · Esc change fighters';
+const RESULT_HINT = 'Enter or tap: rematch · Esc: change fighters';
 const SEP = ' · ';
 
 // Key help. A word in [square brackets] is drawn as a key cap.

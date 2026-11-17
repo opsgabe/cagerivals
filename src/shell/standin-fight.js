@@ -31,8 +31,13 @@ const MODEL_IDS = [
   ...[34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].map(female),
 ];
 
+// The arena's baking code only knows the male and female model folders, so
+// only those fighters are offered and the menu never shows one that would
+// be swapped for another.
+const canBake = (id) => typeof id === 'string' && !id.includes('Killer');
+
 export const roster = {
-  models: MODEL_IDS.map((id) => ({ id, label: id.replace('Character_', '').replaceAll('_', ' ') })),
+  models: MODEL_IDS.filter(canBake).map((id) => ({ id, label: id.replace('Character_', '').replaceAll('_', ' ') })),
   skins: { Light: '#f1c9a5', Tan: '#d6a173', Olive: '#b98a5e', Brown: '#8d5a3b', Dark: '#5a3825' },
   colors: {
     Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3',
@@ -92,9 +97,6 @@ function setDistance(p, from, distance) {
 }
 const ORIGIN = { x: 0, z: 0 };
 const ease = (t) => t * t * (3 - 2 * t);
-
-// The arena's baking code only knows the male and female model folders.
-const canBake = (id) => typeof id === 'string' && !id.includes('Killer');
 
 // One fighter as a plain posed statue: root (place and facing) > tilt (falls
 // over) > body mesh and waist band.
@@ -408,6 +410,8 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       if (disposed) return;
       if (!started) {
         started = true;
+        // The page has set the picture's real shape by now; frame the shot for it.
+        film(0, true);
         emit({ type: 'start' });
       }
       const seconds = Math.min(Math.max(dt, 0), 0.05);

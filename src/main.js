@@ -5,14 +5,14 @@
 // the parts and connects them to the page.
 //
 // Keys the page owns (every other key belongs to the fight):
-//   Enter    skip the walkout, rematch on the result screen
+//   Enter    skip the walkout, rematch on the result screen (a tap does the same)
 //   Escape   back to the menu
 //   G glow, P frame counter
 //   In the arena tour only: 1-6 viewpoint, L lighting, T walkout or fight mode
 //
 // Choices in the URL:
 //   ?screen=menu|tour|fight     where to start; fight begins at once with the default fighters
-//   ?view=upper&light=fight&mode=fight   viewer settings; any of these opens the tour
+//   ?view=upper&light=fight&mode=fight   viewer settings; any of these, or fov, tone or bloom, opens the tour
 //   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks (opens the tour)
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
 //   ?fps=1                      starts with the frame counter showing
@@ -24,7 +24,7 @@ import { createCameraRig } from './arena/camera-views.js';
 import { createPostFx } from './arena/post-fx.js';
 import { TARGET_FPS, chooseTier, createGovernor } from './quality.js';
 import { createFight, roster } from './shell/fight-source.js';
-import { checkFight, checkRoster } from './shell/fight-contract.js';
+import { checkEvent, checkFight, checkRoster, checkState } from './shell/fight-contract.js';
 import { createScreenFlow } from './shell/screen-flow.js';
 import { createMenu } from './ui/menu.js';
 import { createHud } from './ui/hud.js';
@@ -93,6 +93,7 @@ const governor = createGovernor({
   tier,
   applyScale(scale) {
     renderer.setPixelRatio(basePixelRatio * scale);
+    postFx.setPixelRatio(basePixelRatio * scale);
     resize();
   },
 });
@@ -162,6 +163,15 @@ function refreshUi() {
 }
 
 // ---- Screens -------------------------------------------------------------
+// The way out of a fight for a touch screen, where there is no Escape key.
+const exitButton = document.createElement('button');
+exitButton.type = 'button';
+exitButton.id = 'exit';
+exitButton.textContent = 'Menu';
+exitButton.hidden = true;
+exitButton.addEventListener('click', () => flow.toMenu());
+ui.append(exitButton);
+
 for (const problem of checkRoster(roster)) console.warn(`[shell] roster contract: ${problem}`);
 const menu = createMenu(ui, roster);
 const hud = createHud(ui);
@@ -169,11 +179,12 @@ const hud = createHud(ui);
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
-  menu, hud, createFight, roster, checkFight,
+  menu, hud, createFight, roster, checkFight, checkState, checkEvent,
   showViewerChrome(visible) { controls.hidden = !visible; },
   toggleFrameCounter() { showFps = !showFps; },
   onChange(screen) {
     document.documentElement.dataset.screen = screen;
+    exitButton.hidden = !['walkout', 'fight', 'result'].includes(screen);
     refreshUi();
   },
 });
@@ -185,8 +196,12 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault();
   refreshUi();
 });
-// A click or tap anywhere skips the walkout, once the fight has loaded.
-window.addEventListener('pointerdown', () => flow.skip());
+// A click or tap anywhere skips the walkout once the fight has loaded, and
+// starts a rematch on the result screen. Presses on a button are that button's.
+window.addEventListener('pointerdown', (event) => {
+  if (event.target instanceof Element && event.target.closest('button, select, a')) return;
+  if (flow.tap()) refreshUi();
+});
 
 // For tests and for trying things from the browser console.
 window.cageRivalsShell = {
@@ -199,7 +214,7 @@ window.cageRivalsShell = {
 };
 
 // Where to start. Links made for the old viewer still open the viewer.
-const VIEWER_PARAMS = ['view', 'cam', 'target', 'mode', 'light'];
+const VIEWER_PARAMS = ['view', 'cam', 'target', 'mode', 'light', 'fov', 'tone', 'bloom'];
 const asked = params.get('screen');
 const firstScreen = ['menu', 'tour', 'fight'].includes(asked)
   ? asked

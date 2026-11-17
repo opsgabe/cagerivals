@@ -14,6 +14,9 @@
 //   Escape   back to the menu from the tour, walkout, fight or result
 //   G        glow on or off            P   frame counter
 //   Tour only: 1 to 6 camera views, L lighting, T walkout or fight mode
+// Letters and digits are matched by where the key sits on the keyboard, the
+// same way the fight reads its keys, so the two never overlap on any layout.
+// A tap or click does what Enter does, for touch screens.
 
 import { placeMenuOrbit, placeWalkout, walkoutProgress } from './walkout-camera.js';
 
@@ -22,7 +25,20 @@ export const SCREENS = ['menu', 'tour', 'walkout', 'fight', 'result'];
 // The longest step the fight is ever asked to take, in seconds.
 const MAX_FIGHT_STEP = 0.05;
 const LOADING_TEXT = 'Loading fighters...';
-const SKIP_TEXT = 'Enter to skip';
+const SKIP_TEXT = 'Enter or tap to skip';
+// A second press of the click that started the fight must not skip the walk,
+// and a tap meant for the fight must not start a rematch.
+const SKIP_AFTER_MS = 400;
+const REMATCH_AFTER_MS = 700;
+
+// The key as a lower-case letter or a digit when it is one, by its place on
+// the keyboard; otherwise its name, such as 'Enter'.
+function keyName(event) {
+  const code = typeof event.code === 'string' ? event.code : '';
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  return event.key.length === 1 ? event.key.toLowerCase() : event.key;
+}
 
 // True when the key press is aimed at a form control, such as a menu picker.
 function isTyping(event) {
@@ -45,7 +61,9 @@ export function createScreenFlow({
   hud,
   createFight,
   roster,
-  checkFight = null, // optional contract check, see fight-contract.js
+  checkFight = null, // optional contract checks, see fight-contract.js
+  checkState = null,
+  checkEvent = null,
   showViewerChrome, // (visible) the tour's buttons and status line
   toggleFrameCounter,
   onChange = () => {}, // (screen) called after every change of screen
@@ -63,12 +81,17 @@ export function createScreenFlow({
   let fight = null;
   let removeFightListener = null;
   let loadId = 0; // changes whenever a load is started or abandoned
+  let loading = Promise.resolve(); // settles when no createFight is in flight
+  let nowMs = 0; // the page clock at the latest update()
+  let resultAt = null; // page time when the result screen came up
+  const reported = new Set(); // contract problems already logged for this fight
   let walkStart = null; // page time in milliseconds when the walk began
   let walkDone = false;
   let menuStart = null;
 
   function go(next) {
     screen = next;
+    resultAt = next === 'result' ? nowMs : null;
     cameraRig.controls.enabled = next === 'tour';
     showViewerChrome(next === 'tour');
     onChange(next);
@@ -85,7 +108,11 @@ export function createScreenFlow({
   // Ends the current fight, or abandons one that is still loading.
   function dropFight() {
     loadId++;
-    if (removeFightListener) removeFightListener();
+    try {
+      if (removeFightListener) removeFightListener();
+    } catch (error) {
+      console.error('[shell] the fight did not stop sending events:', error);
+    }
     removeFightListener = null;
     const old = fight;
     fight = null;
@@ -151,10 +178,11 @@ export function createScreenFlow({
     walkDone = skipWalk;
     go('walkout');
 
-    // The extra step turns a mistake thrown straight from createFight into
-    // an ordinary failed load.
-    Promise.resolve()
-      .then(() => createFight({ scene, arena, fighters: choices }))
+    // One fight at a time: a load the player walked away from is finished
+    // and cleaned up before the next one starts. Going through a promise also
+    // turns a mistake thrown straight from createFight into a failed load.
+    loading = loading
+      .then(() => (id === loadId ? createFight({ scene, arena, fighters: choices }) : null))
       .then((made) => {
         if (id === loadId) adopt(made);
         // Otherwise the player left while it was loading.
@@ -166,10 +194,30 @@ export function createScreenFlow({
       });
   }
 
+  // Logs each contract problem once per fight, so a per-frame check stays quiet.
+  function report(problems) {
+    for (const problem of problems) {
+      if (reported.has(problem) || reported.size >= 40) continue;
+      reported.add(problem);
+      console.warn(`[shell] fight contract: ${problem}`);
+    }
+  }
+
   function adopt(made) {
-    for (const problem of checkFight ? checkFight(made) : []) console.warn(`[shell] fight contract: ${problem}`);
-    const usable = made && made.camera && made.camera.isCamera
+    reported.clear();
+    report(checkFight ? checkFight(made) : []);
+    let usable = made && made.camera && made.camera.isCamera
       && typeof made.update === 'function' && typeof made.getState === 'function';
+    if (usable) {
+      // The HUD draws two bars from this on every frame.
+      let sample = null;
+      try {
+        sample = made.getState();
+      } catch (error) {
+        console.error('[shell] getState failed:', error);
+      }
+      usable = Boolean(sample) && Array.isArray(sample.fighters) && sample.fighters.length === 2;
+    }
     if (!usable) {
       if (made && typeof made.dispose === 'function') made.dispose();
       fail(new Error('The fight module did not return a usable fight.'));
@@ -177,7 +225,13 @@ export function createScreenFlow({
     }
     fight = made;
     fitCamera(fight.camera);
-    if (typeof fight.onEvent === 'function') removeFightListener = fight.onEvent((event) => hud.handleEvent(event));
+    if (typeof fight.onEvent === 'function') {
+      const remove = fight.onEvent((event) => {
+        if (checkEvent) report(checkEvent(event));
+        hud.handleEvent(event);
+      });
+      removeFightListener = typeof remove === 'function' ? remove : null;
+    }
     menu.setBusy(false, '');
     hud.setNotice(walkDone ? '' : SKIP_TEXT);
   }
@@ -192,7 +246,16 @@ export function createScreenFlow({
   // Ends the walkout early. Only works once the fight has loaded.
   function skip() {
     if (screen !== 'walkout' || !fight) return false;
+    if (walkStart === null || nowMs - walkStart < SKIP_AFTER_MS) return false;
     walkDone = true;
+    return true;
+  }
+
+  // A tap or click anywhere: the same as Enter. Returns true when it did something.
+  function tap() {
+    if (screen === 'walkout') return skip();
+    if (screen !== 'result' || resultAt === null || nowMs - resultAt < REMATCH_AFTER_MS) return false;
+    rematch();
     return true;
   }
 
@@ -208,7 +271,7 @@ export function createScreenFlow({
     go('fight');
   }
 
-  function stepWalk(nowMs) {
+  function stepWalk() {
     if (walkStart === null) walkStart = nowMs;
     const progress = walkDone ? 1 : walkoutProgress((nowMs - walkStart) / 1000);
     placeWalkout(camera, progress);
@@ -224,6 +287,7 @@ export function createScreenFlow({
     try {
       fight.update(Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP));
       const state = fight.getState();
+      if (checkState) report(checkState(state));
       hud.render(state);
       if (state.phase === 'over' && screen === 'fight') go('result');
       else if (state.phase !== 'over' && screen === 'result') go('fight');
@@ -235,14 +299,15 @@ export function createScreenFlow({
   // Call once per drawn frame, before drawing. `dtSeconds` is the time since
   // the last drawn frame; `nowMs` is the page clock, which keeps the camera
   // moves the same length whatever the frame rate.
-  function update(dtSeconds, nowMs) {
+  function update(dtSeconds, pageMs) {
+    nowMs = pageMs;
     if (screen === 'menu') {
       if (menuStart === null) menuStart = nowMs;
       placeMenuOrbit(camera, (nowMs - menuStart) / 1000);
     } else if (screen === 'tour') {
       cameraRig.update();
     }
-    if (screen === 'walkout') stepWalk(nowMs);
+    if (screen === 'walkout') stepWalk();
     // Not an else: the frame that ends the walkout is also the fight's first.
     if (screen === 'fight' || screen === 'result') stepFight(dtSeconds);
   }
@@ -250,7 +315,7 @@ export function createScreenFlow({
   // Returns true when the page used the key.
   function handleKey(event) {
     if (typeof event.key !== 'string' || event.ctrlKey || event.metaKey || event.altKey) return false;
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const key = keyName(event);
 
     if (key === 'Enter') {
       if (screen === 'walkout') {
@@ -271,11 +336,11 @@ export function createScreenFlow({
 
     if (isTyping(event)) return false;
     if (key === 'g') {
-      postFx.enabled = !postFx.enabled;
+      if (!event.repeat) postFx.enabled = !postFx.enabled;
       return true;
     }
     if (key === 'p') {
-      toggleFrameCounter();
+      if (!event.repeat) toggleFrameCounter();
       return true;
     }
 
@@ -301,5 +366,6 @@ export function createScreenFlow({
     update,
     handleKey,
     skip,
+    tap,
   };
 }

@@ -19,11 +19,11 @@
 /**
  * What the menu offers.
  * @typedef {object} Roster
- * @property {{ id: string, label: string }[]} models
+ * @property {({ id: string, label: string }|string)[]} models  a plain id is shown as its own label
  * @property {Object<string, string>} skins     label to '#rrggbb'
  * @property {Object<string, string>} colors    label to '#rrggbb'
  * @property {Object<string, string>} heights   label to metres as text
- * @property {Object<string, { kg: number }>} weights
+ * @property {Object<string, object>} weights    only the names are shown; the values are the module's own
  * @property {FighterChoice[]} defaults         [red, blue]
  */
 
@@ -43,49 +43,71 @@
  * @property {'fight'|'knockdown'|'ko'|'over'} phase  'ko' while the knockout plays out, 'over' when the result can be shown
  * @property {number} round                           1 for now
  * @property {number|null} timeLeft                   seconds, or null when there is no clock
- * @property {0|1|null} winner                        0 is red, 1 is blue
+ * @property {0|1|null} winner                        0 is red, 1 is blue; null until someone wins, and at the end of a fight nobody won
  * @property {{ fighter: 0|1, secondsLeft: number, progress: number }|null} knockdown  progress runs 0 to 1
  * @property {FighterState[]} fighters                index 0 is red and the player, index 1 is blue and the CPU
  */
 
 /**
- * Something that happened in the fight. Fighter fields are indexes, 0 or 1.
- *   start                                  exhausted { fighter }
- *   parry { attacker, defender }           check { attacker, defender }
- *   takedown { attacker, defender }        takedownDefended { attacker, defender, sprawled }
- *   knockdown { fighter }                  getUp { fighter }
- *   ko { winner, loser }                   cameraStyle { style }
+ * Something that happened in the fight. Only the fields listed here are
+ * read by the page; an event may carry more. Fighter fields are indexes.
+ *   start                        the fight or a rematch began
+ *   exhausted { fighter }        that fighter ran out of stamina
+ *   parry, check, takedown       shown as a word on screen
+ *   takedownDefended { sprawled }
+ *   ko { winner }
+ *   cameraStyle { style }        the name of the new camera style
  *   mute { muted }
+ *   knockdown, getUp             optional; the count is drawn from getState()
  * @typedef {object} FightEvent
  * @property {string} type
  */
 
 /**
- * What createFight({ scene, arena, fighters }) resolves to. `fighters` is
- * [red, blue] as FighterChoice. It resolves when everything is loaded and
- * both fighters stand on their spawn points, and rejects with an Error.
+ * The arena handed to createFight. The cage is centred on x = 0, z = 0.
+ * @typedef {object} Arena
+ * @property {{ shape: 'octagon', inradius: number, floorY: number }} bounds
+ *   floorY is the height of the mat (it is not 0). inradius is how far the
+ *   flat sides are from the centre, already a little inside the fence; the
+ *   corners are further out, at inradius / cos(22.5 degrees).
+ * @property {{ red: object, blue: object }} spawnPoints  THREE.Vector3, on the mat
+ */
+
+/**
+ * What createFight({ scene, arena, fighters }) resolves to. `arena` is an
+ * Arena and `fighters` is [red, blue] as FighterChoice. It resolves when
+ * everything is loaded and both fighters stand on their spawn points, and
+ * rejects with an Error.
  * The module adds its own key listeners in createFight and removes them in
  * dispose. Its keys are W A S D, Shift, Space, Q, E, R, F, C, V, H, B and M.
  * Enter, Escape, G and P belong to the page; the module leaves them alone.
+ * Both sides match letters by where the key sits on the keyboard
+ * (event.code), so they never overlap on any keyboard layout.
  *
  * How the page uses a fight, which the module can rely on and must allow for:
+ * - Only one fight exists at a time. The page waits for a createFight to
+ *   settle, and disposes what it made, before it calls createFight again.
  * - The page starts listening with onEvent only after createFight resolves,
  *   so 'start' is sent on the first update() and again on every restart(),
  *   never from inside createFight.
  * - A loaded fight can stand idle for several seconds while the walkout
- *   finishes. No clock, CPU move or sound starts before the first update().
- * - dispose() may be called on a fight that was never updated, and a second
- *   createFight may begin while an earlier one is still loading (the player
- *   left and came back). Each fight keeps its own state.
+ *   finishes. No clock, CPU move or sound starts before the first update(),
+ *   and key presses before it are ignored.
+ * - dispose() may be called on a fight that was never updated.
  * - What the fight shows is added to `scene` itself, not inside the arena's
- *   group, so the arena can leave it out of the picture it takes of the stands.
+ *   group, and its lights sit inside a group. The arena briefly hides the
+ *   fight's objects when it takes its picture of the stands.
+ * - The module leaves scene.background, scene.fog, scene.environment and the
+ *   renderer's settings alone, and has no renderer or frame loop of its own.
+ * - The page sets the camera's near (0.2) and far (400) once and its aspect
+ *   on every resize. Position, rotation and field of view are the module's.
  * @typedef {object} Fight
  * @property {object} camera  a THREE.PerspectiveCamera the fight moves itself; the page draws with it and keeps its aspect current
  * @property {(dt: number) => void} update  seconds; called once per drawn frame, never more than 0.05
  * @property {() => FightState} getState    cheap; called every frame
  * @property {(cb: (event: FightEvent) => void) => (() => void)} onEvent  returns a function that removes the listener
  * @property {() => void} restart           instant rematch with the same fighters
- * @property {() => void} dispose           removes everything it added to the scene, its listeners and timers
+ * @property {() => void} dispose           removes everything it added to the scene, frees its geometry, materials and textures, and removes its listeners and timers
  */
 
 export const PHASES = ['fight', 'knockdown', 'ko', 'over'];
@@ -94,17 +116,18 @@ export const EVENT_TYPES = [
   'start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute',
 ];
 
-// The fields each event carries besides `type`, and what kind of value each is.
+// The fields the page reads from each event besides `type`, and what kind of
+// value each is. An event may carry more than this.
 export const EVENT_FIELDS = {
   start: {},
   exhausted: { fighter: 'index' },
-  parry: { attacker: 'index', defender: 'index' },
-  check: { attacker: 'index', defender: 'index' },
-  takedown: { attacker: 'index', defender: 'index' },
-  takedownDefended: { attacker: 'index', defender: 'index', sprawled: 'boolean' },
-  knockdown: { fighter: 'index' },
-  getUp: { fighter: 'index' },
-  ko: { winner: 'index', loser: 'index' },
+  parry: {},
+  check: {},
+  takedown: {},
+  takedownDefended: { sprawled: 'boolean' },
+  knockdown: {},
+  getUp: {},
+  ko: { winner: 'index' },
   cameraStyle: { style: 'string' },
   mute: { muted: 'boolean' },
 };
@@ -140,9 +163,7 @@ export function checkState(state) {
   need(problems, state.round, 'getState().round', (v) => Number.isInteger(v) && v >= 1, 'a whole number, 1 or more');
   need(problems, state.timeLeft, 'getState().timeLeft', (v) => v === null || (isNumber(v) && v >= 0), 'seconds or null');
   need(problems, state.winner, 'getState().winner', (v) => v === null || isIndex(v), '0, 1 or null');
-  if ((state.phase === 'ko' || state.phase === 'over') && state.winner === null) {
-    problems.push(`getState().winner should be 0 or 1 once the phase is '${state.phase}'`);
-  }
+  if (state.phase === 'ko' && state.winner === null) problems.push("getState().winner should be 0 or 1 while the phase is 'ko'");
 
   const down = state.knockdown;
   if (down === undefined) problems.push('getState().knockdown is missing');
@@ -152,7 +173,6 @@ export function checkState(state) {
     need(problems, down.secondsLeft, 'getState().knockdown.secondsLeft', (v) => isNumber(v) && v >= 0, 'a number, 0 or more');
     needNumber(problems, down.progress, 'getState().knockdown.progress', 0, 1);
   }
-  if (state.phase === 'knockdown' && down === null) problems.push("getState().knockdown should not be null while the phase is 'knockdown'");
 
   const list = state.fighters;
   if (list === undefined) problems.push('getState().fighters is missing');
@@ -256,8 +276,13 @@ export function checkRoster(roster) {
   else {
     roster.models.forEach((model, i) => {
       const at = `roster.models[${i}]`;
+      if (typeof model === 'string' && model !== '') {
+        if (ids.has(model)) problems.push(`${at} ${show(model)} is listed twice`);
+        ids.add(model);
+        return;
+      }
       if (!isObject(model)) {
-        problems.push(`${at} should be { id, label }, but is ${show(model)}`);
+        problems.push(`${at} should be { id, label } or an id, but is ${show(model)}`);
         return;
       }
       need(problems, model.id, `${at}.id`, (v) => typeof v === 'string' && v !== '', 'a model id');
@@ -269,7 +294,7 @@ export function checkRoster(roster) {
   checkTable(problems, roster.skins, 'roster.skins', isHex, "a colour such as '#d6a173'");
   checkTable(problems, roster.colors, 'roster.colors', isHex, "a colour such as '#c0182b'");
   checkTable(problems, roster.heights, 'roster.heights', (v) => typeof v === 'string' && Number(v) > 1 && Number(v) < 2.5, "metres as text, such as '1.80'");
-  checkTable(problems, roster.weights, 'roster.weights', (v) => isObject(v) && isNumber(v.kg) && v.kg > 0, 'an object such as { kg: 84 }');
+  checkTable(problems, roster.weights, 'roster.weights', isObject, 'an object such as { kg: 84 }');
 
   // A default must be something the menu can show as picked.
   const values = (table) => (isObject(table) ? Object.values(table) : []);
