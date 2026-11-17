@@ -7,17 +7,17 @@
 
 export const TIERS = {
   high: {
-    label: 'high', chairs: 'detailed', maxPixelRatio: 2, minScale: 0.7,
+    label: 'high', chairs: 'detailed', maxPixelRatio: 2, minScale: 0.7, antialias: true,
     bloom: true, shadows: true, lightSet: 'full', backdropSize: 2048,
     people: { maxDetailed: 450 },
   },
   medium: {
-    label: 'medium', chairs: 'detailed', maxPixelRatio: 1.25, minScale: 0.6,
+    label: 'medium', chairs: 'detailed', maxPixelRatio: 1.25, minScale: 0.6, antialias: true,
     bloom: false, shadows: false, lightSet: 'reduced', backdropSize: 1024,
     people: { maxDetailed: 220 },
   },
   lite: {
-    label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.4,
+    label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.4, antialias: false, // no multisampling: it costs a lot on built-in graphics
     bloom: false, shadows: false, lightSet: 'minimal', backdropSize: 1024,
     people: { maxDetailed: 60 }, thinSeats: true,
     fightDome: true, // in a fight the stands are one plain dome with a picture on it
@@ -27,10 +27,9 @@ export const TIERS = {
 // Frames per second each mode aims for.
 export const TARGET_FPS = { walkout: 30, fight: 60 };
 
-// Reads the graphics chip's name, where the browser allows it.
-function graphicsName(renderer) {
+// Reads the graphics chip's name from a drawing context, where the browser allows it.
+function nameOf(gl) {
   try {
-    const gl = renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     return String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
   } catch {
@@ -38,12 +37,28 @@ function graphicsName(renderer) {
   }
 }
 
+// The name of the graphics chip, read before the real renderer exists (the
+// tier decides how that renderer is made). Uses a context that is thrown away.
+export function probeGraphicsName() {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return '';
+    const name = nameOf(gl);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch {
+    return '';
+  }
+}
+
 // A first guess from the hardware. The governor corrects for a wrong guess
-// within its range; ?quality=high|medium|lite overrides it.
-export function chooseTier(renderer, requested) {
+// within its range; ?quality=high|medium|lite overrides it. `graphics` is the
+// chip's name from probeGraphicsName(), or a renderer to read it from.
+export function chooseTier(graphics, requested) {
   if (requested === 'low') return TIERS.lite; // older name for the same thing
   if (TIERS[requested]) return TIERS[requested];
-  const name = graphicsName(renderer).toLowerCase();
+  const name = (typeof graphics === 'string' ? graphics : nameOf(graphics.getContext())).toLowerCase();
   const cores = navigator.hardwareConcurrency || 4;
   const software = /swiftshader|llvmpipe|software/.test(name);
   const strong = /nvidia|geforce|rtx|gtx|radeon rx|apple m\d|apple gpu|arc\b/.test(name);

@@ -8,6 +8,7 @@
 //   ?fight=0                    start in the free camera instead of play mode
 //   ?view=upper&light=fight&mode=fight&fps=1
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
+//   ?aa=on|off                  edge smoothing; the quality tier picks by default
 //   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks
 
 import * as THREE from 'three';
@@ -15,7 +16,7 @@ import { createArena } from './arena/arena.js';
 import { createLighting } from './arena/lighting.js';
 import { createCameraRig } from './arena/camera-views.js';
 import { createPostFx } from './arena/post-fx.js';
-import { TARGET_FPS, chooseTier, createGovernor } from './quality.js';
+import { TARGET_FPS, chooseTier, createGovernor, probeGraphicsName } from './quality.js';
 import { createFight } from './gameplay/fight.js';
 import { createHud } from './ui/hud.js';
 
@@ -27,8 +28,10 @@ const hud = createHud(document.getElementById('hud'));
 const params = new URLSearchParams(window.location.search);
 const TONES = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-const tier = chooseTier(renderer, params.get('quality'));
+// The tier comes first because it decides whether the renderer smooths edges.
+const tier = chooseTier(probeGraphicsName(), params.get('quality'));
+const smooth = params.has('aa') ? params.get('aa') !== 'off' : tier.antialias;
+const renderer = new THREE.WebGLRenderer({ antialias: smooth, powerPreference: 'high-performance' });
 const basePixelRatio = Math.min(window.devicePixelRatio, tier.maxPixelRatio);
 renderer.setPixelRatio(basePixelRatio);
 renderer.toneMapping = TONES[params.get('tone')] ?? THREE.ACESFilmicToneMapping;
