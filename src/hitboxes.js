@@ -76,8 +76,10 @@ export function closestSegments(p1, q1, p2, q2, c1, c2) {
 
 // Sweep the striker sphere from `from` to `to` against every hurtbox of `def`.
 // Returns the first box touched along the path, with the world contact point, or null.
-export function sweepStrike(from, to, radius, def) {
-  let best = null;
+// aimZone: where the strike was thrown at. A punch that only grazes something else a hair earlier on its
+// way there (a shoulder under a head punch) is scored on its target; a real obstacle (a raised guard) still wins.
+export function sweepStrike(from, to, radius, def, aimZone = null) {
+  const hits = [];
   const c1 = new THREE.Vector3(), c2 = new THREE.Vector3();
   for (const box of HURTBOXES) {
     // Arms only stop strikes when the guard is up; relaxed hands between exchanges get punched past.
@@ -86,17 +88,22 @@ export function sweepStrike(from, to, radius, def) {
     const r = hurtboxRadius(def, box, def.blocking);
     const { s, dist } = closestSegments(from, to, _a, _b, c1, c2);
     if (dist > radius + r) continue;
-    // Prefer the box reached earliest along the swing; on a tie, the one hit most squarely.
-    if (!best || s < best.s - 1e-3 || (Math.abs(s - best.s) <= 1e-3 && dist - r < best.depth)) {
-      // Contact sits on the capsule surface facing the strike; if the path crosses the axis, face where it came from.
-      const out = c1.clone().sub(c2);
-      if (out.lengthSq() < 1e-8) out.subVectors(from, c2);
-      const point = c2.clone().addScaledVector(out.normalize(), r);
-      best = { box, zone: box.zone, s, depth: dist - r, point };
-    }
+    // Contact sits on the capsule surface facing the strike; if the path crosses the axis, face where it came from.
+    const out = c1.clone().sub(c2);
+    if (out.lengthSq() < 1e-8) out.subVectors(from, c2);
+    hits.push({ box, zone: box.zone, s, depth: dist - r, point: c2.clone().addScaledVector(out.normalize(), r) });
   }
-  return best;
+  if (!hits.length) return null;
+  // Earliest along the swing; on a tie, the one hit most squarely.
+  hits.sort((a, b) => (Math.abs(a.s - b.s) > 1e-3 ? a.s - b.s : a.depth - b.depth));
+  const first = hits[0];
+  if (aimZone && first.zone !== aimZone && first.zone !== 'arm') {
+    const aimed = hits.find(h => h.zone === aimZone && h.s - first.s < GRAZE);
+    if (aimed) return aimed;
+  }
+  return first;
 }
+const GRAZE = 0.25; // share of this frame's swing path
 
 // ---------- Debug view (H): wireframe capsules and striker spheres that track the bones ----------
 const ZONE_COLORS = { head: 0xff4040, body: 0xffa020, arm: 0x40a0ff, leg: 0x40ff80 };
