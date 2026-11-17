@@ -1,7 +1,11 @@
 // Entry point: renderer, arena, lighting, camera and the render loop.
 //
-// Keys: 1-6 viewpoint, L lighting, B glow, M walkout or fight mode, F frame counter.
+// The page opens in play mode: you fight the CPU in the cage (keys are listed in src/gameplay/fight.js).
+// P switches between play mode and the free camera for looking around the arena.
+// Keys: P play or free camera, L lighting; in free camera also 1-6 viewpoint.
+// Glow, walkout or fight mode and the frame counter are buttons only, because B, M and F belong to the fight.
 // The same choices can be set in the URL:
+//   ?fight=0                    start in the free camera instead of play mode
 //   ?view=upper&light=fight&mode=fight&fps=1
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
 //   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks
@@ -12,10 +16,13 @@ import { createLighting } from './arena/lighting.js';
 import { createCameraRig } from './arena/camera-views.js';
 import { createPostFx } from './arena/post-fx.js';
 import { TARGET_FPS, chooseTier, createGovernor } from './quality.js';
+import { createFight } from './gameplay/fight.js';
+import { createHud } from './ui/hud.js';
 
 const container = document.getElementById('stage');
 const hint = document.getElementById('hint');
 const controls = document.getElementById('controls');
+const hud = createHud(document.getElementById('hud'));
 
 const params = new URLSearchParams(window.location.search);
 const TONES = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
@@ -48,6 +55,26 @@ if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('
   cameraRig.setCustom(triple('cam'), triple('target'));
 }
 if (Number(params.get('fov')) > 0) camera.fov = Number(params.get('fov'));
+
+// Play mode: the fight drives the camera and reads the keyboard. Free camera: orbit controls, fight paused.
+const fight = createFight({ scene, arena, camera });
+fight.onEvent((event) => hud.message(event));
+let playing = false;
+let savedPreset = lighting.preset;
+function setPlaying(on) {
+  if (on === playing) return;
+  playing = on;
+  cameraRig.controls.enabled = !on;
+  hud.setVisible(on);
+  if (on) {
+    savedPreset = lighting.preset;
+    setLighting(() => lighting.setPreset('fight'));
+    setMode('fight');
+  } else {
+    setLighting(() => lighting.setPreset(savedPreset));
+    cameraRig.setView(cameraRig.view);
+  }
+}
 
 // Keeps the frame rate on target by lowering the drawing resolution when needed.
 function resize() {
@@ -105,9 +132,11 @@ function addButton(label, isOn, action) {
   controls.appendChild(button);
   buttons.push({ button, isOn });
 }
-for (const name of cameraRig.names) addButton(name, () => cameraRig.view === name, () => cameraRig.setView(name));
+addButton('play', () => playing, () => setPlaying(!playing));
+for (const name of cameraRig.names) addButton(name, () => !playing && cameraRig.view === name, () => { setPlaying(false); cameraRig.setView(name); });
 addButton('fight lights', () => lighting.preset === 'fight', () => setLighting(() => lighting.toggle()));
 addButton('fight mode', () => arena.mode === 'fight', () => setMode(arena.mode === 'fight' ? 'walkout' : 'fight'));
+addButton('frame counter', () => showFps, () => { showFps = !showFps; });
 addButton('glow', () => postFx.enabled, () => { postFx.enabled = !postFx.enabled; });
 
 function refreshUi() {
@@ -118,11 +147,9 @@ function refreshUi() {
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   const index = Number(event.key) - 1;
-  if (index >= 0 && index < cameraRig.names.length) cameraRig.setView(cameraRig.names[index]);
+  if (key === 'p') setPlaying(!playing);
   else if (key === 'l') setLighting(() => lighting.toggle());
-  else if (key === 'b') postFx.enabled = !postFx.enabled;
-  else if (key === 'm') setMode(arena.mode === 'fight' ? 'walkout' : 'fight');
-  else if (key === 'f') showFps = !showFps;
+  else if (!playing && index >= 0 && index < cameraRig.names.length) cameraRig.setView(cameraRig.names[index]);
   else return;
   refreshUi();
 });
@@ -135,6 +162,7 @@ arena.peopleReady.then(() => {
 });
 
 setMode(params.get('mode') === 'fight' ? 'fight' : 'walkout');
+if (params.get('fight') !== '0') setPlaying(true);
 refreshUi();
 
 // One line of scene statistics in the console: once when the building is
@@ -145,8 +173,10 @@ const timer = new THREE.Timer();
 renderer.setAnimationLoop((now) => {
   if (!governor.shouldDraw(now)) return;
   timer.update(now);
-  cameraRig.update();
+  if (playing) fight.update(timer.getDelta());
+  else cameraRig.update();
   arena.update(timer.getElapsed());
+  if (playing) hud.update(fight.getState());
   postFx.render();
   if (showFps && governor.fps !== lastShownFps) {
     lastShownFps = governor.fps;
