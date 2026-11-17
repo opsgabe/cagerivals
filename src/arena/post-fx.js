@@ -10,7 +10,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 export function createPostFx(renderer, scene, camera) {
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  const scenePass = new RenderPass(scene, camera);
+  composer.addPass(scenePass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.5, 1.4);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -21,6 +22,11 @@ export function createPostFx(renderer, scene, camera) {
     get enabled() { return enabled; },
     set enabled(value) { enabled = value; },
     setSize(width, height) { composer.setSize(width, height); },
+    // Draw through another camera from now on, with or without the glow.
+    setCamera(next) {
+      camera = next;
+      scenePass.camera = next;
+    },
     render() {
       if (enabled) composer.render();
       else renderer.render(scene, camera);
