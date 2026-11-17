@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { loadClipPack } from '../characters/clip-pack.js';
+import { fetchBuffer, loadImage } from '../characters/asset-cache.js';
 import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from '../characters/ik.js';
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
@@ -164,20 +166,33 @@ let scene, camera, FENCE = 6.47, LIMIT = 6.0, FLOOR = 0, SPAWNS = null;
 // ---------- Loading ----------
 // Asset URLs are relative to this file, so any page (the game, a dev page in tools/) can load the fight.
 const ASSETS = new URL('../../assets/', import.meta.url).href;
-// The FBX files embed texture paths from the artist's PC; point them at our texture folder instead.
+// The FBX files embed texture paths from the artist's PC. The fighter's material is replaced by a recoloured
+// copy of its skin (loadImg + recolor), so those textures are never used: hand the loader a blank pixel instead
+// of downloading them.
+const BLANK_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const manager = new THREE.LoadingManager();
-manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? `${ASSETS}textures/characters/${decodeURIComponent(url).split(/[\\/]/).pop()}` : url));
+manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? BLANK_IMAGE : url));
 const loader = new FBXLoader(manager);
-const imgCache = {};
-const loadImg = name => imgCache[name] ??= new Promise((res, rej) => {
-  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `${ASSETS}textures/characters/${name}.png`;
-});
+const loadImg = name => loadImage(`${ASSETS}textures/characters/${name}.png`);
+// Models come through the shared cache: the crowd may be loading the same character.
+const loadModel = async name => {
+  const dir = `${ASSETS}models/characters/${modelFolder(name)}/`;
+  return loader.parse(await fetchBuffer(`${dir}${name}.fbx`), dir);
+};
+// Clips come from the packed file (one small download, see src/characters/clip-pack.js and tools/bake-clips.html).
+// A clip missing from the pack, or whose file changed name, falls back to its own FBX file.
 let clipsPromise;
-const loadClips = () => clipsPromise ??= Promise.all(Object.entries(CLIPS).map(async ([key, path]) => {
+const loadFbxClip = async path => {
   const fbx = await loader.loadAsync(`${ASSETS}animations/${path}.fbx`);
   if (!fbx.animations[0]) throw new Error(`${path}: no animation in file`);
-  return [key, fbx.animations[0]];
-})).then(Object.fromEntries);
+  return fbx.animations[0];
+};
+const loadClips = () => clipsPromise ??= loadClipPack(`${ASSETS}animations/Fight_Clips`).then(pack =>
+  Promise.all(Object.entries(CLIPS).map(async ([key, path]) =>
+    [key, pack?.[key]?.source === path ? pack[key].clip : await loadFbxClip(path)]))).then(Object.fromEntries);
+// For tools/bake-clips.html: every clip straight from its FBX file.
+export const loadSourceClips = () => Promise.all(Object.entries(CLIPS).map(async ([key, path]) =>
+  [key, { source: path, clip: await loadFbxClip(path) }])).then(Object.fromEntries);
 
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const boneKey = b => b.name.replace(/^mixamorig:?/, '');
@@ -257,7 +272,7 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 
 async function buildFighter(cfg) {
   const [obj, img, clips] = await Promise.all([
-    loader.loadAsync(`${ASSETS}models/characters/${modelFolder(cfg.model)}/${cfg.model}.fbx`), loadImg(cfg.model), loadClips(),
+    loadModel(cfg.model), loadImg(cfg.model), loadClips(),
   ]);
   const height = Number(cfg.height), weightClass = WEIGHTS[cfg.weight];
   const tex = recolor(img, cfg.skin, cfg.shorts);
@@ -506,8 +521,9 @@ function startParry(f) {
   f.parryUntil = simTime + PARRY_WINDOW;
 }
 
+const SPARK_SHAPE = new THREE.SphereGeometry(0.12, 12, 8); // shared by every spark; each has its own fading material
 function spark(pos, blocked) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8),
+  const m = new THREE.Mesh(SPARK_SHAPE,
     new THREE.MeshBasicMaterial({ color: blocked ? 0x88ccff : 0xffdd55, transparent: true, blending: THREE.AdditiveBlending }));
   m.position.copy(pos); scene.add(m); sparks.push({ m, t: 0 });
 }
@@ -1195,7 +1211,7 @@ function simulate(dt) {
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i]; s.t += dt;
     s.m.scale.setScalar(1 + s.t * 12); s.m.material.opacity = 1 - s.t / 0.18;
-    if (s.t > 0.18) { scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); sparks.splice(i, 1); }
+    if (s.t > 0.18) { scene.remove(s.m); s.m.material.dispose(); sparks.splice(i, 1); }
   }
 }
 

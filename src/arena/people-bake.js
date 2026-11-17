@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { fetchBuffer, loadImage } from '../characters/asset-cache.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BODY } from './body-contract.js';
 import { CHAIR } from './chairs.js';
@@ -77,15 +78,14 @@ const folderOf = (name) => (name.includes('Female') ? 'female' : 'male');
 
 export async function loadCharacter(name, baseUrl = new URL('../../', import.meta.url).href) {
   const folder = folderOf(name);
-  const response = await fetch(`${baseUrl}${MODEL_PATH}/${folder}/${name}.fbx`);
-  if (!response.ok) throw new Error(`model ${name}: ${response.status}`);
-  const root = parseModel(await response.arrayBuffer(), `${baseUrl}${MODEL_PATH}/${folder}/`);
+  // Shared with the fight, which loads some of the same characters at the same time.
+  const root = parseModel(await fetchBuffer(`${baseUrl}${MODEL_PATH}/${folder}/${name}.fbx`), `${baseUrl}${MODEL_PATH}/${folder}/`);
   let mesh = null;
   root.traverse((o) => {
     if (o.isSkinnedMesh && !mesh) mesh = o;
   });
   if (!mesh) throw new Error(`model ${name}: no skinned mesh`);
-  const image = await new THREE.ImageLoader().loadAsync(`${baseUrl}${TEXTURE_PATH}/${name}.png`);
+  const image = await loadImage(`${baseUrl}${TEXTURE_PATH}/${name}.png`);
   return prepare(name, root, mesh, image);
 }
 

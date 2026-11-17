@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cage Rivals: bake the animation clip pack</title>
+<!--
+  Run after adding or changing a clip in CLIPS (src/gameplay/fight.js):
+  serve the repo root, open /tools/bake-clips.html, download both files and save them as
+  assets/animations/Fight_Clips.json and assets/animations/Fight_Clips.bin.
+  Until then the game still works: changed clips load from their own FBX files.
+-->
+<script type="importmap">
+{ "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
+</script>
+<style>body { font: 14px system-ui, sans-serif; margin: 24px; } a { display: block; margin: 6px 0; }</style>
+</head>
+<body>
+<h1>Animation clip pack</h1>
+<p id="status">Loading FBX clips...</p>
+<div id="links"></div>
+<script type="module">
+import * as THREE from 'three';
+import { loadSourceClips } from '../src/gameplay/fight.js';
+import { encodeClipPack, loadClipPack } from '../src/characters/clip-pack.js';
+
+const status = document.getElementById('status');
+try {
+  const source = await loadSourceClips();
+  const { json, bin } = await encodeClipPack(source);
+
+  // Check: decode the new pack and compare every kept track with the FBX original at 200 points in time.
+  const jsonUrl = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const binUrl = URL.createObjectURL(new Blob([bin]));
+  const realFetch = window.fetch;
+  window.fetch = (url, ...rest) => realFetch(String(url).endsWith('.json') ? jsonUrl : String(url).endsWith('.bin') ? binUrl : url, ...rest);
+  const packed = await loadClipPack('pack');
+  window.fetch = realFetch;
+  let worstAngle = 0, worstMove = 0, checked = 0;
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+  for (const [key, { clip }] of Object.entries(source)) {
+    const decoded = new Map(packed[key].clip.tracks.map((t) => [t.name, t]));
+    for (const track of clip.tracks) {
+      const other = decoded.get(track.name);
+      if (!other) continue;
+      const ia = track.createInterpolant(), ib = other.createInterpolant();
+      for (let i = 0; i <= 200; i++) {
+        const t = (clip.duration * i) / 200;
+        const a = ia.evaluate(t), b = ib.evaluate(t);
+        if (track.ValueTypeName === 'quaternion') worstAngle = Math.max(worstAngle, qa.fromArray(a).angleTo(qb.fromArray(b)));
+        else worstMove = Math.max(worstMove, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+      }
+      checked++;
+    }
+  }
+  const result = {
+    clips: Object.keys(source).length, tracks: checked,
+    worstDegrees: THREE.MathUtils.radToDeg(worstAngle), worstHipsMove: worstMove,
+    jsonBytes: json.length, binBytes: bin.length,
+  };
+  window.bakeResult = { ...result, json, bin: Array.from(bin) };
+  status.textContent = `${result.clips} clips, ${result.tracks} tracks. Largest error: ${result.worstDegrees.toFixed(4)}° rotation, `
+    + `${result.worstHipsMove.toExponential(1)} units hips position. Pack: ${(result.jsonBytes / 1024).toFixed(0)} KB + ${(result.binBytes / 1024).toFixed(0)} KB.`;
+  for (const [name, url] of [['Fight_Clips.json', jsonUrl], ['Fight_Clips.bin', binUrl]]) {
+    const a = document.createElement('a'); a.href = url; a.download = name; a.textContent = `Download ${name}`;
+    document.getElementById('links').append(a);
+  }
+} catch (err) {
+  status.textContent = `Failed: ${err.message}`;
+  window.bakeResult = { error: err.message };
+}
+</script>
+</body>
+</html>

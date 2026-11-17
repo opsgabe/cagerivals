@@ -61,6 +61,7 @@ const fight = createFight({ scene, arena, camera });
 fight.onEvent((event) => hud.message(event));
 let playing = false;
 let savedPreset = lighting.preset;
+let savedMode = arena.mode;
 function setPlaying(on) {
   if (on === playing) return;
   playing = on;
@@ -68,9 +69,13 @@ function setPlaying(on) {
   hud.setVisible(on);
   if (on) {
     savedPreset = lighting.preset;
-    setLighting(() => lighting.setPreset('fight'));
+    savedMode = arena.mode;
+    setLighting(() => lighting.setPreset('fight')); // lights first, so the backdrop is baked once, already lit
     setMode('fight');
   } else {
+    // Back to the mode and lights from before: the free camera can see the whole arena, which
+    // fight mode only paints on as a flat backdrop.
+    setMode(savedMode);
     setLighting(() => lighting.setPreset(savedPreset));
     cameraRig.setView(cameraRig.view);
   }
