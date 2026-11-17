@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from './ik.js';
+import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -39,7 +40,10 @@ const CLIPS = {
   runFwd: 'footwork/Standing_Sprint_Forward', runBack: 'footwork/Unarmed_Run_Back',
   runLeft: 'footwork/Standing_Run_Left', runRight: 'footwork/Standing_Run_Right_2',
   jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', kick: 'kick/Mma_Kick',
-  hitHead: 'hit/Head_Hit', hitBody: 'hit/Hit_To_Body', ko: 'ko/Knocked_Out', win: 'stance/Victory',
+  uppercut: 'punch/Uppercut', rearHook: 'punch/Right_Hook', roundhouse: 'kick/Roundhouse_Kick', knee: 'kick/Illegal_Knee',
+  hitHead: 'hit/Head_Hit', hitHeadLight: 'hit/Light_Hit_To_Head', hitHeadHeavy: 'hit/Big_Hit_To_Head',
+  hitBody: 'hit/Hit_To_Body', hitStomach: 'hit/Stomach_Hit', blockHit: 'block/Standing_Block_React_Large',
+  ko: 'ko/Knocked_Out', win: 'stance/Victory',
   knockdown: 'ko/Falling_Back_Death', // ends on the back, which is the pose getUp starts from
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
@@ -53,16 +57,41 @@ const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their trav
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
 // and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
 const STRIKE_SPEED = 1.5;
-const TARGET_DEPTH = 0.2;  // spacing estimate: target bone sits this far past the opponent's centre line
-const CONTACT = 0.2;       // a strike lands only if the fist/foot ends this close to the target bone
+const TARGET_DEPTH = 0.2;  // spacing estimate: target sits this far past the opponent's centre line
 const MIN_GAP = 0.6;       // bodies can't get closer than this
+// A strike can land from ACTIVE_BEFORE before its peak until ACTIVE_AFTER after; the striker sphere is
+// swept along its real path each frame of that window against the opponent's hurtboxes.
+const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
+const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
+// Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
+const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
+// target: what the IK aims the limb at. heavy: snaps the head harder on a clean head hit.
 const MOVES = {
-  jab:   { anim: 'jab',   limb: 'LeftHand',  hit: 0.15, dur: 0.4,  dmg: 5,  height: 1.5 },
-  cross: { anim: 'cross', limb: 'RightHand', hit: 0.25, dur: 0.55, dmg: 9,  height: 1.5 },
-  hook:  { anim: 'hook',  limb: 'LeftHand',  hit: 0.3,  dur: 0.65, dmg: 12, height: 1.5 },
-  kick:  { anim: 'kick',  limb: 'RightFoot', hit: 0.4,  dur: 0.8,  dmg: 14, height: 1.4 },
+  jab:        { anim: 'jab',        limb: 'LeftHand',  hit: 0.15, dur: 0.4,  dmg: 5,  target: 'head' },
+  cross:      { anim: 'cross',      limb: 'RightHand', hit: 0.25, dur: 0.55, dmg: 9,  target: 'head', heavy: true },
+  hook:       { anim: 'hook',       limb: 'LeftHand',  hit: 0.3,  dur: 0.65, dmg: 12, target: 'head', heavy: true },
+  uppercut:   { anim: 'uppercut',   limb: 'LeftHand',  hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true },
+  bodyHook:   { anim: 'rearHook',   limb: 'RightHand', hit: 0.25, dur: 0.6,  dmg: 10, target: 'body' },
+  kick:       { anim: 'kick',       limb: 'RightFoot', hit: 0.4,  dur: 0.8,  dmg: 14, target: 'head', heavy: true },
+  roundhouse: { anim: 'roundhouse', limb: 'LeftFoot',  hit: 0.38, dur: 0.8,  dmg: 12, target: 'body' },
+  knee:       { anim: 'knee',       limb: 'RightLeg',  hit: 0.3,  dur: 0.65, dmg: 13, target: 'body' },
 };
-const HITS = { hitHead: { anim: 'hitHead', dur: 0.55 }, hitBody: { anim: 'hitBody', dur: 0.65 } };
+// Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
+const ZONE = {
+  head: { dmg: 1.0, stamina: 0.3 },
+  body: { dmg: 0.8, stamina: 1.2 },
+  leg:  { dmg: 0.6, stamina: 0.6 },
+  arm:  { dmg: 0.25, stamina: 0.2 },
+};
+const HITS = {
+  headLight: { anim: 'hitHeadLight', dur: 0.45 },
+  headHeavy: { anim: 'hitHeadHeavy', dur: 0.75 },
+  body:      { anim: 'hitStomach', dur: 0.7 },
+  leg:       { anim: 'hitBody', dur: 0.5 },
+  guard:     { anim: 'blockHit', dur: 0.4 },
+};
+// Space + A/D/S: slip left/right or pull back. Procedural, so the head hurtbox really moves off the line.
+const DODGE = { dur: 0.45, lean: 0.55, drop: 0.09, shift: 0.1 };
 const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
@@ -70,7 +99,7 @@ const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 // Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
-const COST = { jab: 4, cross: 7, hook: 9, kick: 12, takedown: 16 };
+const COST = { jab: 4, cross: 7, hook: 9, uppercut: 9, bodyHook: 8, kick: 12, roundhouse: 12, knee: 10, takedown: 16, dodge: 6 };
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
@@ -246,6 +275,7 @@ async function buildFighter(cfg) {
   for (const k of ['Neck', 'Head']) forwardLocal[k] = V(0, 0, 1).applyQuaternion(bones[k].getWorldQuaternion(new THREE.Quaternion()).invert());
 
   const gloveMat = new THREE.MeshStandardMaterial({ color: cfg.gloves, roughness: 0.5 });
+  const gloves = {};
   for (const side of ['Left', 'Right']) {
     const hand = bones[`${side}Hand`], tip = bones[`${side}HandMiddle1`];
     const glove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), gloveMat);
@@ -253,6 +283,7 @@ async function buildFighter(cfg) {
     if (tip) glove.position.copy(tip.position).multiplyScalar(0.7);
     glove.castShadow = true;
     hand.add(glove);
+    gloves[side] = glove;
   }
 
   const hipsName = bones.Hips.name;
@@ -266,10 +297,12 @@ async function buildFighter(cfg) {
     actions[key] = a;
   }
   const f = {
-    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0,
-    height, mass: weightClass.kg * (height / 1.8) ** 2,
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves,
+    height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
   measure(f, hipsName);
+  f.debug = createDebug(f, scene);
+  f.debug.group.visible = showHitboxes;
   // How far each footwork clip has carried the hips at each keyframe, in world metres (fighter space).
   const toWorld = bones.Hips.parent.getWorldScale(V()).x;
   f.travel = Object.fromEntries(LOCO.map(key => {
@@ -352,7 +385,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 const keys = new Set();
 const hud = document.getElementById('hud'), msg = document.getElementById('msg'), help = document.getElementById('help');
 const menu = document.getElementById('menu'), fightBtn = document.getElementById('fight');
-let fighters = [], over = false, shake = 0, flashTimer;
+let fighters = [], over = false, shake = 0, flashTimer, showHitboxes = false;
 const sparks = [];
 
 function flash(text) {
@@ -364,7 +397,7 @@ function flash(text) {
 function resetFight() {
   fighters.forEach((f, i) => {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null });
+      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null });
     f.root.position.set(0, 0, i ? 2 : -2);
     f.root.rotation.y = i ? Math.PI : 0;
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
@@ -408,7 +441,7 @@ function updateStamina(f, dt) {
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
-  f.move = move; f.t = 0; f.hitDone = false;
+  f.move = move; f.t = 0; f.hitDone = false; f.strikePrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -421,12 +454,16 @@ function setMove(f, move, fade = 0.12) {
 }
 const moveDuration = (f, mv) => mv.dur ?? f.actions[mv.anim].getClip().duration / mv.speed;
 const reachOf = (f, mv) => f.peaks[mv.anim].reach + TARGET_DEPTH;
-const strikeTarget = (mv, opp) => (mv.height > 1.2 ? opp.bones.Head : opp.bones.Spine1);
-const busy = f => f.ko || f.move || over;
+const strikeTarget = (mv, opp) => (mv.target === 'head' ? opp.bones.Head : opp.bones.Spine1);
+const busy = f => f.ko || f.move || f.dodge || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
   if (busy(f) || opponentOf(f).down || !spend(f, COST[name])) return;
   setMove(f, MOVES[name]);
+}
+function startDodge(f, dir) {
+  if (busy(f) || f.down || !spend(f, COST.dodge)) return;
+  f.dodge = { dir, t: 0 };
 }
 
 let audio;
@@ -452,23 +489,42 @@ function knockOut(att, def, alreadyDown) {
   msg.innerHTML = `${you ? 'KO! YOU WIN' : 'KO! YOU LOSE'}<small>Enter rematch · Esc change fighters</small>`;
 }
 
-function resolveHit(att, def) {
+// Sweep the active strike's sphere along this frame's path; the first hurtbox it touches takes the hit.
+function checkStrike(att, def) {
   const mv = att.move;
-  if (def.ko || def.move?.immune) return;
-  const contact = att.bones[mv.limb].getWorldPosition(V()).distanceTo(strikeTarget(mv, def).getWorldPosition(V()));
-  if (contact > CONTACT) return;
-  const toAtt = V().subVectors(att.root.position, def.root.position).normalize();
-  const fwd = V(0, 0, 1).applyQuaternion(def.root.quaternion);
-  const blocked = def.blocking && fwd.dot(toAtt) > 0.3;
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att);
-  def.hp = Math.max(0, def.hp - (blocked ? dmg * 0.15 : dmg));
-  def.root.position.addScaledVector(toAtt, -(blocked ? 0.08 : 0.18) * Math.min(1.6, att.mass / def.mass));
-  spark(att.root.position.clone().lerp(def.root.position, 0.6).setY(mv.height * def.height / 1.8), blocked);
-  thud(blocked ? 0 : mv.dmg / 14); shake = blocked ? 0.03 : 0.08;
+  if (!mv?.limb || att.hitDone) return;
+  const now = strikerPosition(att, mv.limb);
+  const from = att.strikePrev ?? now;
+  att.strikePrev = now;
+  if (att.t < mv.hit - ACTIVE_BEFORE) return;
+  if (att.t > mv.hit + ACTIVE_AFTER) { att.hitDone = true; return; } // whiffed
+  if (def.ko || def.move?.immune || def.down) return;
+  const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def);
+  if (contact) { att.hitDone = true; resolveHit(att, def, contact); }
+}
+
+function resolveHit(att, def, contact) {
+  const mv = att.move, zone = ZONE[contact.zone];
+  const guarded = contact.zone === 'arm' && def.blocking; // landed on a raised guard
+  const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg);
+  def.hp = Math.max(0, def.hp - dmg);
+  def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
+  if (def.stamina <= 0) exhaust(def);
+  const clean = contact.zone !== 'arm';
+  def.root.position.addScaledVector(toAtt, -(clean ? 0.18 : 0.08) * Math.min(1.6, att.mass / def.mass));
+  spark(contact.point, !clean);
+  thud(clean ? mv.dmg / 14 : 0); shake = clean ? 0.08 : 0.03;
+  att.lastHit = { zone: contact.zone, box: contact.box.name, dmg };
   updateBars();
-  if (def.hp <= 0) knockOut(att, def, false);
-  else if (!blocked && def.exhausted) knockDown(def, att);
-  else if (!blocked) setMove(def, mv.height > 1.2 ? HITS.hitHead : HITS.hitBody);
+  if (def.hp <= 0) return knockOut(att, def, false);
+  if (clean && def.exhausted) return knockDown(def, att);
+  def.dodge = null;
+  if (guarded) setMove(def, HITS.guard);
+  else if (contact.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
+  else if (contact.zone === 'body') setMove(def, HITS.body);
+  else if (contact.zone === 'leg') setMove(def, HITS.leg);
+  // An unguarded arm hit is absorbed without a flinch.
 }
 
 // ---------- Knockdowns ----------
@@ -561,14 +617,19 @@ function standFrom(f, next, backOff = 0) {
 function cpuThink(cpu, you, dt) {
   cpu.think -= dt;
   const d = cpu.root.position.distanceTo(you.root.position);
-  if (you.move?.dmg && d < 1.6 && Math.random() < dt * 4) cpu.blocking = true;
+  // React to an incoming strike: usually guard up, sometimes slip it.
+  if (you.move?.dmg && d < 1.6 && !cpu.move && Math.random() < dt * 4) {
+    if (Math.random() < 0.35) startDodge(cpu, ['left', 'right', 'back'][Math.random() * 3 | 0]);
+    else cpu.blocking = true;
+  }
   if (cpu.think > 0) return;
   cpu.think = 0.35 + Math.random() * 0.6;
   cpu.blocking = false;
   // A tired CPU backs off and recovers instead of swinging.
   if (cpu.exhausted || cpu.stamina < 20) { cpu.intent = d < 2.5 ? 'out' : 'stay'; return; }
   if (d < TD_RANGE && Math.random() < 0.1) { attemptTakedown(cpu, you); return; }
-  const pick = ['jab', 'jab', 'cross', 'hook', 'kick'][Math.random() * 5 | 0];
+  const options = ['jab', 'jab', 'cross', 'hook', 'uppercut', 'bodyHook', 'kick', 'roundhouse', 'knee'];
+  const pick = options[Math.random() * options.length | 0];
   const reach = reachOf(cpu, MOVES[pick]);
   cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
   if (d < reach && Math.random() < 0.65) startMove(cpu, pick);
@@ -600,12 +661,13 @@ function updateFighter(f, opp, dt, input) {
     if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? 1 : 0; if (f.move) f.blocking = false; }
   }
-  if (locked) f.blocking = false;
+  if (locked || f.dodge) f.blocking = false;
+  if (f.dodge && (f.dodge.t += dt) >= DODGE.dur) f.dodge = null;
   // Opponent knocked down: back away to a neutral distance and wait (no attacking a downed fighter).
   if (opp.down && !f.ko) { mz = dist < KNOCKDOWN.backOff ? -1 : 0; mx = 0; f.blocking = false; }
   const agility = (84 / f.mass) ** 0.25;
   if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
-  f.locomotion = !f.move && !f.blocking && !f.ko && !locked && (mz || mx)
+  f.locomotion = !f.move && !f.dodge && !f.blocking && !f.ko && !locked && (mz || mx)
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
   if (f.down) updateDown(f, dt);
@@ -618,7 +680,6 @@ function updateFighter(f, opp, dt, input) {
   if (f.move) {
     const mv = f.move;
     f.t += dt;
-    if (mv.dmg && mv.limb && !f.hitDone && f.t >= mv.hit) { f.hitDone = true; f.pendingHit = true; } // resolved after IK aims the limb
     if (mv.slam && !f.hitDone && f.t >= mv.slam) {
       f.hitDone = true;
       f.hp = Math.max(0, f.hp - mv.dmg);
@@ -715,14 +776,35 @@ function bodyMotion(f, opp, dt, forward) {
   }
 }
 
+// Slip/pull: bend the spine off the centre line and sink the hips, rising in and out over DODGE.dur.
+function dodgeMotion(f, forward) {
+  if (!f.dodge) return;
+  const B = f.bones, s = Math.sin(Math.PI * Math.min(1, f.dodge.t / DODGE.dur));
+  const left = V(forward.z, 0, -forward.x);
+  const hips = B.Hips.getWorldPosition(V());
+  hips.y -= DODGE.drop * s;
+  if (f.dodge.dir === 'back') {
+    hips.addScaledVector(forward, -DODGE.shift * s);
+    for (const b of [B.Spine, B.Spine1, B.Spine2]) rotateWorld(b, qTmp.setFromAxisAngle(left, (-DODGE.lean / 3) * s));
+  } else {
+    const side = f.dodge.dir === 'left' ? 1 : -1; // +left axis is the fighter's left
+    hips.addScaledVector(left, DODGE.shift * side * s);
+    for (const b of [B.Spine, B.Spine1, B.Spine2]) rotateWorld(b, qTmp.setFromAxisAngle(forward, (-DODGE.lean / 3) * side * s));
+  }
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+  B.Hips.updateMatrixWorld(true);
+}
+
 function applyIK(f, opp, dt) {
   const B = f.bones, mv = f.move;
   f.obj.updateMatrixWorld(true);
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
   bodyMotion(f, opp, dt, forward);
+  dodgeMotion(f, forward);
 
-  // Feet: plant and step while standing; free during kicks, grappling, getting up and knockouts.
-  const planted = !f.ko && !mv?.locked && mv?.anim !== 'kick' && !f.locomotion;
+  // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
+  const legStrike = mv?.limb && !mv.limb.endsWith('Hand');
+  const planted = !f.ko && !mv?.locked && !legStrike && !f.locomotion;
   f.feet.left.update(dt, planted, f.feet.right, forward);
   f.feet.right.update(dt, planted, f.feet.left, forward);
 
@@ -734,11 +816,27 @@ function applyIK(f, opp, dt) {
 
   // Strikes: pull the fist/foot onto the target around the moment of impact.
   if (mv?.limb && !opp.ko) {
-    const w = Math.exp(-(((f.t - mv.hit) / 0.09) ** 2));
-    const target = strikeTarget(mv, opp).getWorldPosition(V());
-    target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), 0.08);
-    const chain = (HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb]).map(n => B[n]);
-    twoBoneIK(...chain, target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
+    const w = Math.exp(-(((f.t - mv.hit) / 0.13) ** 2));
+    // The strike commits to where the target was AIM_COMMIT before impact, so a late slip makes it miss.
+    let target = f.aimPoint;
+    if (!target) {
+      target = strikeTarget(mv, opp).getWorldPosition(V());
+      target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), 0.08);
+      if (f.t >= mv.hit - AIM_COMMIT) f.aimPoint = target;
+    }
+    const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb]; // knees have no chain; the clip drives them
+    if (chain) twoBoneIK(...chain.map(n => B[n]), target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
+  }
+
+  // Guard: gloves cover the face along the line to the attacker.
+  f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
+  if (f.guardWeight > 0.001) {
+    const head = B.Head.getWorldPosition(V());
+    const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).normalize();
+    const side = V().crossVectors(UP, toOpp).normalize(); // fighter's left when facing the opponent
+    const guardAt = s => head.clone().addScaledVector(toOpp, GUARD.forward).addScaledVector(side, GUARD.apart * s).setY(head.y - GUARD.drop);
+    twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, guardAt(1), f.guardWeight, DOWN);
+    twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, guardAt(-1), f.guardWeight, DOWN);
   }
 
   // Double-leg: hands reach for and hold the opponent's thighs until the slam.
@@ -769,9 +867,10 @@ function simulate(dt) {
     updateBars();
     applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
-    for (const [att, def] of [[you, cpu], [cpu, you]]) {
-      if (att.pendingHit) { att.pendingHit = false; if (att.move?.limb) resolveHit(att, def); }
-    }
+    checkStrike(you, cpu);
+    checkStrike(cpu, you);
+    updateDebug(you, you.move?.limb);
+    updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
     const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
@@ -796,13 +895,20 @@ function simulate(dt) {
 tick();
 
 // ---------- Input & menu ----------
-// Everything sits around WASD: Q/E/R/F strikes, C takedown, Space block, Shift sprint.
-const ATTACK_KEYS = { KeyQ: 'jab', KeyE: 'cross', KeyR: 'hook', KeyF: 'kick' };
+// Everything sits around WASD: Q/E/R/T punches, X body shot, F/G/V kicks and knee, C takedown,
+// Space block (+A/D/S to slip/pull), Shift sprint, H show hitboxes.
+const ATTACK_KEYS = {
+  KeyQ: 'jab', KeyE: 'cross', KeyR: 'hook', KeyT: 'uppercut', KeyX: 'bodyHook',
+  KeyF: 'kick', KeyG: 'roundhouse', KeyV: 'knee',
+};
+const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back' };
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
+  if (e.code === 'KeyH') { showHitboxes = !showHitboxes; for (const f of fighters) f.debug.group.visible = showHitboxes; }
+  if (DODGE_KEYS[e.code] && keys.has('Space')) startDodge(fighters[0], DODGE_KEYS[e.code]);
   if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter') resetFight();
@@ -835,7 +941,7 @@ const read = ui => Object.fromEntries(Object.entries(ui).map(([k, s]) => [k, s.v
 const statLine = (name, f) => `${name} · ${Math.round(f.height * 100)} cm · ${Math.round(f.mass)} kg`;
 
 function showMenu() {
-  for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); }
+  for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
   fighters = []; over = true;
   menu.style.display = 'flex'; hud.style.display = 'none'; help.style.display = 'none'; msg.innerHTML = '';
 }
@@ -857,6 +963,6 @@ fightBtn.onclick = async () => {
 // Debug hook for automated checks in the browser console.
 // step(seconds) advances the game at 60 fps without waiting for real frames.
 window.cageRivals = {
-  fighters: () => fighters, startMove, attemptTakedown, takedownChance, keys, mash,
+  fighters: () => fighters, startMove, startDodge, attemptTakedown, takedownChance, keys, mash,
   step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
 };
