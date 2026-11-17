@@ -30,6 +30,8 @@ export const STRIKERS = {
   RightHand: { r: 0.07, glove: 'Right' },
   LeftFoot:  { r: 0.07, bone: 'LeftFoot', toward: 'LeftToeBase', at: 0.5 },
   RightFoot: { r: 0.07, bone: 'RightFoot', toward: 'RightToeBase', at: 0.5 },
+  LeftForeArm:  { r: 0.06, bone: 'LeftForeArm' },  // elbow
+  RightForeArm: { r: 0.06, bone: 'RightForeArm' }, // elbow
   LeftLeg:   { r: 0.08, bone: 'LeftLeg' },   // knee
   RightLeg:  { r: 0.08, bone: 'RightLeg' },  // knee
 };

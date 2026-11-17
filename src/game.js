@@ -41,8 +41,12 @@ const CLIPS = {
   stepLeft: 'footwork/Medium_Left_Side_Step', stepRight: 'footwork/Medium_Right_Side_Step',
   runFwd: 'footwork/Standing_Sprint_Forward', runBack: 'footwork/Unarmed_Run_Back',
   runLeft: 'footwork/Standing_Run_Left', runRight: 'footwork/Standing_Run_Right_2',
-  jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', kick: 'kick/Mma_Kick',
-  uppercut: 'punch/Uppercut', rearHook: 'punch/Right_Hook', roundhouse: 'kick/Roundhouse_Kick', knee: 'kick/Illegal_Knee',
+  jab: 'punch/Lead_Jab', cross: 'punch/Cross_Punch', hook: 'punch/Hook', uppercut: 'punch/Uppercut',
+  rearHook: 'punch/Right_Hook', overhand: 'punch/Hook_Punch',
+  leadElbow: 'punch/Jab_To_Elbow_Punch', rearElbow: 'punch/Illegal_Elbow_Punch', // lead: only the elbow part plays
+  knee: 'kick/Illegal_Knee', leadKnee: 'kick/Knee_Kick_Lead',
+  bodyKick: 'kick/Roundhouse_Kick', headKick: 'kick/Mma_Kick_2', lowKick: 'kick/Mma_Kick_5',
+  frontKick: 'kick/Pontera', spinKick: 'kick/Mma_Kick',
   hitHead: 'hit/Head_Hit', hitHeadLight: 'hit/Light_Hit_To_Head', hitHeadHeavy: 'hit/Big_Hit_To_Head',
   hitBody: 'hit/Hit_To_Body', hitStomach: 'hit/Stomach_Hit', blockHit: 'block/Standing_Block_React_Large',
   ko: 'ko/Knocked_Out', win: 'stance/Victory',
@@ -67,17 +71,34 @@ const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
-// target: what the IK aims the limb at. heavy: snaps the head harder on a clean head hit.
+// limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
+// target: the hurtbox zone it's thrown at; aim: a finer IK target on the legs (thigh/calf).
+// heavy: snaps the head harder on a clean head hit.
 const MOVES = {
-  jab:        { anim: 'jab',        limb: 'LeftHand',  hit: 0.15, dur: 0.4,  dmg: 5,  target: 'head' },
-  cross:      { anim: 'cross',      limb: 'RightHand', hit: 0.25, dur: 0.55, dmg: 9,  target: 'head', heavy: true },
-  hook:       { anim: 'hook',       limb: 'LeftHand',  hit: 0.3,  dur: 0.65, dmg: 12, target: 'head', heavy: true },
-  uppercut:   { anim: 'uppercut',   limb: 'LeftHand',  hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true },
-  bodyHook:   { anim: 'rearHook',   limb: 'RightHand', hit: 0.25, dur: 0.6,  dmg: 10, target: 'body' },
-  kick:       { anim: 'kick',       limb: 'RightFoot', hit: 0.4,  dur: 0.8,  dmg: 14, target: 'head', heavy: true },
-  roundhouse: { anim: 'roundhouse', limb: 'LeftFoot',  hit: 0.38, dur: 0.8,  dmg: 12, target: 'body' },
-  knee:       { anim: 'knee',       limb: 'RightLeg',  hit: 0.3,  dur: 0.65, dmg: 13, target: 'body' },
+  // punches
+  jab:        { anim: 'jab',       limb: 'LeftHand',     hit: 0.15, dur: 0.4,  dmg: 5,  target: 'head', straight: true },
+  bodyJab:    { anim: 'jab',       limb: 'LeftHand',     hit: 0.15, dur: 0.42, dmg: 5,  target: 'body', straight: true },
+  cross:      { anim: 'cross',     limb: 'RightHand',    hit: 0.25, dur: 0.55, dmg: 9,  target: 'head', heavy: true, straight: true },
+  bodyCross:  { anim: 'cross',     limb: 'RightHand',    hit: 0.25, dur: 0.57, dmg: 8,  target: 'body', straight: true },
+  hook:       { anim: 'hook',      limb: 'LeftHand',     hit: 0.3,  dur: 0.65, dmg: 12, target: 'head', heavy: true },
+  rearHook:   { anim: 'rearHook',  limb: 'RightHand',    hit: 0.28, dur: 0.65, dmg: 12, target: 'head', heavy: true },
+  bodyHook:   { anim: 'rearHook',  limb: 'RightHand',    hit: 0.25, dur: 0.6,  dmg: 10, target: 'body' },
+  uppercut:   { anim: 'uppercut',  limb: 'LeftHand',     hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true },
+  overhand:   { anim: 'overhand',  limb: 'RightHand',    hit: 0.34, dur: 0.75, dmg: 14, target: 'head', heavy: true },
+  // elbows and knees: short range, hard
+  leadElbow:  { anim: 'leadElbow', limb: 'LeftForeArm',  hit: 0.2,  dur: 0.5,  dmg: 10, target: 'head', heavy: true },
+  rearElbow:  { anim: 'rearElbow', limb: 'RightForeArm', hit: 0.25, dur: 0.55, dmg: 12, target: 'head', heavy: true },
+  knee:       { anim: 'knee',      limb: 'RightLeg',     hit: 0.3,  dur: 0.65, dmg: 13, target: 'body' },
+  leadKnee:   { anim: 'leadKnee',  limb: 'LeftLeg',      hit: 0.28, dur: 0.6,  dmg: 11, target: 'body' },
+  // kicks
+  bodyKick:   { anim: 'bodyKick',  limb: 'LeftFoot',     hit: 0.38, dur: 0.8,  dmg: 12, target: 'body' },
+  headKick:   { anim: 'headKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 16, target: 'head', heavy: true },
+  thighKick:  { anim: 'lowKick',   limb: 'RightFoot',    hit: 0.34, dur: 0.7,  dmg: 8,  target: 'leg', aim: 'thigh' },
+  calfKick:   { anim: 'lowKick',   limb: 'RightFoot',    hit: 0.32, dur: 0.65, dmg: 7,  target: 'leg', aim: 'calf' },
+  frontKick:  { anim: 'frontKick', limb: 'RightFoot',    hit: 0.3,  dur: 0.65, dmg: 8,  target: 'body', push: 0.5 },
+  spinKick:   { anim: 'spinKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 17, target: 'body', heavy: true },
 };
+const isLegStrike = mv => !!mv?.limb && /Foot|Leg$/.test(mv.limb);
 // Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
 const ZONE = {
   head: { dmg: 1.0, stamina: 0.3 },
@@ -92,6 +113,7 @@ const HITS = {
   leg:       { anim: 'hitBody', dur: 0.5 },
   guard:     { anim: 'blockHit', dur: 0.4 },
 };
+const PARRIED = { anim: 'blockHit', dur: 0.6 }; // knocked off balance: a window to counter
 // Space + A/D/S: slip left/right or pull back. Procedural, so the head hurtbox really moves off the line.
 // Real slips move the head only as far as needed (coaching: "a few inches"); a glove plus a head is
 // ~0.19 m wide, so the head travels `head` metres: quick out (`peak` share of dur), slower recovery.
@@ -104,10 +126,25 @@ const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 // Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
 // Seconds before the same move can be thrown again, so big committed moves can't be spammed.
-const COOLDOWN = { takedown: 4, kick: 1.6, roundhouse: 1.6, knee: 1.3 };
+const COOLDOWN = {
+  takedown: 4, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
+  knee: 1.3, leadKnee: 1.3, leadElbow: 0.8, rearElbow: 0.8, overhand: 1, parry: 0.6, check: 0.8,
+};
 const ready = (f, name) => !(simTime < (f.cooldowns?.[name] ?? 0));
 const useCooldown = (f, name) => { if (COOLDOWN[name]) (f.cooldowns ??= {})[name] = simTime + COOLDOWN[name]; };
-const COST = { jab: 4, cross: 7, hook: 9, uppercut: 9, bodyHook: 8, kick: 12, roundhouse: 12, knee: 10, takedown: 16, dodge: 6 };
+const COST = {
+  jab: 4, bodyJab: 4, cross: 7, bodyCross: 7, hook: 9, rearHook: 9, bodyHook: 8, uppercut: 9, overhand: 10,
+  leadElbow: 7, rearElbow: 8, knee: 10, leadKnee: 9,
+  bodyKick: 12, headKick: 13, thighKick: 9, calfKick: 8, frontKick: 9, spinKick: 16,
+  takedown: 16, dodge: 6, check: 4, parry: 3,
+};
+// Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
+// around or under the parrying hand, so they can't be parried, only blocked, slipped or ducked.
+const PARRY_WINDOW = 0.15;
+const CHECK = { dur: 0.5, lift: 0.32 };   // kick check: the lead shin comes up to meet a low kick
+// Space+W: knees bend and the head drops under hooks; it stays down longer than a slip (dur, held from in to out).
+const DUCK = { drop: 0.28, lean: 0.35, dur: 0.65, in: 0.25, out: 0.7 };
+const dodgeDuration = d => (d.dir === 'down' ? DUCK.dur : DODGE.dur);
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
@@ -411,7 +448,8 @@ function resetFight() {
   fighters.forEach((f, i) => {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
-      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {} });
+      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
+      check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
     f.root.position.set(0, 0, i ? 2 : -2);
     f.root.rotation.y = i ? Math.PI : 0;
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
@@ -477,20 +515,47 @@ function setMove(f, move, fade = 0.12) {
 }
 const moveDuration = (f, mv) => mv.dur ?? f.actions[mv.anim].getClip().duration / mv.speed;
 const reachOf = (f, mv) => f.peaks[mv.anim].reach + TARGET_DEPTH;
-const strikeTarget = (mv, opp) => (mv.target === 'head' ? opp.bones.Head : opp.bones.Spine1);
-const busy = f => f.ko || f.move || f.dodge || over;
+// Where the IK aims the striking limb. Leg kicks go to the opponent's lead (left) leg: the thigh, or the calf.
+function strikePoint(mv, opp) {
+  const B = opp.bones;
+  if (mv.target === 'head') return B.Head.getWorldPosition(V());
+  if (mv.target === 'leg') {
+    // The opponent's IK runs after ours this frame, so a kick check isn't on their bones yet: aim at the
+    // shin where the check is lifting it, or the kick passes under the raised leg instead of landing on it.
+    const p = mv.aim === 'thigh'
+      ? B.LeftUpLeg.getWorldPosition(V()).lerp(B.LeftLeg.getWorldPosition(V()), 0.6)
+      : B.LeftLeg.getWorldPosition(V()).lerp(B.LeftFoot.getWorldPosition(V()), 0.45);
+    if (opp.check) p.y += CHECK.lift * Math.sin(Math.PI * Math.min(1, opp.check.t / CHECK.dur)) * 0.6;
+    return p;
+  }
+  return B.Spine1.getWorldPosition(V());
+}
+const busy = f => f.ko || f.move || f.dodge || f.check || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
   if (busy(f) || opponentOf(f).down || !ready(f, name) || !spend(f, COST[name])) return;
   useCooldown(f, name);
   setMove(f, MOVES[name]);
-  const limb = MOVES[name].limb;
-  setTimeout(() => sfx.swing(limb.endsWith('Hand') ? 'punch' : 'kick'), Math.max(0, MOVES[name].hit - 0.12) * 1000);
+  const mv = MOVES[name];
+  setTimeout(() => sfx.swing(isLegStrike(mv) ? 'kick' : 'punch'), Math.max(0, mv.hit - 0.12) * 1000);
 }
+// dir: left / right (slip), back (pull back), down (duck).
 function startDodge(f, dir) {
   if (busy(f) || f.down || !spend(f, COST.dodge)) return;
   f.dodge = { dir, t: 0 };
   sfx.whiff();
+}
+// Kick check: lift the lead shin so a low kick lands on bone instead of the thigh.
+function startCheck(f) {
+  if (busy(f) || f.down || !ready(f, 'check') || !spend(f, COST.check)) return;
+  useCooldown(f, 'check');
+  f.check = { t: 0 };
+}
+// Parry: a quick tap of Space that deflects a punch arriving in the next fraction of a second.
+function startParry(f) {
+  if (f.ko || f.down || !ready(f, 'parry') || !spend(f, COST.parry)) return;
+  useCooldown(f, 'parry');
+  f.parryUntil = simTime + PARRY_WINDOW;
 }
 
 function spark(pos, blocked) {
@@ -528,21 +593,48 @@ function checkStrike(att, def) {
   if (att.t > mv.hit + ACTIVE_AFTER) { att.hitDone = true; return; } // whiffed
   if (def.ko || def.move?.immune || def.down) return;
   const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target);
-  if (contact) { att.hitDone = true; resolveHit(att, def, contact); }
+  if (!contact) return;
+  // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
+  // moment of impact don't count, the kick lands where the foot arrives.
+  if (isLegStrike(mv) && contact.zone !== mv.target && contact.zone !== 'arm' && att.t < mv.hit) return;
+  att.hitDone = true;
+  resolveHit(att, def, contact);
 }
 
 function resolveHit(att, def, contact) {
   const mv = att.move, zone = ZONE[contact.zone];
-  // Landed on a raised guard: the gloves, or the forearms and elbows that cover the chest in a high guard
-  // (a head shot that drops onto the chest of a blocking fighter is smothered, not clean).
-  const guarded = def.blocking && (contact.zone === 'arm' || (mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
+  const you = att === fighters[0] || def === fighters[0];
+  // Parry: a hand strike met inside the parry window is slapped aside and the attacker is left open.
+  if (mv.straight && simTime < (def.parryUntil ?? 0)) {
+    def.parryUntil = 0;
+    setMove(att, PARRIED);
+    sfx.hit('arm', 0.2, true); spark(contact.point, true);
+    if (you) flash('PARRY!');
+    return;
+  }
+  // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
+  if (def.check && contact.zone === 'leg' && mv.target === 'leg') {
+    def.hp = Math.max(0, def.hp - mv.dmg * 0.1);
+    att.legDamage += mv.dmg * 0.6;
+    setMove(att, HITS.leg);
+    sfx.hit('leg', 0.4, true); spark(contact.point, true);
+    att.lastHit = { zone: 'leg', box: contact.box.name, dmg: 0, clean: false };
+    if (you) flash('CHECKED!');
+    return;
+  }
+  // Landed on a raised guard. High guard: the gloves, or the forearms and elbows over the chest (a head shot
+  // that drops onto a blocking fighter's chest is smothered). Body guard: elbows down over the ribs and stomach.
+  const guarded = def.blocking && (contact.zone === 'arm'
+    || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
+      : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg);
   def.hp = Math.max(0, def.hp - dmg);
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
   const clean = !guarded && contact.zone !== 'arm';
-  def.root.position.addScaledVector(toAtt, -(clean ? 0.18 : 0.08) * Math.min(1.6, att.mass / def.mass));
+  if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
+  def.root.position.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
   spark(contact.point, !clean);
   sfx.hit(contact.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
@@ -600,13 +692,15 @@ function updateDown(f, dt) {
 }
 
 // Takedowns finish mostly on tired opponents: a fresh fighter defends the shot and shoves the attacker off.
-// Size and height help a little; a raised guard (sprawl stance) and the attacker's own fatigue hurt.
+// Size and height help a little; the attacker's own fatigue hurts. A defender with Space held sprawls
+// (hips thrown back, weight on the shooter), which cuts the odds hard even when tired.
+const SPRAWL = 0.3;
 function takedownChance(att, def) {
   const tired = 1 - def.stamina / def.staminaCap;
   const c = 0.08 + 0.8 * tired ** 1.3 + (def.exhausted ? 0.25 : 0)
     + 0.4 * (att.mass - def.mass) / def.mass + 0.6 * (att.height - def.height)
-    - (def.blocking ? 0.15 : 0) - 0.2 * (1 - att.stamina / 100);
-  return THREE.MathUtils.clamp(c, 0.05, 0.95);
+    - 0.2 * (1 - att.stamina / 100);
+  return THREE.MathUtils.clamp(c, 0.05, 0.95) * (def.blocking ? SPRAWL : 1);
 }
 
 const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margin; if (r > m) p.multiplyScalar(m / r); return p; };
@@ -636,7 +730,8 @@ function attemptTakedown(att, def) {
   const yaw = Math.atan2(dir.x, dir.z);
   att.pair = { from: att.root.position.clone(), to: attTo, yaw, t: 0 };
   def.pair = { from: def.root.position.clone(), to: defTo, yaw: yaw + Math.PI, t: 0 };
-  def.blocking = false; def.dodge = null;
+  const sprawled = def.blocking;
+  def.blocking = false; def.dodge = null; def.check = null;
   const length = att.td.settle / TD_SPEED;
   if (finishes) {
     setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 0.85) });
@@ -650,15 +745,15 @@ function attemptTakedown(att, def) {
     // defender frames and shoves the attacker off. Costs the defender a little gas, the attacker a lot.
     const escapeAt = def.td.impact / TD_SPEED * 0.42;
     setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, grab: true, partner: def, onEnd: f => shovedOff(f, def) });
-    setMove(def, { anim: 'tdVic', speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, onEnd: f => defends(f) });
+    setMove(def, { anim: 'tdVic', speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, onEnd: f => defends(f, sprawled) });
     def.stamina = Math.max(0, def.stamina - 8);
   }
 }
 
 // The defender breaks the grip and resets to stance where they stand.
-function defends(f) {
+function defends(f, sprawled) {
   standFrom(f, HITS.guard);
-  if (f === fighters[0] || opponentOf(f) === fighters[0]) flash('PUSHED OFF!');
+  if (f === fighters[0] || opponentOf(f) === fighters[0]) flash(sprawled ? 'SPRAWL!' : 'PUSHED OFF!');
   sfx.hit('body', 0.3, true);
 }
 
@@ -690,20 +785,39 @@ function standFrom(f, next, backOff = 0) {
 
 // CPU defense reads each incoming strike once, then reacts after a human reaction time (~0.15-0.25 s),
 // so fast jabs usually land, slower power shots get blocked or slipped, and some get through anyway.
-const CPU_DEFENSE = { block: 0.45, slip: 0.2, react: [0.15, 0.25] };
+// Chances for each answer, by what's coming. The rest of the time the strike gets through.
+const CPU_DEFENSE = {
+  react: [0.15, 0.25],
+  head: [['block', 0.35], ['slip', 0.12], ['duck', 0.08], ['parry', 0.1]],
+  body: [['bodyGuard', 0.45], ['back', 0.1]],
+  leg:  [['check', 0.45]],
+};
+
+function pickDefense(mv) {
+  let r = Math.random();
+  for (const [kind, p] of CPU_DEFENSE[mv.target] ?? []) { if ((r -= p) < 0) return kind; }
+  return null;
+}
 
 function cpuThink(cpu, you, dt) {
   cpu.think -= dt;
   const d = cpu.root.position.distanceTo(you.root.position);
   if (you.move?.dmg && you.move !== cpu.readMove && d < 1.6) {
     cpu.readMove = you.move;
-    const r = Math.random(), delay = THREE.MathUtils.lerp(...CPU_DEFENSE.react, Math.random());
-    const kind = r < CPU_DEFENSE.block ? 'block' : r < CPU_DEFENSE.block + CPU_DEFENSE.slip ? 'slip' : null;
+    let kind = pickDefense(you.move);
+    if (kind === 'parry' && !you.move.straight) kind = 'block'; // only straight punches can be parried
+    // A parry has to be timed to the punch, so the CPU starts it just before impact instead of on reaction.
+    const delay = kind === 'parry' ? Math.max(0, you.move.hit - you.t - 0.1) : THREE.MathUtils.lerp(...CPU_DEFENSE.react, Math.random());
     if (kind) cpu.defense = { kind, at: simTime + delay };
   }
   if (cpu.defense && simTime >= cpu.defense.at) {
-    if (cpu.defense.kind === 'slip') startDodge(cpu, ['left', 'right', 'back'][Math.random() * 3 | 0]);
-    else cpu.blockUntil = simTime + 0.55; // hold the guard through the strike instead of dropping it at once
+    const kind = cpu.defense.kind;
+    if (kind === 'slip') startDodge(cpu, Math.random() < 0.5 ? 'left' : 'right');
+    else if (kind === 'duck') startDodge(cpu, 'down');
+    else if (kind === 'back') startDodge(cpu, 'back');
+    else if (kind === 'check') startCheck(cpu);
+    else if (kind === 'parry') startParry(cpu);
+    else { cpu.guard = kind === 'bodyGuard' ? 'body' : 'high'; cpu.blockUntil = simTime + 0.55; } // hold it through the strike
     cpu.defense = null;
   }
   cpu.blocking = simTime < (cpu.blockUntil ?? 0) && !cpu.move && !cpu.dodge;
@@ -712,10 +826,9 @@ function cpuThink(cpu, you, dt) {
   // Follow a landed shot with another, like a real combination.
   if (cpu.lastHit && cpu.lastHit !== cpu.comboFrom && !cpu.move && Math.random() < 0.5) {
     cpu.comboFrom = cpu.lastHit;
-    const follow = ['cross', 'hook', 'bodyHook', 'uppercut'][Math.random() * 4 | 0];
+    const follow = ['cross', 'hook', 'rearHook', 'bodyHook', 'uppercut', 'thighKick'][Math.random() * 6 | 0];
     if (d < reachOf(cpu, MOVES[follow])) { startMove(cpu, follow); return; }
   }
-  // A tired CPU backs off and recovers instead of swinging.
   // A tired CPU doesn't back straight onto the fence: it circles toward open space at a safe distance.
   if (cpu.exhausted || cpu.stamina < 20) {
     const toCentre = cpu.root.position.clone().setY(0).negate();
@@ -727,8 +840,12 @@ function cpuThink(cpu, you, dt) {
   }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
   if (d < TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
-  // Weighted like real striking: mostly jabs and head punches, the occasional body shot, kick or knee.
-  const options = ['jab', 'jab', 'jab', 'cross', 'cross', 'hook', 'uppercut', 'bodyHook', 'kick', 'roundhouse', 'knee'];
+  // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
+  // occasional big kick. Elbows and knees only when already close.
+  const options = d < 0.8
+    ? ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'bodyHook', 'leadElbow', 'rearElbow', 'knee', 'leadKnee']
+    : ['jab', 'jab', 'jab', 'bodyJab', 'cross', 'cross', 'bodyCross', 'hook', 'rearHook', 'overhand', 'uppercut',
+       'thighKick', 'calfKick', 'calfKick', 'bodyKick', 'frontKick', 'headKick', 'spinKick'];
   const pick = options[Math.random() * options.length | 0];
   const reach = reachOf(cpu, MOVES[pick]);
   cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
@@ -759,16 +876,17 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; }
+    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (f.move) f.blocking = false; }
   }
-  if (locked || f.dodge) f.blocking = false;
-  if (f.dodge && (f.dodge.t += dt) >= DODGE.dur) f.dodge = null;
+  if (locked || f.dodge || f.check) f.blocking = false;
+  if (f.dodge && (f.dodge.t += dt) >= dodgeDuration(f.dodge)) f.dodge = null;
+  if (f.check && (f.check.t += dt) >= CHECK.dur) f.check = null;
   // Opponent knocked down: back away to a neutral distance and wait (no attacking a downed fighter).
   if (opp.down && !f.ko) { mz = dist < KNOCKDOWN.backOff ? -1 : 0; mx = 0; f.blocking = false; }
   const agility = (84 / f.mass) ** 0.25;
   if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
-  f.locomotion = !f.move && !f.dodge && !f.blocking && !f.ko && !locked && (mz || mx)
+  f.locomotion = !f.move && !f.dodge && !f.check && !f.blocking && !f.ko && !locked && (mz || mx)
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
   if (f.down) updateDown(f, dt);
@@ -776,7 +894,9 @@ function updateFighter(f, opp, dt, input) {
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
   // Tired legs: steps get slower and heavier as stamina drains, not only once fully gassed.
-  const pace = agility * (f.sprinting ? RUN_PACE[f.locomotion] : f.exhausted ? EXHAUSTED_PACE : WALK_PACE * (1 - 0.35 * tiredness(f)));
+  // Chopped legs: every clean leg kick taken slows the footwork for the rest of the fight (up to 40%).
+  const legs = 1 - Math.min(0.4, f.legDamage / 50);
+  const pace = legs * agility * (f.sprinting ? RUN_PACE[f.locomotion] : f.exhausted ? EXHAUSTED_PACE : WALK_PACE * (1 - 0.35 * tiredness(f)));
   updateStamina(f, dt);
 
   if (f.move) {
@@ -860,6 +980,8 @@ function travelBetween(tr, t0, t1) {
 // ---------- IK pass (runs after both fighters are animated) ----------
 const HAND_CHAINS = { LeftHand: ['LeftArm', 'LeftForeArm', 'LeftHand'], RightHand: ['RightArm', 'RightForeArm', 'RightHand'] };
 const FOOT_CHAINS = { LeftFoot: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], RightFoot: ['RightUpLeg', 'RightLeg', 'RightFoot'] };
+// Elbow strikes aim the elbow joint itself: shoulder → upper arm → elbow.
+const ELBOW_CHAINS = { LeftForeArm: ['LeftShoulder', 'LeftArm', 'LeftForeArm'], RightForeArm: ['RightShoulder', 'RightArm', 'RightForeArm'] };
 const DOWN = V(0, -1, 0);
 const midpoint = (a, b) => a.getWorldPosition(V()).lerp(b.getWorldPosition(V()), 0.5);
 
@@ -911,6 +1033,18 @@ function dodgeMotion(f, forward) {
   const left = V(forward.z, 0, -forward.x);
   const headBefore = B.Head.getWorldPosition(V());
   let wanted;
+  if (f.dodge.dir === 'down') {
+    // Duck: bend the knees (the foot IK keeps the feet planted) and fold slightly forward at the waist,
+    // so the head drops under a hook instead of moving sideways. Quick down, hold, then rise.
+    const u = f.dodge.t / DUCK.dur;
+    const d = u < DUCK.in ? smoothstep(u / DUCK.in, 0, 1) : u < DUCK.out ? 1 : 1 - smoothstep((u - DUCK.out) / (1 - DUCK.out), 0, 1);
+    rotateWorld(B.Spine, qTmp.setFromAxisAngle(left, DUCK.lean * d));
+    const hips = B.Hips.getWorldPosition(V());
+    hips.y -= DUCK.drop * d;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.updateMatrixWorld(true);
+    return;
+  }
   if (f.dodge.dir === 'back') {
     for (const b of [B.Spine, B.Spine1, B.Spine2]) rotateWorld(b, qTmp.setFromAxisAngle(left, (-DODGE.lean / 3) * s));
     wanted = forward.clone().multiplyScalar(-DODGE.head * s);
@@ -953,18 +1087,18 @@ function tiredMotion(f, forward, dt) {
       twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], hand, 1, DOWN);
     }
   }
-  const sink = B.Hips.getWorldPosition(V()); // knees soften under the weight
-  sink.y -= 0.04 * k;
-  B.Hips.position.copy(B.Hips.parent.worldToLocal(sink));
-  B.Hips.updateMatrixWorld(true);
-  // Heavy steps: the body rolls toward the planted foot and sinks a little on each step.
+  // Knees soften under the weight. Only while the foot IK keeps the feet on the canvas (not walking or
+  // kicking): lowering the hips moves the whole leg, so otherwise the feet would sink into the floor.
+  if (!f.locomotion && !isLegStrike(f.move) && !f.check) {
+    const sink = B.Hips.getWorldPosition(V());
+    sink.y -= 0.04 * k;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(sink));
+    B.Hips.updateMatrixWorld(true);
+  }
+  // Heavy steps: the upper body rolls toward the planted foot on each step.
   if (f.locomotion) {
     const a = f.actions[f.locomotion], phase = (a.time / a.getClip().duration) * Math.PI * 2;
     rotateWorld(B.Spine, qTmp.setFromAxisAngle(forward, Math.sin(phase) * 0.07 * k));
-    const hips = B.Hips.getWorldPosition(V());
-    hips.y -= (0.02 + 0.015 * Math.abs(Math.sin(phase))) * k;
-    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
-    B.Hips.updateMatrixWorld(true);
   }
 }
 
@@ -978,10 +1112,17 @@ function applyIK(f, opp, dt) {
   tiredMotion(f, forward, dt);
 
   // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
-  const legStrike = mv?.limb && !mv.limb.endsWith('Hand');
-  const planted = !f.ko && !mv?.locked && !legStrike && !f.locomotion;
+  const planted = !f.ko && !mv?.locked && !isLegStrike(mv) && !f.locomotion;
   f.feet.left.update(dt, planted, f.feet.right, forward);
   f.feet.right.update(dt, planted, f.feet.left, forward);
+  // Kick check: lift the lead (left) knee so the shin turns out to meet the kick, then set it back down.
+  if (f.check) {
+    const s = Math.sin(Math.PI * Math.min(1, f.check.t / CHECK.dur));
+    const foot = B.LeftFoot.getWorldPosition(V());
+    foot.y += CHECK.lift * s;
+    foot.addScaledVector(forward, 0.1 * s);
+    twoBoneIK(B.LeftUpLeg, B.LeftLeg, B.LeftFoot, foot, 1, forward);
+  }
   // Footsteps: a soft scuff each time a foot comes back down onto the canvas.
   f.footUp ??= {};
   for (const s of ['Left', 'Right']) {
@@ -1002,21 +1143,27 @@ function applyIK(f, opp, dt) {
     // The strike commits to where the target was AIM_COMMIT before impact, so a late slip makes it miss.
     let target = f.aimPoint;
     if (!target) {
-      target = strikeTarget(mv, opp).getWorldPosition(V());
+      target = strikePoint(mv, opp);
       target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), 0.08);
-      if (f.t >= mv.hit - AIM_COMMIT) f.aimPoint = target;
+      // Leg kicks keep tracking: the target leg barely moves unless it's lifted to check, and then
+      // the kick should land on that shin rather than whiff.
+      if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') f.aimPoint = target;
     }
-    const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb]; // knees have no chain; the clip drives them
+    const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb]; // knees: the clip drives them
     if (chain) twoBoneIK(...chain.map(n => B[n]), target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
   }
 
-  // Guard: gloves cover the face along the line to the attacker.
+  // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
+  // gloves down in front of the stomach with the elbows tucked over the ribs.
   f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
   if (f.guardWeight > 0.001) {
     const head = B.Head.getWorldPosition(V());
-    const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).normalize();
+    const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
     const side = V().crossVectors(UP, toOpp).normalize(); // fighter's left when facing the opponent
-    const guardAt = s => head.clone().addScaledVector(toOpp, GUARD.forward).addScaledVector(side, GUARD.apart * s).setY(head.y - GUARD.drop);
+    const low = f.guard === 'body';
+    const centre = low ? B.Spine1.getWorldPosition(V()) : head;
+    const guardAt = s => centre.clone().addScaledVector(toOpp, low ? 0.2 : GUARD.forward)
+      .addScaledVector(side, (low ? 0.09 : GUARD.apart) * s).setY(centre.y - (low ? 0 : GUARD.drop));
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, guardAt(1), f.guardWeight, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, guardAt(-1), f.guardWeight, DOWN);
   }
@@ -1130,13 +1277,26 @@ function simulate(dt) {
 tick();
 
 // ---------- Input & menu ----------
-// Everything sits around WASD: Q/E/R/T punches, X body shot, F/G/V kicks and knee, C takedown,
-// Space block (+A/D/S to slip/pull), Shift sprint, H show hitboxes.
-const ATTACK_KEYS = {
-  KeyQ: 'jab', KeyE: 'cross', KeyR: 'hook', KeyT: 'uppercut', KeyX: 'bodyHook',
-  KeyF: 'kick', KeyG: 'roundhouse', KeyV: 'knee',
-};
-const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back' };
+// Five strike/grapple keys (Q E R F C) plus Space for defense; Shift, V and the WASD direction held at the
+// time change what they throw. (No Ctrl: Ctrl+R/W would reload or close the browser tab.)
+//   Q  jab        · Shift lead hook  · V lead elbow · S held: jab to the body
+//   E  cross      · Shift rear hook  · V rear elbow · S held: cross to the body
+//   R  uppercut   · Shift overhand   · V knee       · S held: liver hook
+//   F  body kick  · W front kick · D head kick · A thigh kick · S calf kick · Shift spinning back kick · V lead knee
+//   C  takedown
+//   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick
+function strikeFor(code) {
+  const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
+  switch (code) {
+    case 'KeyQ': return v ? 'leadElbow' : shift ? 'hook' : low ? 'bodyJab' : 'jab';
+    case 'KeyE': return v ? 'rearElbow' : shift ? 'rearHook' : low ? 'bodyCross' : 'cross';
+    case 'KeyR': return v ? 'knee' : shift ? 'overhand' : low ? 'bodyHook' : 'uppercut';
+    case 'KeyF': return v ? 'leadKnee' : shift ? 'spinKick' : keys.has('KeyW') ? 'frontKick'
+      : keys.has('KeyD') ? 'headKick' : keys.has('KeyA') ? 'thighKick' : low ? 'calfKick' : 'bodyKick';
+  }
+  return null;
+}
+const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 addEventListener('keydown', e => {
   keys.add(e.code);
   sfx.unlock();
@@ -1150,8 +1310,15 @@ addEventListener('keydown', e => {
     cameraStyle = styles[(styles.indexOf(cameraStyle) + 1) % styles.length];
     flash(`CAMERA: ${cameraStyle.toUpperCase()}`);
   }
-  if (DODGE_KEYS[e.code] && keys.has('Space')) startDodge(fighters[0], DODGE_KEYS[e.code]);
-  if (ATTACK_KEYS[e.code] && !fighters[0].blocking) startMove(fighters[0], ATTACK_KEYS[e.code]);
+  const you = fighters[0];
+  if (e.code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
+  if (keys.has('Space')) {
+    if (DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
+    if (e.code === 'KeyF') startCheck(you);
+  } else {
+    const strike = strikeFor(e.code);
+    if (strike) startMove(you, strike);
+  }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter') resetFight();
   if (e.code === 'Escape') showMenu();
@@ -1210,6 +1377,6 @@ fightBtn.onclick = async () => {
 // Debug hook for automated checks in the browser console.
 // step(seconds) advances the game at 60 fps without waiting for real frames.
 window.cageRivals = {
-  fighters: () => fighters, startMove, startDodge, attemptTakedown, takedownChance, keys, mash,
+  fighters: () => fighters, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
   step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
 };
