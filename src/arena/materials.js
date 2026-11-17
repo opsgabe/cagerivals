@@ -2,10 +2,8 @@
 // need from here, so textures and shaders are created once and reused.
 
 import * as THREE from 'three';
-import {
-  beamFadeTexture, chainLinkTexture, matTexture, portalTexture, ribbonTexture, screenTexture, skirtTexture,
-  suiteTexture,
-} from './textures.js';
+import { chainLinkTexture, matTexture, portalTexture, ribbonTexture, skirtTexture } from './textures.js';
+import { scoreboardTexture } from './rig-art.js';
 import { concreteSet, contactShadowTexture, floorSet, vinylSet, weaveNormal } from './surface-textures.js';
 
 export function createMaterials(brand) {
@@ -23,7 +21,6 @@ export function createMaterials(brand) {
 
   const skirtMap = skirtTexture(brand);
   skirtMap.repeat.set(8, 1);
-  const suiteMap = suiteTexture();
   const weave = weaveNormal();
   weave.repeat.set(48, 48);
   const portalMap = portalTexture();
@@ -83,15 +80,10 @@ export function createMaterials(brand) {
 
     // Things that glow. Lighting presets set their emissive intensity.
     ribbon: glow(ribbonTexture(brand), { side: both }),
-    screen: glow(screenTexture(brand)),
-    suites: standard({ map: suiteMap, emissive: 0xffffff, emissiveMap: suiteMap, side: both }),
+    screen: glow(scoreboardTexture(brand)),
     lens: standard({ color: 0x111111, emissive: 0xfff4dc }),
     portal: standard({ color: 0x050506, emissive: 0xffffff, emissiveMap: portalMap, side: both }),
     ledStrip: standard({ color: 0x000000, emissive: brand.gold }),
     monitor: standard({ color: 0x050505, emissive: 0x4f7fe0 }),
-    beam: new THREE.MeshBasicMaterial({
-      color: 0xdfe8ff, transparent: true, opacity: 0.07, alphaMap: beamFadeTexture(), side: both,
-      depthWrite: false, blending: THREE.AdditiveBlending,
-    }),
   };
 }

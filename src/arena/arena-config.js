@@ -91,12 +91,14 @@ export const ARENA = {
   tunnelPortalHeight: 2.2,
   roofY: 30,
 
-  rig: { y: 11, size: 16, depth: 0.8, screenWidth: 8, screenHeight: 4.5 },
+  // `y` is the height the cage lights hang at, on the truss under the
+  // scoreboard. The screens are the scoreboard's four faces.
+  rig: { y: 11, screenWidth: 8, screenHeight: 4.5 },
 
   // Ringside: everything between the cage platform and the first spectator row.
   // Distances are measured from the cage centre along a side's normal.
   ringside: {
-    aisleInner: 6.05, // outer edge of the cage platform and its LED boards
+    aisleInner: 6.05, // just outside the cage platform's edge
     deskLine: 7.3, // centre line of the desks; they face the cage
     chairLine: 8.1, // centre line of the chairs behind the desks
     barrier: 9.3, // half-size of the square barricade ring

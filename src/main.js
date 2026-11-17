@@ -130,14 +130,16 @@ window.addEventListener('keydown', (event) => {
 arena.peopleReady.then(() => {
   lighting.refresh();
   arena.refreshBackdrop();
-  document.documentElement.dataset.people = 'ready';
+  report = 'full';
   refreshUi();
 });
 
 setMode(params.get('mode') === 'fight' ? 'fight' : 'walkout');
 refreshUi();
 
-let reported = false;
+// One line of scene statistics in the console: once when the building is
+// drawn and again when the people have joined it.
+let report = 'building';
 let lastShownFps = -1;
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((now) => {
@@ -150,8 +152,9 @@ renderer.setAnimationLoop((now) => {
     lastShownFps = governor.fps;
     describe();
   }
-  if (!reported) {
-    reported = true;
+  if (report) {
+    const tag = report;
+    report = null;
     renderer.info.autoReset = false;
     renderer.info.reset();
     postFx.render();
@@ -160,9 +163,10 @@ renderer.setAnimationLoop((now) => {
     const programs = renderer.info.programs.length;
     renderer.info.autoReset = true;
     console.info(
-      `[arena] seats=${arena.seatCount} drawCalls=${calls} triangles=${triangles} ` +
+      `[arena] ${tag} seats=${arena.seatCount} people=${arena.peopleCount} drawCalls=${calls} triangles=${triangles} ` +
       `textures=${textures} programs=${programs} mode=${arena.mode} quality=${tier.label}`,
     );
     document.documentElement.dataset.ready = 'true';
+    if (tag === 'full') document.documentElement.dataset.people = 'ready';
   }
 });

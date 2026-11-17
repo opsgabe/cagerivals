@@ -4,13 +4,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const VIEWS = {
   cageside: { position: [0, 3.4, 13.5], target: [0, 2.3, 0] },
-  lower: { position: [7, 7.3, 27.5], target: [0, 1.8, 0] },
+  lower: { position: [7, 8.3, 28.2], target: [0, 1.6, 0] },
   upper: { position: [56, 21.6, 22], target: [0, 2, 0] },
   overview: { position: [-38, 18.9, 30], target: [0, 3, 0] },
-  // Looking down the diagonal walkout aisle from just inside the fighter tunnel.
-  walkout: { position: [17, 1.75, 20.5], target: [0, 2.4, 0] },
+  // A fighter's view stepping out of the tunnel onto the diagonal walkout aisle.
+  walkout: { position: [16.1, 1.75, 16.2], target: [0, 2.6, 0] },
   // Seated eye height in the front row, beside the commentary desk.
-  frontrow: { position: [3.4, 1.22, 10.35], target: [0, 2.1, 0] },
+  frontrow: { position: [3.4, 1.22, 10.35], target: [0, 2.5, 0] },
 };
 
 export function createCameraRig(camera, domElement) {

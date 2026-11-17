@@ -11,14 +11,14 @@ const PRESETS = {
     background: 0x0b0c10, fog: 0.0025, exposure: 1.0, environment: 0.3,
     hemi: 0.5, sun: 1.5, washA: 0.5, washB: 0.35,
     key: 90, fill: 60, spill: 0, ringside: 40, accent: 0,
-    ribbon: 1.2, screen: 1.1, suites: 0.9, lens: 1.5, portal: 0.9, led: 1.0, monitor: 0.6,
+    ribbon: 1.2, screen: 1.1, lens: 1.5, portal: 0.9, led: 1.0, monitor: 0.6,
     beam: false, bloom: 0.35,
   },
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.08, sun: 0, washA: 0.95, washB: 0.7,
     key: 150, fill: 70, spill: 70, ringside: 55, accent: 220,
-    ribbon: 2.0, screen: 1.6, suites: 1.3, lens: 6, portal: 1.6, led: 2.6, monitor: 1.2,
+    ribbon: 2.0, screen: 1.6, lens: 6, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
 };
@@ -60,8 +60,8 @@ export function createLighting(scene, renderer, arena, postFx) {
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.02;
   const fill = spot(0xeef2ff, -5, rigY, -5, 0.62, 0.6, 0, cageTop, 0);
-  // Wide soft pool over the cageside ring.
-  const ringside = spot(0xdfe6ff, 0, rigY + 3, 0, 1.0, 0.9, 0, 0, 0, 60);
+  // Wide soft pool over the cageside ring, from just under the scoreboard.
+  const ringside = spot(0xdfe6ff, 0, rigY + 1.6, 0, 1.05, 0.9, 0, 0, 0, 60);
   // Light bouncing off the mat into the front rows.
   const spill = new THREE.PointLight(0xdde6ff, 1, 70, 2);
   spill.position.set(0, rigY, 0);
@@ -115,7 +115,6 @@ export function createLighting(scene, renderer, arena, postFx) {
     accentBlue.intensity = p.accent;
     m.ribbon.emissiveIntensity = p.ribbon;
     m.screen.emissiveIntensity = p.screen;
-    m.suites.emissiveIntensity = p.suites;
     m.lens.emissiveIntensity = p.lens;
     m.portal.emissiveIntensity = p.portal;
     m.ledStrip.emissiveIntensity = p.led;
