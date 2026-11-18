@@ -27,6 +27,20 @@ body {
   font-size: 13px;
   letter-spacing: 0.02em;
   pointer-events: none;
+  z-index: 30; /* above the menu, so the frame counter can be read there too */
+}
+
+/* Outside the arena tour the line only carries the frame counter. It moves
+   up, clear of the key help along the bottom of the fight screen. */
+#hint.is-counter {
+  top: 78px;
+  bottom: auto;
+}
+
+/* The viewer's status line and buttons are only shown in the arena tour. */
+#hint[hidden],
+#controls[hidden] {
+  display: none;
 }
 
 /* Tap targets for the same actions as the keyboard, for touch screens. */
@@ -59,6 +73,32 @@ body {
 }
 
 #controls button:focus-visible {
+  outline: 2px solid #e8b23a;
+  outline-offset: 2px;
+}
+
+/* The way out of a fight without a keyboard. Small and out of the way. */
+#exit {
+  position: fixed;
+  right: 12px;
+  top: 78px;
+  z-index: 20;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid rgba(215, 219, 230, 0.25);
+  border-radius: 6px;
+  background: rgba(5, 6, 10, 0.55);
+  color: #d7dbe6;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#exit[hidden] {
+  display: none;
+}
+
+#exit:focus-visible {
   outline: 2px solid #e8b23a;
   outline-offset: 2px;
 }

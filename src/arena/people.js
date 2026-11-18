@@ -4,7 +4,7 @@
 //
 // Contract:
 //   buildPeople({ cfg, mats, seats, seatStride, stations, renderer, options }) returns a promise of
-//     { group, far, count, update(seconds), setBrightness(level), info }
+//     { group, far, count, update(seconds), updateDetail(cameraPosition), setBrightness(level), info }
 //   `far` is the mesh of flat cards in the stands, or null; fight mode hides it.
 //   `covered` lists the stands' seats that have a card in front of them, as
 //   [index into `seats`, seat number] pairs, so their chairs can be left out.
@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { VIEWS } from './camera-views.js';
 import { bakeFigure, createAtlas, loadCharacter } from './people-bake.js';
 import { buildImpostors } from './people-impostors.js';
+import { SEAT_ID_STEP } from './seats.js';
 
 const male = (n) => `Character_Male_${n}`;
 const female = (n) => `Character_${n}_Female`;
@@ -58,6 +59,26 @@ const RINGSIDE_OCCUPANCY = 0.92;
 const DEFAULTS = { maxDetailed: 450, floorOccupancy: 0.85, bowlOccupancy: 0.8 };
 const TRIANGLE_BUDGET = 640000;
 const LOADS_AT_ONCE = 4;
+// Values kept per placed figure: x, y, z, yaw, scale, seed, and whether the
+// figure is staff (always drawn in full) or a spectator (a card when far off).
+const SPOT = 7;
+const ROLE_STAFF = 0;
+const ROLE_SPECTATOR = 1;
+
+// A geometry that draws from the same buffers as `source`, so one baked
+// figure can be instanced by several meshes, each with attributes of its own.
+function shareBuffers(source) {
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    if (!attribute.isInstancedBufferAttribute) geometry.setAttribute(name, attribute);
+  }
+  geometry.setIndex(source.index);
+  for (const { start, count, materialIndex } of source.groups) geometry.addGroup(start, count, materialIndex);
+  geometry.boundingBox = source.boundingBox?.clone() ?? null;
+  geometry.boundingSphere = source.boundingSphere?.clone() ?? null;
+  geometry.userData = source.userData;
+  return geometry;
+}
 
 // Repeatable pseudo-random number in 0..1 for a whole number.
 function hash(n, salt = 0) {
@@ -118,7 +139,9 @@ export async function buildPeople({
 } = {}) {
   const group = new THREE.Group();
   group.name = 'people';
-  const result = { group, far: null, covered: [], count: 0, update() {}, setBrightness() {}, info: {} };
+  const result = {
+    group, far: null, covered: [], count: 0, update() {}, updateDetail() {}, setBrightness() {}, info: {},
+  };
   try {
     await fill(result, { seats, seatStride, stations, renderer, options: { ...DEFAULTS, ...(options ?? {}) } });
   } catch (error) {
@@ -158,8 +181,8 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
 
   let triangles = 0;
   let detailed = 0;
-  const put = (v, x, y, z, yaw, scale, seed) => {
-    v.spots.push(x, y, z, yaw, scale, seed);
+  const put = (v, x, y, z, yaw, scale, seed, role = ROLE_STAFF) => {
+    v.spots.push(x, y, z, yaw, scale, seed, role);
     triangles += v.triangles;
     detailed++;
   };
@@ -194,8 +217,11 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
     const count = Math.floor(chunk.data.length / seatStride);
     let last = -1;
     let before = -1;
+    // A seat's number, which decides who sits there, survives the seats being
+    // split into smaller batches (see seats.js).
+    const idBase = chunk.idBase ?? chunkIndex * SEAT_ID_STEP;
     for (let i = 0; i < count; i++) {
-      const id = chunkIndex * 100003 + i;
+      const id = chunk.ids ? chunk.ids[i] : idBase + i;
       if (hash(id, 1) >= occupancy) continue;
       const o = i * seatStride;
       const [x, y, z, yaw] = chunk.data.subarray(o, o + 4);
@@ -219,6 +245,7 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
     }
   });
   near.sort((a, b) => a.order - b.order);
+  const stand = []; // stand-in cards for the detailed spectators
   for (const seat of near) {
     const v = crowd[seat.pick];
     if (detailed >= options.maxDetailed || triangles + v.triangles > TRIANGLE_BUDGET) {
@@ -230,7 +257,9 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
     let off = toCage - seat.yaw;
     off = Math.atan2(Math.sin(off), Math.cos(off));
     const yaw = seat.yaw + THREE.MathUtils.clamp(off * 0.3, -0.12, 0.12) + (hash(seat.id, 7) - 0.5) * 0.14;
-    put(v, seat.x, seat.y, seat.z, yaw, 0.96 + hash(seat.id, 8) * 0.08, seat.id);
+    put(v, seat.x, seat.y, seat.z, yaw, 0.96 + hash(seat.id, 8) * 0.08, seat.id, ROLE_SPECTATOR);
+    // The same person as a flat card, shown instead when the camera is far off.
+    stand.push({ ...seat, figure: seat.pick });
   }
 
   // 3. Bake the figures that are used and draw each as one instanced mesh.
@@ -245,45 +274,64 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
   const usedCharacters = new Set();
   const usedPoses = new Set();
   let meshes = 0;
+  const spectators = []; // the meshes of detailed spectators
   for (const v of variants.values()) {
-    const count = v.spots.length / 6;
-    if (count === 0) continue;
-    const geometry = bakeFigure(v.character, v.pose, { yaw: v.yaw, pitch: -0.05, cell: atlas.cells.get(v.name) });
-    const seated = geometry.userData.seated;
-    const sway = new Float32Array(count * 2);
-    const mesh = new THREE.InstancedMesh(geometry, material, count);
-    mesh.name = `people-${v.key}`;
-    for (let i = 0; i < count; i++) {
-      const [x, y, z, yaw, scale, seed] = v.spots.slice(i * 6, i * 6 + 6);
-      matrix.compose(position.set(x, y, z), turn.setFromAxisAngle(up, yaw), size.setScalar(scale));
-      mesh.setMatrixAt(i, matrix);
-      // Small differences in how light or dark the same clothes are.
-      const shade = 0.8 + hash(seed, 11) * 0.2;
-      const warmth = (hash(seed, 12) - 0.5) * 0.06;
-      mesh.setColorAt(i, tone.setRGB(shade + warmth, shade, shade - warmth));
-      sway[i * 2] = hash(seed, 13) * Math.PI * 2;
-      sway[i * 2 + 1] = seated ? 0.47 : 0.9;
+    const total = v.spots.length / SPOT;
+    if (total === 0) continue;
+    const baked = bakeFigure(v.character, v.pose, { yaw: v.yaw, pitch: -0.05, cell: atlas.cells.get(v.name) });
+    const seated = baked.userData.seated;
+    // Staff and spectators using the same figure get a mesh each, so the
+    // spectators can be swapped for cards on their own. The meshes share the
+    // baked figure's buffers; only the sway, a per-instance value, is their own.
+    const roles = new Map();
+    for (let i = 0; i < total; i++) {
+      const role = v.spots[i * SPOT + 6];
+      if (!roles.has(role)) roles.set(role, []);
+      roles.get(role).push(i);
     }
-    geometry.setAttribute('aSway', new THREE.InstancedBufferAttribute(sway, 2));
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingBox();
-    mesh.computeBoundingSphere();
-    // Only the staff round the cage stand in the one shadow-casting light.
-    // Spectators skip the shadow pass, which would draw them all a second time.
-    mesh.castShadow = v.pose in STAFF;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    let first = true;
+    for (const [role, list] of roles) {
+      const geometry = first ? baked : shareBuffers(baked);
+      first = false;
+      const count = list.length;
+      const sway = new Float32Array(count * 2);
+      const mesh = new THREE.InstancedMesh(geometry, material, count);
+      mesh.name = role === ROLE_STAFF ? `people-${v.key}-staff` : `people-${v.key}`;
+      list.forEach((spot, i) => {
+        const [x, y, z, yaw, scale, seed] = v.spots.slice(spot * SPOT, spot * SPOT + 6);
+        matrix.compose(position.set(x, y, z), turn.setFromAxisAngle(up, yaw), size.setScalar(scale));
+        mesh.setMatrixAt(i, matrix);
+        // Small differences in how light or dark the same clothes are.
+        const shade = 0.8 + hash(seed, 11) * 0.2;
+        const warmth = (hash(seed, 12) - 0.5) * 0.06;
+        mesh.setColorAt(i, tone.setRGB(shade + warmth, shade, shade - warmth));
+        sway[i * 2] = hash(seed, 13) * Math.PI * 2;
+        sway[i * 2 + 1] = seated ? 0.47 : 0.9;
+      });
+      geometry.setAttribute('aSway', new THREE.InstancedBufferAttribute(sway, 2));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      // Only the staff round the cage stand in the one shadow-casting light.
+      // Spectators skip the shadow pass, which would draw them all a second time.
+      mesh.castShadow = v.pose in STAFF;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      if (role === ROLE_SPECTATOR) spectators.push(mesh);
+      meshes++;
+    }
     usedCharacters.add(v.name);
     usedPoses.add(v.pose);
-    meshes++;
     if (meshes % 3 === 0) await pause();
   }
 
   // 4. Everyone further away is a flat card, when there is a renderer to
-  // draw the cards' pictures with.
+  // draw the cards' pictures with. The detailed spectators get cards too,
+  // hidden until the camera is far from the floor.
   let cards = 0;
-  if (renderer && far.length > 0) {
+  const swaps = [];
+  if (renderer && (far.length > 0 || stand.length > 0)) {
     try {
       // The stands' cards are a mesh of their own, so fight mode can hide them
       // along with the stands' seats while the floor's cards stay.
@@ -291,19 +339,45 @@ async function fill(result, { seats, seatStride, stations, renderer, options }) 
         stands: far.filter((seat) => seat.tier !== 'floor'),
         floor: far.filter((seat) => seat.tier === 'floor'),
       };
+      groups.near = stand;
       const built = buildImpostors({ renderer, figures: crowd, atlas, groups });
       if (built) {
         group.add(...Object.values(built.meshes));
         result.far = built.meshes.stands ?? null;
         // Which seats in the stands sit behind a card: [chunk index, seat index] pairs.
         result.covered = groups.stands.map((seat) => [seat.chunk, seat.index]);
-        cards = built.count;
+        cards = groups.stands.length + groups.floor.length;
         result.setBrightness = built.setBrightness;
+        const cardsMesh = built.meshes.near;
+        if (cardsMesh && spectators.length > 0) {
+          cardsMesh.visible = false;
+          const bounds = new THREE.Box3();
+          for (const mesh of spectators) bounds.union(mesh.boundingBox);
+          swaps.push({ figures: spectators, cards: cardsMesh, sphere: bounds.getBoundingSphere(new THREE.Sphere()), far: false });
+        }
       }
     } catch (error) {
       console.warn(`[arena] distant crowd skipped: ${error?.message ?? error}`);
     }
   }
+
+  // The detailed spectators turn into cards when the camera is more than
+  // FAR_SWITCH metres from the nearest of them (the upper deck, the overview)
+  // and back inside NEAR_SWITCH; the gap stops flicking at the boundary. At
+  // that distance a seated person is a few dozen pixels tall. Staff are never
+  // swapped.
+  const FAR_SWITCH = 32;
+  const NEAR_SWITCH = 29;
+  result.updateDetail = (cameraPosition) => {
+    for (const swap of swaps) {
+      const gap = swap.sphere.distanceToPoint(cameraPosition);
+      const far = swap.far ? gap > NEAR_SWITCH : gap > FAR_SWITCH;
+      if (far === swap.far) continue;
+      swap.far = far;
+      swap.cards.visible = far;
+      for (const mesh of swap.figures) mesh.visible = !far;
+    }
+  };
 
   result.count = detailed + cards;
   result.update = (seconds) => { time.value = seconds; };

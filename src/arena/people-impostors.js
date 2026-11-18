@@ -11,7 +11,7 @@
 //   { meshes, count, setBrightness(level) } or null when there is nothing to draw.
 //   renderer: the game's renderer; without one (no WebGL) there are no cards
 //   figures: [{ character, pose, yaw }] to photograph (people-bake.js)
-//   groups:  { name: [{ x, y, z, yaw, kind, id }] } the occupied seats, split
+//   groups:  { name: [{ x, y, z, yaw, kind, id, figure? }] } the occupied seats, split
 //            into the sets that must be shown and hidden separately. Each set
 //            becomes one mesh in `meshes` under the same name; all of them
 //            share one material and one picture sheet.
@@ -22,7 +22,11 @@ import { bakeFigure } from './people-bake.js';
 
 const DIRECTIONS = 8;
 const PER_BAND = 2; // figures side by side in one row of the sheet
-const MAX_FIGURES = 20;
+// Every crowd figure is photographed, so a card standing in for a detailed
+// spectator shows the same person. Cards without a set figure pick one of the
+// first HASH_FIGURES, as the distant crowd always has.
+const MAX_FIGURES = 25;
+const HASH_FIGURES = 20;
 const CELL_W = 96;
 const CELL_H = 192;
 // Size of a card in metres, and the point of the figure its picture is centred on.
@@ -107,7 +111,7 @@ function photograph(figures, atlas) {
 
 // One quad, repeated per seat. Its corners are placed by the shader from the
 // uv, so any pass that does not run that shader draws nothing.
-function cardMesh(seats, material, figureCount, name) {
+function cardMesh(seats, material, figureCount, shownCount, name) {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
@@ -124,7 +128,8 @@ function cardMesh(seats, material, figureCount, name) {
     const scale = 0.95 + hash(s.id, 21) * 0.1;
     const y = s.y + (CHAIR[s.kind]?.seatHeight ?? CHAIR.ringside.seatHeight) - CHAIR.ringside.seatHeight + sink;
     seat.set([s.x, y, s.z, s.yaw + (hash(s.id, 22) - 0.5) * 0.2], i * 4);
-    look.set([Math.floor(hash(s.id, 23) * figureCount) % figureCount, scale, 0.72 + hash(s.id, 24) * 0.28], i * 3);
+    const figure = Number.isInteger(s.figure) && s.figure < shownCount ? s.figure : Math.floor(hash(s.id, 23) * figureCount) % figureCount;
+    look.set([figure, scale, 0.72 + hash(s.id, 24) * 0.28], i * 3);
     box.expandByPoint(p.set(s.x, s.y, s.z));
   });
   geometry.setAttribute('aSeat', new THREE.InstancedBufferAttribute(seat, 4));
@@ -194,7 +199,7 @@ export function buildImpostors({ renderer, figures, atlas, groups }) {
   const meshes = {};
   let count = 0;
   for (const [name, seats] of sets) {
-    meshes[name] = cardMesh(seats, material, shown.length, `people-distant-${name}`);
+    meshes[name] = cardMesh(seats, material, Math.min(shown.length, HASH_FIGURES), shown.length, `people-distant-${name}`);
     count += seats.length;
   }
   return {
