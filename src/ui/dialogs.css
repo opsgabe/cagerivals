@@ -1,0 +1,595 @@
+/* Shared components: buttons, dialogs, setting rows, key caps and corner
+   tags. The menu, pause menu, settings, controls and result panel all build
+   from these, so a button looks and behaves the same everywhere. Colours and
+   sizes come only from the tokens in base.css. */
+
+/* The hidden attribute must win. These classes set their own display, and
+   any author display beats the browser's [hidden] rule, so without this a
+   button or row set to hidden from script would stay on screen. */
+:where(.cr-btn, .cr-select, .cr-switch, .cr-segment, .cr-setting, .cr-setting-text, .cr-setting-control,
+  .cr-dialog-body, .cr-dialog-actions, .cr-dialog-stack, .cr-corner-tag, kbd.cr-key)[hidden] {
+  display: none !important;
+}
+
+/* ---- Buttons ---- */
+
+.cr-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cr-space-2);
+  box-sizing: border-box;
+  min-height: 44px; /* a comfortable tap target */
+  margin: 0;
+  padding: var(--cr-space-2) var(--cr-space-4);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-0);
+  font-stretch: condensed;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--cr-fast) var(--cr-ease), background-color var(--cr-fast) var(--cr-ease),
+    color var(--cr-fast) var(--cr-ease), transform var(--cr-fast) var(--cr-ease);
+}
+
+.cr-btn:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-btn:active {
+  transform: translateY(1px);
+}
+
+.cr-btn:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-btn:disabled,
+.cr-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A disabled button should not look pressed or lit up when touched. */
+.cr-btn:disabled:hover,
+.cr-btn[aria-disabled="true"]:hover {
+  border-color: var(--cr-line-strong);
+}
+
+.cr-btn:disabled:active,
+.cr-btn[aria-disabled="true"]:active {
+  transform: none;
+}
+
+/* Busy: a small spinner after the label, so the button keeps its text and
+   width while something loads. */
+.cr-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.cr-btn[aria-busy="true"]::after {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: cr-spin 700ms linear infinite;
+}
+
+@keyframes cr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Without motion the spinner becomes three still dots. The selectors repeat
+   the reduced-motion rules in base.css because a static shape needs a
+   different content, not only a shorter animation. */
+:root[data-reduce-motion="true"] .cr-btn[aria-busy="true"]::after {
+  content: "...";
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) .cr-btn[aria-busy="true"]::after {
+    content: "...";
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    animation: none;
+  }
+}
+
+.cr-btn-primary {
+  border-color: var(--cr-gold);
+  background: var(--cr-gold);
+  color: #111;
+}
+
+/* The off-white border still shows against the gold fill on hover. */
+.cr-btn-primary:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-btn-primary:disabled:hover,
+.cr-btn-primary[aria-disabled="true"]:hover {
+  border-color: var(--cr-gold);
+}
+
+.cr-btn-danger {
+  border-color: var(--cr-danger);
+  color: var(--cr-danger);
+}
+
+.cr-btn-danger:hover {
+  border-color: var(--cr-danger);
+  background: var(--cr-surface);
+}
+
+.cr-btn-quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+.cr-btn-quiet:hover {
+  border-color: var(--cr-line-strong);
+}
+
+.cr-btn-quiet:disabled:hover,
+.cr-btn-quiet[aria-disabled="true"]:hover {
+  border-color: transparent;
+}
+
+/* ---- Dialogs ---- */
+
+.cr-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cr-z-dialog);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: max(var(--cr-space-4), env(safe-area-inset-top)) max(var(--cr-space-4), env(safe-area-inset-right))
+    max(var(--cr-space-4), env(safe-area-inset-bottom)) max(var(--cr-space-4), env(safe-area-inset-left));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step-0);
+  animation: cr-fade-in var(--cr-fast) var(--cr-ease);
+}
+
+.cr-dialog-scrim[hidden] {
+  display: none;
+}
+
+.cr-dialog-confirm {
+  z-index: var(--cr-z-confirm);
+}
+
+.cr-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: min(560px, 100%);
+  max-height: calc(100vh - 32px); /* for browsers without dvh */
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: var(--cr-space-5);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  animation: cr-rise-in var(--cr-slow) var(--cr-ease);
+}
+
+.cr-dialog *,
+.cr-dialog *::before,
+.cr-dialog *::after {
+  box-sizing: border-box;
+}
+
+.cr-dialog:focus {
+  outline: none; /* the panel only takes focus when it has nothing focusable */
+}
+
+.cr-dialog-wide {
+  max-width: min(760px, 100%);
+}
+
+/* The yes/no questions from confirmDialog: a short line or two of text, so a
+   narrower box keeps the buttons close to the question. */
+.cr-dialog-question {
+  max-width: min(440px, 100%);
+}
+
+.cr-dialog-title {
+  margin: 0 0 var(--cr-space-4);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-2);
+  font-stretch: condensed;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-dialog-body {
+  display: grid;
+  gap: var(--cr-space-4);
+  line-height: 1.45;
+}
+
+.cr-dialog-body > * {
+  margin: 0;
+}
+
+.cr-dialog-body h3 {
+  margin: var(--cr-space-2) 0 0;
+  padding-bottom: var(--cr-space-2);
+  border-bottom: 1px solid var(--cr-line);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-dialog-message,
+.cr-dim {
+  color: var(--cr-dim);
+}
+
+.cr-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--cr-space-2);
+  margin-top: var(--cr-space-5);
+}
+
+.cr-dialog-actions:empty {
+  display: none;
+}
+
+/* A stack of full-width buttons, for the pause menu. */
+.cr-dialog-stack {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.cr-dialog-stack > .cr-btn {
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .cr-dialog {
+    padding: var(--cr-space-4);
+  }
+
+  /* Stacked in source order, so the order on screen matches the Tab order. */
+  .cr-dialog-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cr-dialog-actions > .cr-btn {
+    width: 100%;
+  }
+}
+
+@keyframes cr-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cr-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---- Setting rows ---- */
+
+.cr-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-4);
+  padding: var(--cr-space-2) 0;
+}
+
+.cr-setting-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cr-setting-label {
+  color: var(--cr-text);
+  font-size: var(--cr-step-0);
+  font-weight: 600;
+}
+
+.cr-setting-hint {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+}
+
+.cr-setting-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cr-space-2);
+}
+
+@media (max-width: 480px) {
+  .cr-setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cr-setting-control {
+    justify-content: flex-start;
+  }
+}
+
+.cr-select {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 160px;
+  max-width: 100%;
+  padding: var(--cr-space-2) var(--cr-space-6) var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  /* A drawn caret, because appearance: none removes the native one. */
+  background: var(--cr-surface-2)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a9b8' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  color: var(--cr-text);
+  font: inherit;
+  font-size: var(--cr-step-0);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.cr-select:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-select:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-select option {
+  background: var(--cr-surface-2);
+  color: var(--cr-text);
+}
+
+/* A <button role="switch" aria-checked> drawn as a pill with a sliding knob.
+   The state is also given by aria-checked, so screen readers read on/off. */
+.cr-switch {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 52px;
+  height: 30px;
+  margin: 7px 0; /* keeps a 44px tall tap row without a bigger pill */
+  padding: 0;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 15px;
+  background: var(--cr-surface-2);
+  cursor: pointer;
+  transition: background-color var(--cr-fast) var(--cr-ease), border-color var(--cr-fast) var(--cr-ease);
+}
+
+.cr-switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--cr-dim);
+  transition: transform var(--cr-fast) var(--cr-ease), background-color var(--cr-fast) var(--cr-ease);
+}
+
+.cr-switch:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-switch[aria-checked="true"] {
+  border-color: var(--cr-gold);
+  background: var(--cr-gold);
+}
+
+.cr-switch[aria-checked="true"]::before {
+  background: #111;
+  transform: translateX(22px);
+}
+
+.cr-switch:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A row of joined buttons, one pressed at a time (aria-pressed). */
+.cr-segment {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+}
+
+.cr-segment > button {
+  min-height: 42px; /* 44px with the group border */
+  min-width: 52px;
+  margin: 0;
+  padding: var(--cr-space-1) var(--cr-space-3);
+  border: 0;
+  border-left: 1px solid var(--cr-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color var(--cr-fast) var(--cr-ease), color var(--cr-fast) var(--cr-ease);
+}
+
+.cr-segment > button:first-child {
+  border-left: 0;
+  border-radius: 3px 0 0 3px;
+}
+
+.cr-segment > button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.cr-segment > button:hover {
+  color: var(--cr-text);
+}
+
+.cr-segment > button[aria-pressed="true"] {
+  background: var(--cr-gold);
+  color: #111;
+}
+
+.cr-segment > button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-segment > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* In Windows high contrast the gold fills are replaced by system colours, so
+   the pressed segment and the switch state would vanish. Use the system
+   highlight for them instead. */
+@media (forced-colors: active) {
+  .cr-segment > button[aria-pressed="true"],
+  .cr-switch[aria-checked="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cr-switch::before {
+    background: ButtonText;
+  }
+
+  .cr-switch[aria-checked="true"]::before {
+    background: HighlightText;
+  }
+}
+
+/* ---- Key caps ---- */
+
+kbd.cr-key {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 6px;
+  border: 1px solid var(--cr-line-strong);
+  border-bottom-width: 2px; /* a hint of a physical key */
+  border-radius: 3px;
+  background: var(--cr-surface-2);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: 0.9em;
+  font-stretch: condensed;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+kbd.cr-key + kbd.cr-key {
+  margin-left: var(--cr-space-1);
+}
+
+/* ---- Screen reader text ---- */
+
+.cr-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+
+/* ---- Corner tags ---- */
+
+/* The corner is told by the word and the bar's position as well as the
+   colour, so it still reads for colour-blind players. */
+.cr-corner-tag {
+  display: inline-block;
+  padding: 1px 6px 1px 7px;
+  border-left: 3px solid var(--cr-line-strong);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-corner-tag.cr-red {
+  border-left-color: var(--cr-red);
+}
+
+.cr-corner-tag.cr-blue {
+  border-left-color: var(--cr-blue);
+}

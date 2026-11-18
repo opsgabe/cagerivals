@@ -1,10 +1,90 @@
+/* Page-wide rules and the shared design tokens. Every other stylesheet in
+   src/ui uses these variables instead of its own colours and sizes, so the
+   menu, HUD and dialogs read as one broadcast package. */
+
+:root {
+  --cr-bg: #07080b;
+  --cr-surface: #111318;
+  --cr-surface-2: #181b22;
+  --cr-line: rgba(232, 234, 240, 0.14);
+  --cr-line-strong: rgba(232, 234, 240, 0.32);
+  --cr-text: #eceef3;
+  --cr-dim: #a3a9b8; /* about 7.9:1 on --cr-surface, comfortably above 4.5:1 */
+  --cr-red: #d63a44;
+  --cr-blue: #3b6fe0;
+  --cr-gold: #e8b23a;
+  --cr-good: #4fb47a;
+  --cr-danger: #e0554f;
+  --cr-scrim: rgba(4, 5, 8, 0.72);
+  --cr-radius: 4px;
+
+  --cr-space-1: 4px;
+  --cr-space-2: 8px;
+  --cr-space-3: 12px;
+  --cr-space-4: 16px;
+  --cr-space-5: 24px;
+  --cr-space-6: 32px;
+  --cr-space-7: 48px;
+
+  /* System fonts only: nothing is downloaded. The condensed faces are used
+     when the player happens to have them, Arial Narrow covers most desktops. */
+  --cr-font-display: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue Condensed", system-ui, sans-serif;
+  --cr-font-text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --cr-step--1: 13px;
+  --cr-step-0: 15px;
+  --cr-step-1: 18px;
+  --cr-step-2: 24px;
+  --cr-step-3: clamp(32px, 6vw, 56px);
+  --cr-step-4: clamp(44px, 9vw, 88px);
+
+  --cr-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --cr-fast: 140ms;
+  --cr-slow: 220ms;
+
+  --cr-z-hud: 10;
+  --cr-z-menu: 20;
+  --cr-z-dialog: 40;
+  --cr-z-confirm: 50;
+
+  color-scheme: dark;
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
-  background: #05060a;
+  background: var(--cr-bg);
+  color: var(--cr-text);
   overflow: hidden;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--cr-font-text);
+}
+
+/* Reduced motion, from the system setting or from the settings switch (which
+   sets data-reduce-motion on <html>). Durations go to almost zero rather than
+   none so transitionend and animationend still fire for code that waits. */
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+/* The system setting applies unless the player turned reduce motion off in
+   settings, which sets the attribute to "false". */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) *,
+  :root:not([data-reduce-motion="false"]) *::before,
+  :root:not([data-reduce-motion="false"]) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 #stage {
@@ -18,23 +98,29 @@ body {
 
 #hint {
   position: fixed;
-  left: 16px;
-  bottom: 14px;
+  left: max(var(--cr-space-4), env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
   padding: 6px 10px;
-  border-radius: 6px;
-  background: rgba(5, 6, 10, 0.6);
-  color: #d7dbe6;
-  font-size: 13px;
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   pointer-events: none;
   z-index: 30; /* above the menu, so the frame counter can be read there too */
 }
 
 /* Outside the arena tour the line only carries the frame counter. It moves
-   up, clear of the key help along the bottom of the fight screen. */
+   up, clear of the key prompts along the bottom of the fight screen. */
+/* Outside the tour the line is only the frame counter. It sits top right,
+   under the Pause button, where no menu, bar or result panel ever goes. */
 #hint.is-counter {
-  top: 78px;
+  top: max(124px, calc(env(safe-area-inset-top) + 112px));
+  right: max(var(--cr-space-4), env(safe-area-inset-right));
   bottom: auto;
+  left: auto;
 }
 
 /* The viewer's status line and buttons are only shown in the arena tour. */
@@ -46,8 +132,8 @@ body {
 /* Tap targets for the same actions as the keyboard, for touch screens. */
 #controls {
   position: fixed;
-  right: 12px;
-  top: 12px;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -56,42 +142,61 @@ body {
 }
 
 #controls button {
+  min-height: 36px;
   padding: 8px 12px;
-  border: 1px solid rgba(215, 219, 230, 0.25);
-  border-radius: 6px;
-  background: rgba(5, 6, 10, 0.6);
-  color: #d7dbe6;
-  font: inherit;
-  font-size: 13px;
-  text-transform: capitalize;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: border-color var(--cr-fast) var(--cr-ease), color var(--cr-fast) var(--cr-ease);
+}
+
+#controls button:hover {
+  border-color: var(--cr-text);
 }
 
 #controls button[aria-pressed="true"] {
-  border-color: #e8b23a;
-  color: #e8b23a;
+  border-color: var(--cr-gold);
+  color: var(--cr-gold);
 }
 
 #controls button:focus-visible {
-  outline: 2px solid #e8b23a;
+  outline: 2px solid var(--cr-gold);
   outline-offset: 2px;
 }
 
-/* The way out of a fight without a keyboard. Small and out of the way. */
+/* The Pause button during a fight, for players without a keyboard. Small and
+   out of the way at the top right, below the notch on phones. */
 #exit {
   position: fixed;
-  right: 12px;
-  top: 78px;
-  z-index: 20;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(78px, calc(env(safe-area-inset-top) + 66px));
+  z-index: var(--cr-z-menu);
   min-height: 36px;
   padding: 6px 14px;
-  border: 1px solid rgba(215, 219, 230, 0.25);
-  border-radius: 6px;
-  background: rgba(5, 6, 10, 0.55);
-  color: #d7dbe6;
-  font: inherit;
-  font-size: 13px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: border-color var(--cr-fast) var(--cr-ease);
+}
+
+#exit:hover {
+  border-color: var(--cr-text);
 }
 
 #exit[hidden] {
@@ -99,7 +204,7 @@ body {
 }
 
 #exit:focus-visible {
-  outline: 2px solid #e8b23a;
+  outline: 2px solid var(--cr-gold);
   outline-offset: 2px;
 }
 

@@ -1,31 +1,31 @@
-/* Fighter select menu. Sits over the arena, which keeps drawing behind it. */
+/* Main menu: a HOME view (title, matchup, FIGHT and the other actions) and a
+   SETUP view (one picker panel per corner). It sits over the arena, which
+   keeps drawing behind it. Colours, type and spacing come from the tokens in
+   base.css; buttons and corner tags are the shared ones in dialogs.css. */
 
 .cr-menu {
-  --cr-gold: #e8b23a;
-  --cr-red: #d0202e;
-  --cr-blue: #1e5bd8;
-  --cr-text: #eef0f6;
-  --cr-dim: #a4abbd;
-  --cr-panel: rgba(13, 15, 21, 0.9);
-  --cr-line: rgba(215, 219, 230, 0.18);
-
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: var(--cr-z-menu);
   display: flex;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-    max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  padding: max(var(--cr-space-5), env(safe-area-inset-top)) max(var(--cr-space-4), env(safe-area-inset-right))
+    max(var(--cr-space-5), env(safe-area-inset-bottom)) max(var(--cr-space-4), env(safe-area-inset-left));
   background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.66) 45%, rgba(5, 6, 10, 0.9));
   color: var(--cr-text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--cr-font-text);
 }
 
-.cr-menu[hidden] {
-  display: none;
+/* HOME keeps the centre and right of the arena clear, so the scrim only
+   darkens the side the menu column sits on. The stops never come closer than
+   the column's own width (48px margin + 420px), so on a mid-size window the
+   right edge of the column is not left over the bare arena. */
+.cr-menu[data-view="home"] {
+  background: linear-gradient(90deg, rgba(5, 6, 10, 0.88), rgba(5, 6, 10, 0.66) max(34%, 480px),
+    rgba(5, 6, 10, 0) max(62%, 720px));
 }
 
 .cr-menu *,
@@ -34,70 +34,182 @@
   box-sizing: border-box;
 }
 
-/* Auto margins centre the block and still let it scroll from the top when
-   the screen is shorter than the menu. */
-.cr-menu-inner {
-  width: 100%;
-  max-width: 900px;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+/* .cr-btn sets its own display, which would beat the browser's [hidden]
+   rule; this one is more specific, so hidden buttons stay hidden. */
+.cr-menu[hidden],
+.cr-menu [hidden] {
+  display: none;
 }
+
+/* Auto margins place a view and still let it scroll from the top when the
+   screen is shorter than the view. */
+.cr-menu-view {
+  width: 100%;
+  margin: auto;
+  animation: cr-menu-in var(--cr-fast) var(--cr-ease) both;
+}
+
+@keyframes cr-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+:root[data-reduce-motion="true"] .cr-menu-view {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) .cr-menu-view {
+    animation: none;
+  }
+}
+
+/* ---- Shared text ---- */
 
 .cr-menu-kicker {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0 0 6px;
+  gap: var(--cr-space-2);
+  margin: 0 0 var(--cr-space-2);
   color: var(--cr-gold);
-  font-size: 12px;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
   font-weight: 700;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .cr-menu-kicker-mark {
+  flex: none;
   width: 6px;
   height: 6px;
   background: var(--cr-gold);
   transform: rotate(45deg);
 }
 
+.cr-menu-fight {
+  min-height: 56px;
+  padding: var(--cr-space-2) var(--cr-space-6);
+  font-size: var(--cr-step-2);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+/* ---- HOME ---- */
+
+/* A left column on wide screens, so the cage stays in view to its right. */
+.cr-menu-home {
+  display: flex;
+  flex-direction: column;
+  max-width: 420px;
+  margin: auto auto auto clamp(0px, 4vw, var(--cr-space-7));
+}
+
 .cr-menu-title {
-  margin: 0 0 22px;
-  font-size: clamp(34px, 8.5vw, 68px);
-  font-weight: 900;
-  font-style: italic;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-align: center;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.8);
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-4);
+  font-stretch: condensed;
+  font-weight: 800;
+  line-height: 0.92;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cr-menu-matchup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-1) var(--cr-space-2);
+  margin: var(--cr-space-3) 0 var(--cr-space-5);
+}
+
+.cr-menu-matchup-name {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-menu-matchup-vs {
+  padding: 0 var(--cr-space-1);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-menu-primary {
+  display: grid;
+  gap: var(--cr-space-3);
+}
+
+.cr-menu-links {
+  display: grid;
+  gap: var(--cr-space-2);
+  margin-top: var(--cr-space-4);
+}
+
+.cr-menu-link {
+  justify-content: flex-start;
+}
+
+/* ---- SETUP ---- */
+
+.cr-menu-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-4);
+  max-width: 900px;
+}
+
+.cr-menu-setup-head .cr-menu-kicker {
+  margin-bottom: var(--cr-space-1);
+}
+
+.cr-menu-setup-title {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-2);
+  font-stretch: condensed;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .cr-menu-corners {
-  width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--cr-space-4);
 }
 
 .cr-menu-versus {
   color: var(--cr-gold);
-  font-size: 22px;
-  font-weight: 900;
-  font-style: italic;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 800;
   letter-spacing: 0.08em;
 }
 
 .cr-corner {
   min-width: 0;
-  padding: 14px 16px 16px;
+  padding: var(--cr-space-4);
   border: 1px solid var(--cr-line);
-  border-top: 5px solid var(--cr-corner);
-  border-radius: 8px;
-  background: var(--cr-panel);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-top: 3px solid var(--cr-corner);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
 }
 
 .cr-corner-red {
@@ -109,16 +221,27 @@
 }
 
 .cr-corner-title {
-  margin: 0 0 12px;
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
+  margin: 0 0 var(--cr-space-3);
+  font-size: var(--cr-step-0);
+  font-weight: 400;
 }
 
+.cr-corner-who {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Two pickers per row where they fit, one where they do not, and a lone
+   picker takes the whole row. */
 .cr-corner-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--cr-space-3);
 }
 
 .cr-field {
@@ -129,19 +252,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--cr-space-2);
+  margin-bottom: var(--cr-space-1);
   color: var(--cr-dim);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .cr-field-swatch {
   flex: none;
   width: 14px;
   height: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--cr-line-strong);
   border-radius: 50%;
 }
 
@@ -149,153 +275,170 @@
   display: block;
   width: 100%;
   min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid rgba(215, 219, 230, 0.3);
-  border-radius: 6px;
-  background-color: #1a1d26;
+  margin: 0;
+  padding: var(--cr-space-2) 10px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background-color: var(--cr-surface-2);
   color: var(--cr-text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--cr-step-0);
   cursor: pointer;
+  transition: border-color var(--cr-fast) var(--cr-ease);
 }
 
 .cr-field-select:hover:not(:disabled) {
-  border-color: rgba(215, 219, 230, 0.6);
+  border-color: var(--cr-text);
 }
 
-.cr-field-select option {
-  background-color: #1a1d26;
-  color: #eef0f6;
-}
-
-.cr-menu-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-top: 22px;
-}
-
-.cr-btn {
-  min-height: 44px;
-  border-radius: 6px;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cr-btn-fight {
-  min-width: 240px;
-  min-height: 56px;
-  padding: 10px 48px;
-  border: 0;
-  background: var(--cr-red);
-  box-shadow: 0 6px 22px rgba(208, 32, 46, 0.45);
-  color: #fff;
-  font-size: 24px;
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: 0.14em;
-}
-
-.cr-btn-fight:hover:not(:disabled) {
-  background: #e22b3a;
-}
-
-.cr-btn-tour {
-  padding: 8px 20px;
-  border: 1px solid rgba(215, 219, 230, 0.35);
-  background: rgba(5, 6, 10, 0.55);
-  color: var(--cr-text);
-  font-size: 15px;
-}
-
-.cr-btn-tour:hover:not(:disabled) {
-  border-color: var(--cr-gold);
-  color: var(--cr-gold);
-}
-
-.cr-btn:disabled,
-.cr-field-select:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.cr-btn:focus-visible,
 .cr-field-select:focus-visible {
   outline: 2px solid var(--cr-gold);
   outline-offset: 2px;
 }
 
+.cr-field-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cr-field-select option {
+  background-color: var(--cr-surface-2);
+  color: var(--cr-text);
+}
+
+.cr-menu-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--cr-space-3);
+}
+
+.cr-menu-setup-actions .cr-menu-fight {
+  min-width: 240px;
+}
+
+.cr-menu-back {
+  min-width: 140px;
+}
+
+/* ---- Errors ---- */
+
 .cr-menu-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-danger);
+  border-left-width: 3px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+}
+
+.cr-menu-setup > .cr-menu-error {
+  width: 100%;
   max-width: 560px;
-  margin: 14px 0 0;
-  padding: 10px 14px;
-  border: 1px solid rgba(255, 122, 122, 0.6);
-  border-left: 4px solid var(--cr-red);
-  border-radius: 6px;
-  background: rgba(46, 10, 14, 0.92);
-  color: #ffd9dc;
-  font-size: 15px;
+  align-self: center;
+}
+
+.cr-menu-error-text {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: var(--cr-step-0);
   line-height: 1.4;
-  text-align: left;
   overflow-wrap: anywhere;
 }
 
-.cr-menu-error[hidden] {
-  display: none;
+.cr-menu-retry {
+  flex: none;
 }
 
-/* Phones: the two corners stack and the pickers get a larger font, which
-   also stops phone browsers zooming in when a picker is opened. */
+/* ---- Narrow screens ---- */
+
+/* Phones: HOME spans the width over the full scrim, the corners stack and
+   the actions stretch. Pickers get 16px text, which also stops phone
+   browsers zooming in when one is opened. */
 @media (max-width: 640px) {
   .cr-menu {
-    padding-left: max(12px, env(safe-area-inset-left));
-    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(var(--cr-space-3), env(safe-area-inset-left));
+    padding-right: max(var(--cr-space-3), env(safe-area-inset-right));
   }
 
-  .cr-menu-title {
-    margin-bottom: 14px;
+  .cr-menu[data-view="home"] {
+    background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.66) 45%, rgba(5, 6, 10, 0.9));
+  }
+
+  .cr-menu-home {
+    max-width: none;
+    margin: auto;
+  }
+
+  .cr-menu-matchup {
+    margin-bottom: var(--cr-space-4);
   }
 
   .cr-menu-corners {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: var(--cr-space-2);
   }
 
   .cr-menu-versus {
     justify-self: center;
-    font-size: 16px;
+    font-size: var(--cr-step-0);
   }
 
   .cr-corner {
-    padding: 10px 10px 12px;
+    padding: var(--cr-space-3);
   }
 
   .cr-corner-title {
-    margin-bottom: 8px;
+    margin-bottom: var(--cr-space-2);
   }
 
   .cr-corner-fields {
-    gap: 8px;
+    gap: var(--cr-space-2);
   }
 
   .cr-field-select {
-    padding: 8px 2px 8px 8px;
+    padding: var(--cr-space-2) 2px var(--cr-space-2) var(--cr-space-2);
     font-size: 16px;
     letter-spacing: -0.01em;
   }
 
-  .cr-menu-actions {
-    width: 100%;
-    margin-top: 16px;
+  .cr-menu-setup-actions {
+    flex-direction: column;
   }
 
-  .cr-btn-fight {
+  .cr-menu-setup-actions .cr-btn {
     width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Short screens, such as a phone on its side: a smaller title and the four
+   secondary buttons in two columns, so HOME still fits without scrolling. */
+@media (max-height: 560px) {
+  .cr-menu {
+    padding-top: max(var(--cr-space-3), env(safe-area-inset-top));
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
   }
 
-  .cr-btn-tour {
-    width: 100%;
+  .cr-menu-title {
+    font-size: var(--cr-step-3);
+  }
+
+  .cr-menu-matchup {
+    margin: var(--cr-space-2) 0 var(--cr-space-3);
+  }
+
+  .cr-menu-fight {
+    min-height: 48px;
+  }
+
+  .cr-menu-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: var(--cr-space-3);
   }
 }
 
@@ -303,18 +446,5 @@
   .cr-field-select {
     padding-left: 6px;
     letter-spacing: -0.02em;
-  }
-}
-
-@media (max-width: 365px) {
-  .cr-field-select {
-    font-size: 15px;
-  }
-}
-
-/* Very narrow screens: one picker per row so long option names still fit. */
-@media (max-width: 350px) {
-  .cr-corner-fields {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

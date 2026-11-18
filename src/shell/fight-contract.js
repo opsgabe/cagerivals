@@ -1,8 +1,10 @@
 // The agreement between the page and a fight module, written down once so
 // both sides can be checked against it. The page loads its fight through
 // fight-source.js; whatever that file points at must match what is described
-// here. checkFight and checkRoster return a list of problems in plain words,
-// empty when everything matches.
+// here. checkFight, checkRoster and the other checks return a list of
+// problems in plain words, empty when everything matches. Some parts are
+// optional (roster.pickers, fight.setInputEnabled, the module's `controls`,
+// a fighter's label and a knockout's method); the page manages without them.
 
 /**
  * One fighter as picked in the menu. Every value is a string taken from the
@@ -19,12 +21,27 @@
 /**
  * What the menu offers.
  * @typedef {object} Roster
+ * @property {string[]} [pickers]  optional: the pickers this module really uses, from PICKERS. The menu
+ *   shows only these. When it is missing, every picker is shown, as before.
  * @property {({ id: string, label: string }|string)[]} models  a plain id is shown as its own label
  * @property {Object<string, string>} skins     label to '#rrggbb'
- * @property {Object<string, string>} colors    label to '#rrggbb'
+ * @property {Object<string, string>} colors    label to '#rrggbb', used by both shorts and gloves
  * @property {Object<string, string>} heights   label to metres as text
  * @property {Object<string, object>} weights    only the names are shown; the values are the module's own
  * @property {FighterChoice[]} defaults         [red, blue]
+ * A table is only needed when a picker that reads it is listed in `pickers`
+ * (models for model, heights for height, weights for weight, skins for skin,
+ * colors for shorts or gloves), and the defaults only need the listed keys.
+ * Tables that are there anyway are still checked, so old callers keep working.
+ */
+
+/**
+ * The keys a module's bindings really do something for, exported from the
+ * fight module as `controls` (and passed on by fight-source.js) so the page
+ * can show them in its controls panel and hints. Optional; without it the
+ * page shows no fight controls. Keys are written as on a keyboard: 'W',
+ * 'Shift', 'Space'.
+ * @typedef {{ keys: string[], action: string }[]} Controls
  */
 
 /**
@@ -36,6 +53,7 @@
  * @property {boolean} exhausted
  * @property {number} height        metres
  * @property {number} mass          kilograms
+ * @property {string} [label]       optional: what to call the fighter on screen, e.g. the model's label
  */
 
 /**
@@ -55,7 +73,8 @@
  *   exhausted { fighter }        that fighter ran out of stamina
  *   parry, check, takedown       shown as a word on screen
  *   takedownDefended { sprawled }
- *   ko { winner }
+ *   ko { winner, method? }       method is optional: one of KO_METHODS, e.g. 'countout'
+ *                                when a knockdown count ran out; the page reads it as 'ko' when missing
  *   cameraStyle { style }        the name of the new camera style
  *   mute { muted }
  *   knockdown, getUp             optional; the count is drawn from getState()
@@ -81,6 +100,7 @@
  * The module adds its own key listeners in createFight and removes them in
  * dispose. Its keys are W A S D, Shift, Space, Q, E, R, F, C, V, H, B and M.
  * Enter, Escape, G and P belong to the page; the module leaves them alone.
+ * The ones it really uses are listed in its `controls` export (see Controls).
  * Both sides match letters by where the key sits on the keyboard
  * (event.code), so they never overlap on any keyboard layout.
  *
@@ -108,6 +128,10 @@
  * @property {(cb: (event: FightEvent) => void) => (() => void)} onEvent  returns a function that removes the listener
  * @property {() => void} restart           instant rematch with the same fighters
  * @property {() => void} dispose           removes everything it added to the scene, frees its geometry, materials and textures, and removes its listeners and timers
+ * @property {(on: boolean) => void} [setInputEnabled]  optional. The page turns input off while a menu
+ *   or dialog is open over the fight. While off the module ignores key presses and lets go of any held
+ *   keys; when it comes back on, no key counts as held until it is pressed again. Input starts on.
+ *   The page may call it again with the value it already has; that should change nothing.
  */
 
 export const PHASES = ['fight', 'knockdown', 'ko', 'over'];
@@ -132,14 +156,30 @@ export const EVENT_FIELDS = {
   mute: { muted: 'boolean' },
 };
 
-const CHOICE_KEYS = ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'];
+// Fields an event may leave out, checked only when they are there.
+export const OPTIONAL_EVENT_FIELDS = {
+  ko: { method: 'string' },
+};
+
+// How a fight can end. The page has words for these; it reads any other method, or none, as 'ko'.
+export const KO_METHODS = ['ko', 'countout', 'decision', 'submission', 'tko'];
+
+// The menu's pickers, in the order it shows them, and the roster table each one reads.
+export const PICKERS = ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'];
+const PICKER_TABLES = { model: 'models', height: 'heights', weight: 'weights', skin: 'skins', shorts: 'colors', gloves: 'colors' };
+
 const FUNCTIONS = ['update', 'getState', 'onEvent', 'restart', 'dispose'];
+const OPTIONAL_FUNCTIONS = ['setInputEnabled'];
 const HEX = /^#[0-9a-f]{6}$/i;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 const isIndex = (value) => value === 0 || value === 1;
-const show = (value) => (typeof value === 'string' ? `'${value}'` : String(value));
+const show = (value) => {
+  if (typeof value === 'string') return `'${value}'`;
+  // An empty list would otherwise print as nothing at all.
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+};
 
 // Adds a problem line for a missing value or one that fails `test`.
 function need(problems, value, path, test, wanted) {
@@ -192,6 +232,7 @@ export function checkState(state) {
       need(problems, fighter.exhausted, `${at}.exhausted`, (v) => typeof v === 'boolean', 'true or false');
       need(problems, fighter.height, `${at}.height`, (v) => isNumber(v) && v > 1 && v < 2.5, 'a height in metres');
       need(problems, fighter.mass, `${at}.mass`, (v) => isNumber(v) && v > 30 && v < 200, 'a mass in kilograms');
+      if (fighter.label !== undefined) need(problems, fighter.label, `${at}.label`, (v) => typeof v === 'string' && v !== '', 'a name to show');
     });
   }
   return problems;
@@ -213,6 +254,10 @@ export function checkFight(fight) {
   for (const name of FUNCTIONS) {
     if (fight[name] === undefined) problems.push(`${name}() is missing`);
     else if (typeof fight[name] !== 'function') problems.push(`${name} should be a function, but is ${show(fight[name])}`);
+  }
+  // These may be left out, but when they are there they have to work.
+  for (const name of OPTIONAL_FUNCTIONS) {
+    if (fight[name] !== undefined && typeof fight[name] !== 'function') problems.push(`${name} should be a function, but is ${show(fight[name])}`);
   }
 
   if (typeof fight.getState === 'function') {
@@ -250,6 +295,32 @@ export function checkEvent(event) {
     string: [(v) => typeof v === 'string' && v !== '', 'some text'],
   };
   for (const [key, kind] of Object.entries(fields)) need(problems, event[key], `event '${event.type}' field ${key}`, ...tests[kind]);
+  for (const [key, kind] of Object.entries(OPTIONAL_EVENT_FIELDS[event.type] ?? {})) {
+    if (event[key] !== undefined) need(problems, event[key], `event '${event.type}' field ${key}`, ...tests[kind]);
+  }
+  return problems;
+}
+
+/**
+ * Checks the `controls` list a fight module exports. Leaving it out is fine;
+ * pass what the module exported, undefined included.
+ * @param {Controls} [controls]
+ * @returns {string[]} problems, empty when the list matches the contract
+ */
+export function checkControls(controls) {
+  if (controls === undefined) return [];
+  if (!Array.isArray(controls)) return [`controls should be a list of { keys, action }, but is ${show(controls)}`];
+  const problems = [];
+  const isText = (v) => typeof v === 'string' && v !== '';
+  controls.forEach((row, i) => {
+    const at = `controls[${i}]`;
+    if (!isObject(row)) {
+      problems.push(`${at} should be { keys, action }, but is ${show(row)}`);
+      return;
+    }
+    need(problems, row.keys, `${at}.keys`, (v) => Array.isArray(v) && v.length > 0 && v.every(isText), "a list of keys such as ['W', 'Space']");
+    need(problems, row.action, `${at}.action`, isText, 'what the keys do');
+  });
   return problems;
 }
 
@@ -260,21 +331,13 @@ function checkTable(problems, table, path, test, wanted) {
   else for (const [label, value] of Object.entries(table)) need(problems, value, `${path}['${label}']`, test, wanted);
 }
 
-/**
- * Checks the roster a fight module exports.
- * @param {Roster} roster
- * @returns {string[]} problems, empty when the roster matches the contract
- */
-export function checkRoster(roster) {
-  if (!isObject(roster)) return [`roster should be an object, but is ${show(roster)}`];
-  const problems = [];
-  const isHex = (v) => typeof v === 'string' && HEX.test(v);
-
+// Checks roster.models and returns the ids it offers.
+function checkModels(problems, models) {
   const ids = new Set();
-  if (roster.models === undefined) problems.push('roster.models is missing');
-  else if (!Array.isArray(roster.models) || roster.models.length === 0) problems.push('roster.models should be a list with at least one model');
+  if (models === undefined) problems.push('roster.models is missing');
+  else if (!Array.isArray(models) || models.length === 0) problems.push('roster.models should be a list with at least one model');
   else {
-    roster.models.forEach((model, i) => {
+    models.forEach((model, i) => {
       const at = `roster.models[${i}]`;
       if (typeof model === 'string' && model !== '') {
         if (ids.has(model)) problems.push(`${at} ${show(model)} is listed twice`);
@@ -291,10 +354,45 @@ export function checkRoster(roster) {
       ids.add(model.id);
     });
   }
-  checkTable(problems, roster.skins, 'roster.skins', isHex, "a colour such as '#d6a173'");
-  checkTable(problems, roster.colors, 'roster.colors', isHex, "a colour such as '#c0182b'");
-  checkTable(problems, roster.heights, 'roster.heights', (v) => typeof v === 'string' && Number(v) > 1 && Number(v) < 2.5, "metres as text, such as '1.80'");
-  checkTable(problems, roster.weights, 'roster.weights', isObject, 'an object such as { kg: 84 }');
+  return ids;
+}
+
+/**
+ * Checks the roster a fight module exports.
+ * @param {Roster} roster
+ * @returns {string[]} problems, empty when the roster matches the contract
+ */
+export function checkRoster(roster) {
+  if (!isObject(roster)) return [`roster should be an object, but is ${show(roster)}`];
+  const problems = [];
+  const isHex = (v) => typeof v === 'string' && HEX.test(v);
+
+  // Without a pickers list the menu shows every picker, so every table is needed.
+  let used = PICKERS;
+  if (roster.pickers !== undefined) {
+    if (!Array.isArray(roster.pickers)) {
+      problems.push(`roster.pickers should be a list of picker names, but is ${show(roster.pickers)}`);
+    } else {
+      const seen = new Set();
+      roster.pickers.forEach((key, i) => {
+        if (!PICKERS.includes(key)) problems.push(`roster.pickers[${i}] is ${show(key)}, which is not one of ${PICKERS.join(', ')}`);
+        else if (seen.has(key)) problems.push(`roster.pickers[${i}] ${show(key)} is listed twice`);
+        seen.add(key);
+      });
+      used = PICKERS.filter((key) => seen.has(key));
+    }
+  }
+  const needed = new Set(used.map((key) => PICKER_TABLES[key]));
+  // A table nobody picks from may be left out, but one that is there is still checked.
+  const wanted = (name) => needed.has(name) || roster[name] !== undefined;
+
+  const ids = wanted('models') ? checkModels(problems, roster.models) : new Set();
+  if (wanted('skins')) checkTable(problems, roster.skins, 'roster.skins', isHex, "a colour such as '#d6a173'");
+  if (wanted('colors')) checkTable(problems, roster.colors, 'roster.colors', isHex, "a colour such as '#c0182b'");
+  if (wanted('heights')) {
+    checkTable(problems, roster.heights, 'roster.heights', (v) => typeof v === 'string' && Number(v) > 1 && Number(v) < 2.5, "metres as text, such as '1.80'");
+  }
+  if (wanted('weights')) checkTable(problems, roster.weights, 'roster.weights', isObject, 'an object such as { kg: 84 }');
 
   // A default must be something the menu can show as picked.
   const values = (table) => (isObject(table) ? Object.values(table) : []);
@@ -315,7 +413,7 @@ export function checkRoster(roster) {
         problems.push(`${at} should be an object, but is ${show(choice)}`);
         return;
       }
-      for (const key of CHOICE_KEYS) {
+      for (const key of used) {
         if (choice[key] === undefined) problems.push(`${at}.${key} is missing`);
         else if (!offered[key].includes(choice[key])) problems.push(`${at}.${key} is ${show(choice[key])}, which the roster does not offer`);
       }
