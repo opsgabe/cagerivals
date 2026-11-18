@@ -64,6 +64,14 @@ lighting.setLightSet(tier.lightSet, tier.shadows);
 const cameraRig = createCameraRig(camera, renderer.domElement);
 
 lighting.setPreset(lighting.names.includes(params.get('light')) ? params.get('light') : 'house');
+
+// The arena and its lights never move, so the shadow map is drawn again only
+// when something asks for it: a lighting change, the people arriving, or
+// anything that is not part of the arena (the fighters) being in the scene.
+renderer.shadowMap.autoUpdate = false;
+let shadowsStale = true;
+const fixedParts = new Set(scene.children);
+const hasMovingParts = () => scene.children.some((child) => child.visible && !fixedParts.has(child));
 cameraRig.setView(cameraRig.names.includes(params.get('view')) ? params.get('view') : 'overview');
 const triple = (name) => (params.get(name) ?? '').split(',').map(Number);
 if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('cam'), ...triple('target')].some(Number.isNaN)) {
@@ -114,6 +122,7 @@ function setMode(mode) {
 function setLights(name) {
   if (lighting.preset === name) return;
   lighting.setPreset(name);
+  shadowsStale = true;
   arena.refreshBackdrop();
 }
 setMode(params.get('mode') === 'fight' ? 'fight' : 'walkout');
@@ -226,8 +235,28 @@ if (firstScreen === 'tour') flow.toTour();
 else if (firstScreen === 'fight') flow.startFight(roster.defaults, { skipWalk: true });
 else flow.toMenu();
 
-arena.peopleReady.then(() => {
+// Shaders are prepared ahead of use, for both lighting presets, so neither
+// the first frame nor the first change of lights stalls the page while they
+// compile. While a batch compiles nothing is drawn: the last picture stays up
+// and the page keeps responding, instead of freezing inside a frame.
+let compiling = 0;
+function prepareShaders() {
+  compiling++;
+  // Both ways of drawing where the browser compiles in the background; only
+  // the one in use where every compile is a pause.
+  const outputs = renderer.extensions.has('KHR_parallel_shader_compile')
+    ? [postFx.enabled, !postFx.enabled]
+    : [postFx.enabled];
+  return lighting.prepare(renderer, scene, camera, outputs).finally(() => { compiling--; });
+}
+prepareShaders();
+
+// The people join the scene before this runs, and no frame is drawn in
+// between, so their materials are compiled here and not in the next frame.
+arena.peopleReady.then(async () => {
+  await prepareShaders();
   lighting.refresh();
+  shadowsStale = true;
   arena.refreshBackdrop();
   report = 'full';
   refreshUi();
@@ -238,13 +267,15 @@ arena.peopleReady.then(() => {
 let report = 'building';
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((now) => {
-  if (!governor.shouldDraw(now)) return;
+  if (compiling > 0 || !governor.shouldDraw(now)) return;
   timer.update(now);
   // The screen moves its camera or runs the fight; then the frame is drawn
   // through whichever camera that screen uses.
   flow.update(timer.getDelta(), now);
-  arena.update(timer.getElapsed());
+  arena.update(timer.getElapsed(), flow.activeCamera);
   postFx.setCamera(flow.activeCamera);
+  if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;
+  shadowsStale = false;
   postFx.render();
   if (showFps && governor.fps !== lastShownFps) {
     lastShownFps = governor.fps;

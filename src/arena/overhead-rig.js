@@ -418,7 +418,7 @@ const SHAFT_TINTS = {
 // Light shafts: open cones that fade to nothing where the surface turns
 // edge-on to the camera, so no outline shows from any side. They also fade in
 // just below the lens and fade out before they reach the mat.
-function buildShafts(shafts) {
+function buildShafts(shafts, floorY) {
   const SEGMENTS = 24;
   const positions = [];
   const normals = [];
@@ -457,15 +457,17 @@ function buildShafts(shafts) {
   geometry.setAttribute('tint', new THREE.Float32BufferAttribute(tints, 4));
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uFloor: { value: floorY } },
     vertexShader: /* glsl */ `
       attribute vec4 tint;
       varying vec3 vNormal;
       varying vec3 vView;
       varying vec2 vUv;
       varying vec4 vTint;
+      varying float vHeight;
       void main() {
         vec4 eye = modelViewMatrix * vec4(position, 1.0);
+        vHeight = (modelMatrix * vec4(position, 1.0)).y;
         vNormal = normalMatrix * normal;
         vView = -eye.xyz;
         vUv = uv;
@@ -474,18 +476,28 @@ function buildShafts(shafts) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uFloor;
       varying vec3 vNormal;
       varying vec3 vView;
       varying vec2 vUv;
       varying vec4 vTint;
+      varying float vHeight;
       void main() {
         // 1 where the surface faces the camera, 0 at the cone's silhouette.
+        // Across the shaft that is sqrt(1 - x*x); cubed, the brightness falls
+        // away smoothly from the middle instead of staying flat and then
+        // dropping off near the sides, which read as a hard edge.
         float facing = abs(dot(normalize(vNormal), normalize(vView)));
-        float sides = facing * facing * (3.0 - 2.0 * facing);
-        sides *= sides;
-        float along = smoothstep(0.0, 0.07, vUv.y) * pow(1.0 - vUv.y, 1.7);
+        float sides = facing * facing * facing;
+        // Fades in over the first part of the shaft so it does not start as
+        // a bright ring at the lens.
+        float along = smoothstep(0.0, 0.16, vUv.y) * pow(1.0 - vUv.y, 1.7);
+        // The haze thins out over the last two metres above the mat, so the
+        // shafts never end in a hard line where they meet the fence, the
+        // platform, the floor or a person.
+        float low = smoothstep(uFloor, uFloor + 2.0, vHeight);
         float drift = 0.9 + 0.1 * sin(uTime * 0.7 + vTint.a);
-        gl_FragColor = vec4(vTint.rgb * (sides * along * drift), 1.0);
+        gl_FragColor = vec4(vTint.rgb * (sides * along * low * drift), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -558,8 +570,8 @@ export function buildOverheadRig(cfg, mats) {
     workLight: standard({ color: 0x15161a, emissive: 0xfff0d8 }),
   };
   glow.ticker.userData.intensity = { house: 0.8, fight: 1.1 };
-  glow.armLed.userData.intensity = { house: 1.4, fight: 4.0 };
-  glow.workLight.userData.intensity = { house: 3.0, fight: 0.5 };
+  glow.armLed.userData.intensity = { house: 1.4, fight: 2.8 };
+  glow.workLight.userData.intensity = { house: 2.2, fight: 0.5 };
   for (const material of Object.values(glow)) material.emissiveIntensity = material.userData.intensity.fight;
   const aluminium = standard({ color: 0x8f939b, roughness: 0.5, metalness: 0.45 });
 
@@ -634,7 +646,7 @@ export function buildOverheadRig(cfg, mats) {
     workLights.setMatrixAt(i, _m.makeTranslation(lightPoints[i * 3], lightPoints[i * 3 + 1], lightPoints[i * 3 + 2]));
   }
 
-  const light = buildShafts(shafts);
+  const light = buildShafts(shafts, matTop);
   const beam = new THREE.Group();
   beam.name = 'light-shafts';
   beam.userData.keepSeparate = true;
