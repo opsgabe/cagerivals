@@ -83,7 +83,7 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400); // the menu orbits 
 const arena = createArena({ renderer, tier });
 scene.add(arena.group);
 const postFx = createPostFx(renderer, scene, camera);
-postFx.enabled = tier.bloom;
+postFx.enabled = false; // no glow: its high-precision buffer renders black on some chips (seen on a high-DPI laptop)
 const lighting = createLighting(scene, renderer, arena, postFx);
 lighting.setLightSet(tier.lightSet, tier.shadows);
 lighting.setPreset('fight');
