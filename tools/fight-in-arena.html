@@ -139,7 +139,8 @@ $('fight').onclick = async () => {
   btn.disabled = false; btn.textContent = 'FIGHT';
   if (!fight || fight.getState().phase === 'error') { fail('Could not load the fighters.'); return; }
   $('menu').style.display = 'none'; $('hud').style.display = 'flex'; $('help').style.display = 'block';
-  arena.setMode('fight');
+  // ?fightmode=off keeps the full arena instead of the baked fight backdrop (to rule it out on odd graphics chips).
+  if (params.get('fightmode') !== 'off') arena.setMode('fight');
   resize();
 };
 addEventListener('keydown', e => {
@@ -166,10 +167,14 @@ $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ?
 $('stepBtn').onclick = () => { paused = true; $('pause').textContent = 'resume'; stepOnce = true; };
 $('speed').onchange = e => { speed = Number(e.target.value); };
 let fps = 0, frames = 0, fpsTime = 0, dbgTime = 0;
+const gl = renderer.getContext(), gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
+const GPU = gpuInfo ? gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 function drawDebug(now) {
   if ($('debug').style.display !== 'block' || now - dbgTime < 250) return;
   dbgTime = now;
-  const lines = [`fps ${fps}  quality ${tier.label}  render scale ${renderer.getPixelRatio().toFixed(2)}`];
+  const c = camera.position;
+  const lines = [`fps ${fps}  quality ${tier.label}  render scale ${renderer.getPixelRatio().toFixed(2)}`, `gpu ${GPU}`,
+    `camera ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.z.toFixed(1)}  fov ${camera.fov.toFixed(0)}  arena mode ${arena.mode}`];
   if (fight) {
     const s = fight.getState();
     lines.push(`phase ${s.phase}  winner ${s.winner ?? '-'}  ${paused ? 'PAUSED' : `speed ${speed}x`}`);
