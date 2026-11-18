@@ -26,14 +26,20 @@ export const OUTFITS = {
 };
 const FEET = { Male_Peasant: 'Feet', Male_Ranger: 'Feet_Boots', Female_Peasant: 'Feet', Female_Ranger: 'Feet' };
 
-// Mixamo bone → kit bone. (The kit's FBX hands have no finger bones; the gloves cover them.)
+// Mixamo bone → kit bone, the whole skeleton: spine, neck, head, arms, every finger joint, legs and toes.
+// Listed parents first. The *4 / leaf bones are finger and toe tips: they only set lengths.
 const MAP = {
   Hips: 'pelvis', Spine: 'spine_01', Spine1: 'spine_02', Spine2: 'spine_03', Neck: 'neck_01', Head: 'Head',
 };
+const FINGERS = [['Thumb', 'thumb'], ['Index', 'index'], ['Middle', 'middle'], ['Ring', 'ring'], ['Pinky', 'pinky']];
 for (const [side, s] of [['Left', 'l'], ['Right', 'r']]) {
   Object.assign(MAP, {
     [`${side}Shoulder`]: `clavicle_${s}`, [`${side}Arm`]: `upperarm_${s}`, [`${side}ForeArm`]: `lowerarm_${s}`, [`${side}Hand`]: `hand_${s}`,
-    [`${side}UpLeg`]: `thigh_${s}`, [`${side}Leg`]: `calf_${s}`, [`${side}Foot`]: `foot_${s}`, [`${side}ToeBase`]: `ball_${s}`,
+  });
+  for (const [m, k] of FINGERS) for (let i = 1; i <= 4; i++) MAP[`${side}Hand${m}${i}`] = i < 4 ? `${k}_0${i}_${s}` : `${k}_04_leaf_${s}`;
+  Object.assign(MAP, {
+    [`${side}UpLeg`]: `thigh_${s}`, [`${side}Leg`]: `calf_${s}`, [`${side}Foot`]: `foot_${s}`,
+    [`${side}ToeBase`]: `ball_${s}`, [`${side}Toe_End`]: `ball_leaf_${s}`,
   });
 }
 export const KIT_TO_MIXAMO = Object.fromEntries(Object.entries(MAP).map(([a, b]) => [b, a]));
@@ -42,7 +48,8 @@ const CHILD = {
   Hips: 'Spine', Spine: 'Spine1', Spine1: 'Spine2', Spine2: 'Neck', Neck: 'Head',
   ...Object.fromEntries(['Left', 'Right'].flatMap(s => [
     [`${s}Shoulder`, `${s}Arm`], [`${s}Arm`, `${s}ForeArm`], [`${s}ForeArm`, `${s}Hand`], [`${s}Hand`, `${s}HandMiddle1`],
-    [`${s}UpLeg`, `${s}Leg`], [`${s}Leg`, `${s}Foot`], [`${s}Foot`, `${s}ToeBase`],
+    ...FINGERS.flatMap(([m]) => [1, 2, 3].map(i => [`${s}Hand${m}${i}`, `${s}Hand${m}${i + 1}`])),
+    [`${s}UpLeg`, `${s}Leg`], [`${s}Leg`, `${s}Foot`], [`${s}Foot`, `${s}ToeBase`], [`${s}ToeBase`, `${s}Toe_End`],
   ])),
 };
 
@@ -131,31 +138,48 @@ export async function loadBody(loader, cfg) {
     if (!mainMeshes.has(o)) main.add(o);
   }
   for (const k of Object.values(MAP)) if (!bones[k]) throw new Error(`${files[0]}: missing bone ${k}`);
-  // The kit's hands are open and have no finger bones: shrink them so the gloves cover them.
-  for (const s of ['l', 'r']) bones[`hand_${s}`].scale.setScalar(0.45);
   return { obj: main, bones };
 }
 
-// Rest-pose offsets from the driver (Mixamo) rig to the body (kit) rig. Both must be in their bind pose and
-// placed in the world (same root) when this runs.
+// Link the driver (Mixamo) rig to the body (kit) rig. Both must be in their bind pose and placed in the world
+// (same root) when this runs, and it must run before anything measures the driver (clips, reach, foot height).
 export function bindRetarget(src, dst) {
-  const pairs = [];
-  const q = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const [s, d] of Object.entries(MAP)) {
-    if (!src[s] || !dst[d]) continue;
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  const mapped = Object.entries(MAP).filter(([s, d]) => src[s] && dst[d]);
+  src.Hips.position.copy(src.Hips.parent.worldToLocal(dst.pelvis.getWorldPosition(a)));
+  src.Hips.updateMatrixWorld(true);
+  // Rotation offsets: dstWorld = srcWorld * K, with K = srcRest⁻¹ · align · dstRest, where align turns each kit
+  // bone to point the way the driver's does in its rest pose (T-pose vs the kit's A-pose).
+  const pairs = mapped.map(([s, d]) => {
     const srcRest = src[s].getWorldQuaternion(new THREE.Quaternion()), dstRest = dst[d].getWorldQuaternion(new THREE.Quaternion());
-    const align = new THREE.Quaternion();
-    const child = CHILD[s];
+    const align = new THREE.Quaternion(), child = CHILD[s];
     if (child && src[child] && dst[MAP[child]]) {
-      a.subVectors(dst[MAP[child]].getWorldPosition(a), dst[d].getWorldPosition(b)).normalize();
-      const sd = src[child].getWorldPosition(new THREE.Vector3()).sub(src[s].getWorldPosition(b)).normalize();
-      align.setFromUnitVectors(a, sd);
+      const kitDir = dst[MAP[child]].getWorldPosition(new THREE.Vector3()).sub(dst[d].getWorldPosition(b)).normalize();
+      const rigDir = src[child].getWorldPosition(new THREE.Vector3()).sub(src[s].getWorldPosition(b)).normalize();
+      align.setFromUnitVectors(kitDir, rigDir);
     }
-    // dstWorld = srcWorld * K, where K = srcRest⁻¹ · align · dstRest
-    const K = srcRest.clone().invert().multiply(align).multiply(dstRest);
-    pairs.push({ src: src[s], dst: dst[d], K });
+    return { src: src[s], dst: dst[d], K: srcRest.clone().invert().multiply(align).multiply(dstRest) };
+  });
+  const r = { pairs, hipsSrc: src.Hips, hipsDst: dst.pelvis };
+  // Pose the body like the driver's rest pose, then give the driver the body's proportions, measured in that
+  // shared pose: each bone along a limb gets the body's length (keeping its direction, so the clips, which only
+  // rotate bones, pose it the same), and each limb's attachment point (shoulder, thigh, finger base) moves to
+  // exactly where the body has it. After this, copying rotations alone lines every joint up.
+  retarget(r);
+  const parentOf = new Map(mapped.map(([s]) => [src[s], s]));
+  for (const [s, d] of mapped) {
+    const p = parentOf.get(src[s].parent);
+    if (!p) continue;
+    if (CHILD[p] === s) {
+      const want = dst[d].getWorldPosition(a).distanceTo(dst[MAP[p]].getWorldPosition(b));
+      const have = src[s].getWorldPosition(a).distanceTo(src[p].getWorldPosition(b));
+      if (have > 1e-6) src[s].position.multiplyScalar(want / have);
+    } else {
+      src[s].position.copy(src[s].parent.worldToLocal(dst[d].getWorldPosition(a)));
+    }
+    src[s].updateMatrixWorld(true);
   }
-  return { pairs, hipsSrc: src.Hips, hipsDst: dst.pelvis, q };
+  return r;
 }
 
 const _w = new THREE.Quaternion(), _p = new THREE.Quaternion(), _v = new THREE.Vector3();
@@ -167,9 +191,6 @@ export function retarget(r) {
     src.getWorldQuaternion(_w).multiply(K);
     dst.parent.getWorldQuaternion(_p);
     dst.quaternion.copy(_p.invert().multiply(_w));
-    // Put each joint where the driver's is, stretching the kit's limbs to the driver's proportions,
-    // so gloves, IK targets and hitboxes all line up with what you see.
-    dst.position.copy(dst.parent.worldToLocal(src.getWorldPosition(_v)));
     dst.updateWorldMatrix(false, false);
   }
   r.hipsDst.updateWorldMatrix(false, true);
