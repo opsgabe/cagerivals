@@ -17,6 +17,7 @@ import { mergeStatic } from './merge-static.js';
 
 // Where the fight-mode backdrop is captured from: head height inside the cage.
 const BACKDROP_ORIGIN = new THREE.Vector3(0, 2.6, 0);
+const viewpoint = new THREE.Vector3();
 
 // `renderer` lets the people module pre-render its distant crowd and lets fight
 // mode bake its backdrop. `tier` is one of the entries in src/quality.js; it
@@ -66,8 +67,10 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
       }
       for (const [chunk, indices] of byChunk) dropSeats(seating.group.children[chunk], indices);
     }
-    // The page usually changes the lights next and asks for a new picture,
-    // so the picture is not taken here; update() takes it if nobody asks.
+    // The backdrop was made without the people, so it is made again. The page
+    // usually changes the lights next and asks for a new picture, so the
+    // picture is not taken here; update() takes it if nobody asks.
+    dropBackdrop();
     if (mode === 'fight') enterFight(false);
     return result;
   });
@@ -76,8 +79,11 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
   // 'walkout' draws everything. 'fight' hides the seats and crowd in the
   // stands and shows a baked image of them on the stands' bare structure.
   let mode = 'walkout';
+  // The backdrop is made on the first fight and kept, with its picture, for
+  // the ones after: the picture is only taken again when it no longer
+  // matches the arena (the lights changed or the people arrived).
   let backdrop = null;
-  let backdropStale = false; // made, but its picture has not been taken yet
+  let backdropStale = true;
 
   const sceneRoot = () => {
     let root = group;
@@ -112,25 +118,34 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     const root = sceneRoot();
     const hidden = root.children.filter((child) => child !== group && !child.isLight && child.visible);
     for (const child of hidden) child.visible = false;
+    // Chair detail as seen from the bake point, so the picture is the same
+    // whichever camera the page used last; the next frame resets it.
+    seating.updateDetail(BACKDROP_ORIGIN);
     backdrop.bake(root);
     backdropStale = false;
     for (const child of hidden) child.visible = true;
   }
 
-  function leaveFight() {
+  function dropBackdrop() {
     if (backdrop) backdrop.dispose();
     backdrop = null;
+    backdropStale = true;
+  }
+
+  function leaveFight() {
+    if (backdrop) backdrop.apply(false);
   }
 
   function enterFight(bakeNow = true) {
-    leaveFight();
     if (!renderer) return;
-    backdrop = createFightBackdrop({
-      renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
-      dome: tier?.fightDome ? { parent: group } : null,
-    });
-    if (bakeNow) bakeBackdrop();
-    else backdropStale = true;
+    if (!backdrop) {
+      backdrop = createFightBackdrop({
+        renderer, size: tier?.backdropSize ?? 1024, origin: BACKDROP_ORIGIN, ...partition(),
+        dome: tier?.fightDome ? { parent: group } : null,
+      });
+      backdropStale = true;
+    }
+    if (bakeNow && backdropStale) bakeBackdrop();
     backdrop.apply(true);
   }
 
@@ -153,9 +168,11 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
       if (mode === 'fight') enterFight();
       else leaveFight();
     },
-    // Call after the lighting changes while in fight mode.
+    // Call after the lighting changes. In fight mode the picture is taken
+    // again at once; otherwise on the next fight.
     refreshBackdrop() {
-      if (backdrop) bakeBackdrop();
+      backdropStale = true;
+      if (backdrop && mode === 'fight') bakeBackdrop();
     },
     // Every seat as [x, y, z, yaw], grouped by tier, and every ringside station.
     seats: seating.seats,
@@ -164,9 +181,15 @@ export function createArena({ config = ARENA, brand = BRAND, renderer = null, ti
     stations: ringside.stations,
     peopleReady,
     get peopleCount() { return people ? people.count : 0; },
-    // Call once per frame with the elapsed time in seconds.
-    update(seconds) {
-      if (backdrop && backdropStale) bakeBackdrop();
+    // Call once per frame with the elapsed time in seconds and the camera the
+    // frame is drawn through; the camera picks how much detail far parts get.
+    update(seconds, camera = null) {
+      if (camera) {
+        camera.getWorldPosition(viewpoint);
+        seating.updateDetail(viewpoint);
+        if (people) people.updateDetail(viewpoint);
+      }
+      if (backdrop && backdropStale && mode === 'fight') bakeBackdrop();
       if (people) people.update(seconds);
       if (octagon.update) octagon.update(seconds);
       if (rig.update) rig.update(seconds);
