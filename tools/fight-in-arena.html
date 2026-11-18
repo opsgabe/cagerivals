@@ -63,12 +63,21 @@ import { chooseTier } from '../src/quality.js';
 import { createFight, DEFAULT_FIGHTERS, ROSTER } from '../src/gameplay/fight.js';
 
 const params = new URLSearchParams(location.search);
+// Anything that breaks the game shows on screen (not just in the console), so a black screen says why.
+function fail(text) {
+  const el = document.getElementById('msg');
+  el.innerHTML = `<span style="font-size:22px">${text}</span><small>Press F12 → Console for details. On a slow laptop try <a style="color:#ffd23f" href="?quality=lite&debug">?quality=lite</a>.</small>`;
+  el.style.pointerEvents = 'auto';
+}
+addEventListener('error', e => fail(`Error: ${e.message}`));
+addEventListener('unhandledrejection', e => fail(`Error: ${e.reason?.message ?? e.reason}`));
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 const tier = chooseTier(renderer, params.get('quality'));
 renderer.setPixelRatio(Math.min(devicePixelRatio, tier.maxPixelRatio));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = tier.shadows;
 document.body.prepend(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', () => fail('The graphics card ran out of memory and the 3D view stopped.'));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400); // the menu orbits it; during a fight createFight drives it
 const arena = createArena({ renderer, tier });
@@ -128,7 +137,7 @@ $('fight').onclick = async () => {
   fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
   while (fight && fight.getState().phase === 'loading') await new Promise(r => setTimeout(r, 100));
   btn.disabled = false; btn.textContent = 'FIGHT';
-  if (!fight || fight.getState().phase === 'error') return;
+  if (!fight || fight.getState().phase === 'error') { fail('Could not load the fighters.'); return; }
   $('menu').style.display = 'none'; $('hud').style.display = 'flex'; $('help').style.display = 'block';
   arena.setMode('fight');
   resize();
