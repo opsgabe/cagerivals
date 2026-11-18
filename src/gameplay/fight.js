@@ -946,6 +946,36 @@ function bodyMotion(f, opp, dt, forward) {
   }
 }
 
+// Fighting posture on top of the stance clip, which stands tall with the chest back and the elbows out:
+// lean the chest a little over the lead foot, drop the shoulders, tuck the chin and the elbows.
+// Fades out with squareWeight, so strikes, grappling and knockouts keep their clips.
+const POSTURE = { lean: 0.24, shoulders: 0.14, chin: 0.16, elbows: 0.85, guard: 0.7 };
+// Relaxed (not blocking) guard: gloves in front of the chin, closer together than the clip holds them.
+const RELAXED_GUARD = { forward: 0.3, apart: 0.1, drop: 0.1 };
+function stancePosture(f, forward) {
+  const B = f.bones, w = f.squareWeight;
+  if (w <= 0.001) return;
+  const pitch = V().crossVectors(UP, forward).normalize(); // turning about this axis tips the chest forward
+  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(pitch, POSTURE.lean * 0.5 * w));
+  rotateWorld(B.Spine2, qTmp.setFromAxisAngle(pitch, POSTURE.lean * 0.5 * w));
+  for (const s of ['Left', 'Right']) { // swing each collarbone's outer end down
+    const out = B[`${s}Arm`].getWorldPosition(V()).sub(B[`${s}Shoulder`].getWorldPosition(V())).normalize();
+    const axis = V().crossVectors(out, DOWN);
+    if (axis.lengthSq() > 1e-6) rotateWorld(B[`${s}Shoulder`], qTmp.setFromAxisAngle(axis.normalize(), POSTURE.shoulders * w));
+  }
+}
+// Turn the arm about the shoulder-to-hand line so the elbow points down: the hand stays exactly where it is.
+function tuckElbow(arm, fore, hand, weight) {
+  if (weight <= 0.001) return;
+  const S = arm.getWorldPosition(V()), axis = hand.getWorldPosition(V()).sub(S).normalize();
+  const elbow = fore.getWorldPosition(V()).sub(S);
+  const now = elbow.addScaledVector(axis, -elbow.dot(axis)), want = DOWN.clone().addScaledVector(axis, -DOWN.dot(axis));
+  if (now.lengthSq() < 1e-6 || want.lengthSq() < 1e-6) return;
+  now.normalize(); want.normalize();
+  const angle = Math.atan2(V().crossVectors(now, want).dot(axis), now.dot(want));
+  rotateWorld(arm, qTmp.setFromAxisAngle(axis, angle * weight));
+}
+
 // Slip/pull: bend the spine off the centre line and sink the hips, rising in and out over DODGE.dur.
 function dodgeMotion(f, forward) {
   if (!f.dodge) return;
@@ -1029,6 +1059,7 @@ function applyIK(f, opp, dt) {
   f.obj.updateMatrixWorld(true);
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
   bodyMotion(f, opp, dt, forward);
+  stancePosture(f, forward);
   dodgeMotion(f, forward);
   tiredMotion(f, forward, dt);
 
@@ -1057,6 +1088,7 @@ function applyIK(f, opp, dt) {
   const oppHead = opp.bones.Head.getWorldPosition(V());
   lookAt(B.Neck, oppHead, f.forwardLocal.Neck, 0.6, 0.4 * f.lookWeight);
   lookAt(B.Head, oppHead, f.forwardLocal.Head, 0.8, 0.6 * f.lookWeight);
+  rotateWorld(B.Head, qTmp.setFromAxisAngle(V().crossVectors(UP, forward), POSTURE.chin * f.squareWeight)); // chin down
 
   // Strikes: pull the fist/foot onto the target around the moment of impact.
   if (mv?.limb && !opp.ko) {
@@ -1077,6 +1109,15 @@ function applyIK(f, opp, dt) {
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
   // gloves down in front of the stomach with the elbows tucked over the ribs.
   f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
+  const relaxed = !mv ? POSTURE.guard * f.squareWeight * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f)) : 0;
+  if (relaxed > 0.001) { // tired fighters let the hands sag (tiredMotion), so the relaxed guard eases off
+    const head = B.Head.getWorldPosition(V());
+    const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
+    const side = V().crossVectors(UP, toOpp).normalize();
+    const at = k => head.clone().addScaledVector(toOpp, RELAXED_GUARD.forward).addScaledVector(side, RELAXED_GUARD.apart * k).setY(head.y - RELAXED_GUARD.drop);
+    twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, at(1), relaxed, DOWN);
+    twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, at(-1), relaxed, DOWN);
+  }
   if (f.guardWeight > 0.001) {
     const head = B.Head.getWorldPosition(V());
     const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
@@ -1088,6 +1129,8 @@ function applyIK(f, opp, dt) {
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, guardAt(1), f.guardWeight, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, guardAt(-1), f.guardWeight, DOWN);
   }
+
+  if (!mv) for (const s of ['Left', 'Right']) tuckElbow(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], POSTURE.elbows * f.squareWeight);
 
   // Double-leg: hands reach for and hold the opponent's thighs until the slam.
   if (mv?.grab) {
