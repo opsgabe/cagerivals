@@ -17,6 +17,9 @@ const BRACES = [ // keep the torso, shoulders and hips one solid block
   ['Hips', 'Spine2'], ['Hips', 'Neck'], ['Spine', 'Neck'], ['Spine2', 'Head'],
   ['LeftArm', 'RightArm'], ['LeftUpLeg', 'RightUpLeg'], ['LeftArm', 'LeftUpLeg'], ['RightArm', 'RightUpLeg'],
   ['LeftArm', 'RightUpLeg'], ['RightArm', 'LeftUpLeg'], ['LeftArm', 'Hips'], ['RightArm', 'Hips'], ['Neck', 'LeftArm'], ['Neck', 'RightArm'],
+  // the head, feet and hands keep their angle to the neck, shins and forearms (otherwise they spin freely)
+  ['Neck', 'HeadTop_End'], ['Spine2', 'HeadTop_End'],
+  ...SIDES.flatMap(s => [[`${s}Leg`, `${s}ToeBase`], [`${s}ForeArm`, `${s}HandMiddle2`]]),
   // soft limits so knees and elbows can't fold through themselves
   ...SIDES.flatMap(s => [[`${s}UpLeg`, `${s}Foot`, 0.55], [`${s}Arm`, `${s}Hand`, 0.35], [`${s}UpLeg`, `${s}ToeBase`, 0.6]]),
 ];
@@ -43,7 +46,10 @@ export class Ragdoll {
     this.rest = {};
     for (const [b, c] of [['Hips', 'Spine'], ...BONES]) {
       if (!this.p[b] || !this.p[c]) continue;
-      this.rest[b] = { q: bones[b].getWorldQuaternion(new THREE.Quaternion()), dir: this.p[c].pos.clone().sub(this.p[b].pos).normalize() };
+      this.rest[b] = {
+        q: bones[b].getWorldQuaternion(new THREE.Quaternion()), parent: bones[b].parent.getWorldQuaternion(new THREE.Quaternion()),
+        dir: this.p[c].pos.clone().sub(this.p[b].pos).normalize(),
+      };
     }
     this.hipsBasis = this.basis();
     this.time = 0;
@@ -101,11 +107,15 @@ export class Ragdoll {
     setWorldQuaternion(B.Hips, hipsDelta.multiply(this.rest.Hips.q.clone()));
     B.Hips.position.copy(B.Hips.parent.worldToLocal(P.Hips.pos.clone()));
     B.Hips.updateMatrixWorld(true);
+    // Each bone first follows its parent's turn (so twist carries down the limb instead of piling up),
+    // then swings the shortest way onto its simulated direction.
     for (const [b, c] of BONES) {
       const rest = this.rest[b];
       if (!rest) continue;
+      const follow = B[b].parent.getWorldQuaternion(new THREE.Quaternion()).multiply(rest.parent.clone().invert());
       const now = P[c].pos.clone().sub(P[b].pos).normalize();
-      setWorldQuaternion(B[b], new THREE.Quaternion().setFromUnitVectors(rest.dir, now).multiply(rest.q.clone()));
+      const swing = new THREE.Quaternion().setFromUnitVectors(rest.dir.clone().applyQuaternion(follow), now);
+      setWorldQuaternion(B[b], swing.multiply(follow).multiply(rest.q));
     }
   }
 

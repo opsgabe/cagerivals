@@ -255,6 +255,17 @@ async function buildFighter(cfg) {
   const root = new THREE.Group(); root.add(obj, look.obj);
   scene.add(root);
   root.updateMatrixWorld(true);
+  // The soles: the lowest vertices of the body in its bind pose (standing flat-footed).
+  const vp = V(), vertexY = i => look.mesh.getVertexPosition(i, vp).applyMatrix4(look.mesh.matrixWorld).y;
+  const ys = Array.from({ length: look.mesh.geometry.attributes.position.count }, (_, i) => vertexY(i));
+  const lowest = Math.min(...ys), sole = ys.flatMap((y, i) => (y < lowest + 0.03 ? [i] : []));
+  // Shoes reach below the bare sole: keep the body that much higher so they don't sink into the canvas.
+  let shoes = lowest;
+  look.obj.traverse(o => {
+    if (!o.isSkinnedMesh || o === look.mesh) return;
+    for (let i = 0; i < o.geometry.attributes.position.count; i++) shoes = Math.min(shoes, o.getVertexPosition(i, vp).applyMatrix4(o.matrixWorld).y);
+  });
+  const soleLift = lowest - shoes;
   const retargeter = bindRetarget(bones, look.bones);
 
   // Bind pose faces +Z: remember which local axis is "forward" for the look-at bones.
@@ -274,7 +285,21 @@ async function buildFighter(cfg) {
 
   const hipsName = bones.Hips.name;
   const idleHips = clips.idle.tracks.find(t => t.name === `${hipsName}.position`);
-  const hipScale = idleHips ? bones.Hips.position.y / idleHips.values[1] : 1;
+  let hipScale = idleHips ? bones.Hips.position.y / idleHips.values[1] : 1;
+  // The clips were recorded on another body, so that hip height leaves this body's feet in the air:
+  // play the idle stance and scale the hip height until the lowest sole rests on the canvas.
+  {
+    const m = new THREE.AnimationMixer(obj), a = m.clipAction(fitClip(clips.idle, hipsName, hipScale, false)).play();
+    const base = obj.getWorldPosition(V()).y;
+    let low = Infinity, hipY = 0;
+    for (let i = 0; i <= 10; i++) {
+      a.time = (clips.idle.duration * i) / 10; m.update(0); root.updateMatrixWorld(true); retarget(retargeter);
+      const y = sole.reduce((lo, v) => Math.min(lo, vertexY(v)), Infinity);
+      if (y < low) { low = y; hipY = bones.Hips.getWorldPosition(V()).y - base; }
+    }
+    m.stopAllAction(); m.uncacheRoot(obj);
+    hipScale *= (hipY - (low - soleLift)) / hipY;
+  }
   const mixer = new THREE.AnimationMixer(obj);
   const actions = {};
   for (const [key, clip] of Object.entries(clips)) {
@@ -284,6 +309,7 @@ async function buildFighter(cfg) {
   }
   const f = {
     root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, retargeter,
+    body: look.mesh, soleLift, sole: sole.filter((_, i) => i % Math.ceil(sole.length / 24) === 0),
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
   measure(f, hipsName);
@@ -1053,6 +1079,23 @@ function tiredMotion(f, forward, dt) {
   }
 }
 
+// Copy the driver's pose onto the visible body. Clips recorded on other bodies can push a standing foot
+// into the canvas (kicks, big hits): lift the whole fighter until the lowest sole is on the floor.
+const _sole = V();
+function poseBody(f) {
+  retarget(f.retargeter);
+  if (f.ragdoll || f.down) return;
+  f.body.updateWorldMatrix(true, false);
+  let low = Infinity;
+  for (const i of f.sole) low = Math.min(low, f.body.getVertexPosition(i, _sole).applyMatrix4(f.body.matrixWorld).y);
+  const floor = FLOOR + f.soleLift;
+  if (low >= floor) return;
+  const hips = f.bones.Hips;
+  hips.position.y += (floor - low) / hips.parent.getWorldScale(_sole).y;
+  hips.updateMatrixWorld(true);
+  retarget(f.retargeter);
+}
+
 function applyIK(f, opp, dt) {
   if (f.ragdoll) return;
   const B = f.bones, mv = f.move;
@@ -1199,8 +1242,8 @@ function simulate(dt) {
     updateFighter(cpu, you, dt, false);
       applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
-    retarget(you.retargeter);
-    retarget(cpu.retargeter);
+    poseBody(you);
+    poseBody(cpu);
     checkStrike(you, cpu);
     checkStrike(cpu, you);
     updateDebug(you, you.move?.limb);
@@ -1341,7 +1384,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    fight, fighters: () => fighters, knockOut, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;

@@ -138,7 +138,7 @@ export async function loadBody(loader, cfg) {
     if (!mainMeshes.has(o)) main.add(o);
   }
   for (const k of Object.values(MAP)) if (!bones[k]) throw new Error(`${files[0]}: missing bone ${k}`);
-  return { obj: main, bones };
+  return { obj: main, bones, mesh: bodyMesh };
 }
 
 // Link the driver (Mixamo) rig to the body (kit) rig. Both must be in their bind pose and placed in the world
