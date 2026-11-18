@@ -83,6 +83,8 @@ export function createGovernor({ tier, applyScale }) {
   let halved = false; // true once the lowest resolution still could not hold the rate
   let scale = 1;
   let lastDraw = 0;
+  let lastTick = 0;
+  let refresh = 0; // the screen's own frame interval in milliseconds, 0 until measured
   let slow = 0;
   let fast = 0;
   let measuredFps = 0;
@@ -101,6 +103,9 @@ export function createGovernor({ tier, applyScale }) {
     // Call every animation frame with the time in milliseconds. Returns true
     // when a frame should be drawn now.
     shouldDraw(now) {
+      // The shortest gap between animation frames is the screen's refresh interval.
+      if (lastTick && now - lastTick > 2 && (!refresh || now - lastTick < refresh)) refresh = now - lastTick;
+      lastTick = now;
       const interval = 1000 / targetFps;
       // The small allowance stops a 60 Hz screen from skipping to 20 or 30.
       if (now - lastDraw < interval - 2) return false;
@@ -115,10 +120,15 @@ export function createGovernor({ tier, applyScale }) {
       }
 
       // Count consecutive slow or comfortable frames, then step the resolution.
-      if (elapsed > interval * 1.25) {
+      // A screen can only draw on its own refresh ticks: at a 60 target a
+      // 144 Hz screen draws every third tick, 20.8 ms apart, and that is on
+      // time, not slow. A gap of 20 ms or more is not a screen's refresh rate
+      // but a machine that cannot keep up, so it is not trusted.
+      const onTime = refresh && refresh < 20 ? Math.max(interval, Math.ceil((interval - 2) / refresh) * refresh) : interval;
+      if (elapsed > onTime * 1.25) {
         slow++;
         fast = 0;
-      } else if (elapsed < interval * 1.08) {
+      } else if (elapsed < onTime * 1.08) {
         fast++;
         slow = 0;
       }

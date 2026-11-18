@@ -2,9 +2,9 @@
 // need from here, so textures and shaders are created once and reused.
 
 import * as THREE from 'three';
-import { chainLinkTexture, matTexture, portalTexture, ribbonTexture, skirtTexture } from './textures.js';
+import { portalTexture, ribbonTexture } from './textures.js';
 import { scoreboardTexture } from './rig-art.js';
-import { concreteSet, contactShadowTexture, floorSet, vinylSet, weaveNormal } from './surface-textures.js';
+import { concreteSet, contactShadowTexture, floorSet, vinylSet } from './surface-textures.js';
 
 export function createMaterials(brand) {
   const standard = (options) => new THREE.MeshStandardMaterial(options);
@@ -19,10 +19,6 @@ export function createMaterials(brand) {
   });
   const glow = (map, extra = {}) => standard({ color: 0x000000, emissive: 0xffffff, emissiveMap: map, ...extra });
 
-  const skirtMap = skirtTexture(brand);
-  skirtMap.repeat.set(8, 1);
-  const weave = weaveNormal();
-  weave.repeat.set(48, 48);
   const portalMap = portalTexture();
 
   return {
@@ -68,15 +64,6 @@ export function createMaterials(brand) {
     vinylBlack: vinylPad(0x0d0e11),
     vinylRed: vinylPad(brand.red),
     vinylBlue: vinylPad(brand.blue),
-    skirt: standard({ map: skirtMap, roughness: 0.8 }),
-    mat: standard({
-      map: matTexture(brand), roughness: 0.9, normalMap: weave,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-    }),
-    fence: standard({
-      map: chainLinkTexture(), transparent: true, alphaTest: 0.04, depthWrite: false,
-      side: both, roughness: 0.5, metalness: 0.4,
-    }),
 
     // Things that glow. Lighting presets set their emissive intensity.
     ribbon: glow(ribbonTexture(brand), { side: both }),

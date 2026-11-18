@@ -18,7 +18,7 @@ const PRESETS = {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.08, sun: 0, washA: 0.95, washB: 0.7,
     key: 150, fill: 70, spill: 70, ringside: 55, accent: 220,
-    ribbon: 2.0, screen: 1.6, lens: 6, portal: 1.6, led: 2.6, monitor: 1.2,
+    ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
 };
@@ -136,8 +136,45 @@ export function createLighting(scene, renderer, arena, postFx) {
     }
   }
 
+  // Compiles the shaders every preset needs. The presets switch different
+  // lights on, and a shader is made for each set of lights; drawing through
+  // the glow (into an offscreen picture) or straight to the screen needs a
+  // shader of its own too. Without this the first change of lights or of the
+  // glow would stall while every material in the arena compiled again.
+  //
+  // `outputs` lists which of the two ways of drawing to prepare: true for
+  // the glow's offscreen picture, false for the screen. Where the browser
+  // compiles in the background the page stays responsive and all of them can
+  // be prepared; elsewhere each is a pause, so the caller asks for fewer.
+  // Resolves when everything is ready; never rejects.
+  async function prepare(target, root, camera, outputs) {
+    const keep = current;
+    const background = target.extensions.has('KHR_parallel_shader_compile');
+    const offscreen = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const previous = target.getRenderTarget();
+    const pending = [];
+    try {
+      for (const glow of outputs) {
+        target.setRenderTarget(glow ? offscreen : null);
+        for (const name of Object.keys(PRESETS)) {
+          setPreset(name);
+          // compileAsync asks for every program at once, with the lights and
+          // output as they are now, and only waits afterwards.
+          if (background) pending.push(target.compileAsync(root, camera).catch(() => {}));
+          else target.compile(root, camera);
+        }
+      }
+    } finally {
+      target.setRenderTarget(previous);
+      setPreset(keep);
+    }
+    await Promise.all(pending);
+    offscreen.dispose();
+  }
+
   return {
     setPreset,
+    prepare,
     // Re-apply the current preset, for parts that arrive after start-up.
     refresh: () => setPreset(current),
     // set is 'full', 'reduced' or 'minimal'.
