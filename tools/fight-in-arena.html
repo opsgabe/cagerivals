@@ -2,81 +2,203 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cage Rivals: fight in the arena (dev test)</title>
-<!-- Dev page for gameplay: arena's cage + createFight, with plain bars. The real page and HUD are arena's. -->
+<title>Cage Rivals (gameplay test build)</title>
+<!-- Gameplay's playable build: arena's cage + createFight, a fighter-select menu and a debug panel.
+     The real page, menus and HUD are arena's (index.html, src/ui/); this page is for testing until they land. -->
 <script type="importmap">
 { "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
 </script>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 14px system-ui, sans-serif; }
-  #bars { position: fixed; top: 10px; left: 20px; right: 20px; display: flex; justify-content: space-between; pointer-events: none; }
+  canvas { display: block; }
+  #hud { position: fixed; top: 10px; left: 20px; right: 20px; display: none; justify-content: space-between; pointer-events: none; }
   .bar { width: 38vw; } .bar:last-child { text-align: right; }
   .track { height: 14px; background: #333; border: 2px solid #fff; margin-top: 3px; }
   .hp { height: 100%; background: #ffd23f; } .st { height: 5px; background: #3fc6ff; margin-top: 2px; }
+  .st.tired { background: #ff7a3f; }
   .bar:last-child .hp, .bar:last-child .st { margin-left: auto; }
   #msg { position: fixed; top: 38%; width: 100%; text-align: center; font-size: 56px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; }
   #msg small { display: block; font-size: 18px; }
-  #help { position: fixed; bottom: 8px; width: 100%; text-align: center; opacity: .8; }
+  #help { position: fixed; bottom: 8px; width: 100%; text-align: center; opacity: .85; display: none; font-size: 13px; }
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,.55); }
+  #menu h1 { font-size: 40px; margin: 0 0 18px; letter-spacing: 3px; }
+  .corners { display: flex; gap: 24px; }
+  .corner { background: rgba(15,15,15,.92); border-top: 6px solid; padding: 14px 18px; min-width: 230px; }
+  .corner h2 { margin: 0 0 8px; font-size: 17px; }
+  .corner label { display: block; font-size: 12px; margin: 7px 0 2px; opacity: .8; }
+  .corner select { width: 100%; padding: 5px; background: #222; color: #fff; border: 1px solid #555; }
+  #fight { margin-top: 20px; padding: 12px 48px; font-size: 22px; font-weight: 900; background: #c0182b; color: #fff; border: 0; cursor: pointer; }
+  #fight:disabled { opacity: .5; }
+  #debug { position: fixed; top: 60px; right: 10px; width: 330px; background: rgba(0,0,0,.8); border: 1px solid #444; padding: 8px; font: 12px/1.4 ui-monospace, monospace; display: none; z-index: 5; }
+  #debug pre { margin: 6px 0 0; white-space: pre-wrap; }
+  #debug button, #debug select { font: inherit; background: #222; color: #fff; border: 1px solid #555; margin: 2px 2px 0 0; padding: 2px 6px; cursor: pointer; }
 </style>
 </head>
 <body>
-<div id="bars"><div class="bar" id="b0"></div><div class="bar" id="b1"></div></div>
-<div id="msg">Loading fighters...</div>
-<div id="help">WASD move · Shift sprint · Q E R punches · F kicks · C takedown · Space guard/parry/dodge · H hitboxes · B camera · M sound · Enter rematch</div>
+<div id="hud"><div class="bar" id="b0"></div><div class="bar" id="b1"></div></div>
+<div id="msg"></div>
+<div id="help">WASD move · Shift sprint · <b>Q</b> jab · <b>E</b> cross · <b>R</b> uppercut (Shift: hooks/overhand · V: elbows/knee · hold S: body)
+  · <b>F</b> kicks (W front · D head · A thigh · S calf · Shift spin · V knee) · <b>C</b> takedown<br>
+  <b>Space</b> guard, tap to parry (+A/D slip · +S pull back · +W duck · +F check) · H hitboxes · B camera · M sound · Enter rematch · Esc menu · <b>`</b> debug</div>
+<div id="menu">
+  <h1>CAGE RIVALS</h1>
+  <div class="corners">
+    <div class="corner" id="c0" style="border-color:#c0182b"><h2>You (red corner)</h2></div>
+    <div class="corner" id="c1" style="border-color:#1d4fd6"><h2>CPU (blue corner)</h2></div>
+  </div>
+  <button id="fight">FIGHT</button>
+</div>
+<div id="debug">
+  <b>Debug</b> (` to hide) ·
+  <button id="pause">pause</button><button id="stepBtn">step</button>
+  <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select>
+  <pre id="dbg"></pre>
+</div>
 <script type="module">
 import * as THREE from 'three';
 import { createArena } from '../src/arena/arena.js';
 import { createLighting } from '../src/arena/lighting.js';
 import { createPostFx } from '../src/arena/post-fx.js';
 import { chooseTier } from '../src/quality.js';
-import { createFight } from '../src/gameplay/fight.js';
+import { createFight, DEFAULT_FIGHTERS, ROSTER } from '../src/gameplay/fight.js';
 
+const params = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-const tier = chooseTier(renderer, new URLSearchParams(location.search).get('quality'));
+const tier = chooseTier(renderer, params.get('quality'));
 renderer.setPixelRatio(Math.min(devicePixelRatio, tier.maxPixelRatio));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = tier.shadows;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400); // the menu orbits it; during a fight createFight drives it
 const arena = createArena({ renderer, tier });
 scene.add(arena.group);
-
-const fight = createFight({ scene, arena });
-const postFx = createPostFx(renderer, scene, fight.camera);
+const postFx = createPostFx(renderer, scene, camera);
 postFx.enabled = tier.bloom;
 const lighting = createLighting(scene, renderer, arena, postFx);
 lighting.setLightSet(tier.lightSet, tier.shadows);
 lighting.setPreset('fight');
-arena.setMode('fight');
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight); postFx.setSize(innerWidth, innerHeight);
-  fight.camera.aspect = innerWidth / innerHeight; fight.camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
-const msg = document.getElementById('msg');
-fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
-const bars = [0, 1].map(i => document.getElementById(`b${i}`));
-let last = '';
-function drawBars(state) {
-  const key = state.fighters.map(f => `${f.health|0},${f.stamina|0},${f.maxStamina|0}`).join();
-  if (key === last) return; last = key;
-  state.fighters.forEach((f, i) => {
+// ---------- Fighter select ----------
+const $ = id => document.getElementById(id);
+const C = ROSTER.COLORS, keyOf = (obj, v) => Object.keys(obj).find(k => obj[k] === v) ?? Object.keys(obj)[0];
+const FIELDS = [ // [config key, label, options as [text, value]]
+  ['body', 'Body', ROSTER.BODIES.map(b => [b, b])],
+  ['skinTone', 'Skin tone', Object.keys(ROSTER.SKIN_TONES).map(k => [k, k])],
+  ['hair', 'Hair', Object.keys(ROSTER.HAIRSTYLES).map(k => [k, k])],
+  ['hairColor', 'Hair colour', Object.entries(ROSTER.HAIR_COLORS)],
+  ['beard', 'Beard (male)', [['No', ''], ['Yes', '1']]],
+  ['outfit', 'Outfit', Object.keys(ROSTER.OUTFITS).map(k => [k, k])],
+  ['shorts', 'Shorts colour', Object.entries(C)],
+  ['gloves', 'Gloves', Object.entries(C)],
+  ['height', 'Height', Object.entries(ROSTER.HEIGHTS)],
+  ['weight', 'Weight class', Object.keys(ROSTER.WEIGHTS).map(k => [k, k])],
+];
+const corners = [0, 1].map(i => {
+  const el = $(`c${i}`), d = DEFAULT_FIGHTERS[i], selects = {};
+  for (const [key, text, options] of FIELDS) {
+    const label = document.createElement('label'); label.textContent = text;
+    const s = document.createElement('select');
+    const want = key === 'beard' ? (d.beard ? '1' : '') : String(d[key]);
+    for (const [t, v] of options) s.add(new Option(t, v, false, v === want));
+    el.append(label, s); selects[key] = s;
+  }
+  return selects;
+});
+const read = i => ({ ...Object.fromEntries(Object.entries(corners[i]).map(([k, s]) => [k, s.value])), beard: !!corners[i].beard.value, name: DEFAULT_FIGHTERS[i].name });
+
+// ---------- Fight flow ----------
+let fight = null, paused = false, speed = 1, stepOnce = false;
+const msg = $('msg');
+function showMenu() {
+  fight?.dispose(); fight = null; msg.innerHTML = '';
+  $('menu').style.display = 'flex'; $('hud').style.display = 'none'; $('help').style.display = 'none';
+  arena.setMode('walkout');
+}
+$('fight').onclick = async () => {
+  const btn = $('fight');
+  btn.disabled = true; btn.textContent = 'LOADING...';
+  fight = createFight({ scene, arena, camera, fighters: [read(0), read(1)] });
+  fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
+  while (fight && fight.getState().phase === 'loading') await new Promise(r => setTimeout(r, 100));
+  btn.disabled = false; btn.textContent = 'FIGHT';
+  if (!fight || fight.getState().phase === 'error') return;
+  $('menu').style.display = 'none'; $('hud').style.display = 'flex'; $('help').style.display = 'block';
+  arena.setMode('fight');
+  resize();
+};
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' && fight) showMenu();
+  if (e.code === 'Backquote') $('debug').style.display = $('debug').style.display === 'block' ? 'none' : 'block';
+});
+
+// ---------- HUD ----------
+const bars = [0, 1].map(i => $(`b${i}`));
+let lastBars = '';
+function drawBars(s) {
+  const key = s.fighters.map(f => `${f.health | 0},${f.stamina | 0},${f.maxStamina | 0},${f.exhausted}`).join();
+  if (key === lastBars) return; lastBars = key;
+  s.fighters.forEach((f, i) => {
     bars[i].innerHTML = `<b>${f.name} · ${Math.round(f.height * 100)} cm · ${Math.round(f.mass)} kg</b>`
-      + `<div class="track"><div class="hp" style="width:${f.health}%"></div></div>`
-      + `<div class="st" style="width:${f.stamina * f.maxStamina / 100}%"></div>`;
+      + `<div class="track"><div class="hp" style="width:${Math.max(0, f.health)}%"></div></div>`
+      + `<div class="st${f.exhausted ? ' tired' : ''}" style="width:${f.stamina * f.maxStamina / 100}%"></div>`;
   });
 }
 
+// ---------- Debug panel (` or ?debug) and console hooks ----------
+if (params.has('debug')) $('debug').style.display = 'block';
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'resume' : 'pause'; };
+$('stepBtn').onclick = () => { paused = true; $('pause').textContent = 'resume'; stepOnce = true; };
+$('speed').onchange = e => { speed = Number(e.target.value); };
+let fps = 0, frames = 0, fpsTime = 0, dbgTime = 0;
+function drawDebug(now) {
+  if ($('debug').style.display !== 'block' || now - dbgTime < 250) return;
+  dbgTime = now;
+  const lines = [`fps ${fps}  quality ${tier.label}  render scale ${renderer.getPixelRatio().toFixed(2)}`];
+  if (fight) {
+    const s = fight.getState();
+    lines.push(`phase ${s.phase}  winner ${s.winner ?? '-'}  ${paused ? 'PAUSED' : `speed ${speed}x`}`);
+    for (const f of window.cageRivals?.fighters() ?? []) {
+      const p = f.root.position;
+      lines.push(`${f.cfg.name}: hp ${f.hp.toFixed(0)}  st ${f.stamina.toFixed(0)}/${f.staminaCap.toFixed(0)}  legs ${f.legDamage.toFixed(0)}`,
+        `  clip ${f.current}  move ${f.move?.anim ?? '-'}  ${f.blocking ? 'guard ' : ''}${f.down ? 'DOWN ' : ''}${f.ko ? 'KO' : ''}`,
+        `  pos ${p.x.toFixed(2)}, ${p.z.toFixed(2)}  r ${Math.hypot(p.x, p.z).toFixed(2)} of ${arena.bounds.inradius.toFixed(2)}`);
+    }
+  }
+  $('dbg').textContent = lines.join('\n');
+}
+// In the dev-tools console: game.fight.getState(), game.fighters(), game.cageRivals.startMove(game.fighters()[0], 'jab'), …
+window.game = { THREE, scene, renderer, camera, arena, lighting, get fight() { return fight; },
+  fighters: () => window.cageRivals?.fighters() ?? [], get cageRivals() { return window.cageRivals; },
+  pause: (on = !paused) => { paused = on; }, setSpeed: v => { speed = v; } };
+
+// ---------- Loop ----------
 const timer = new THREE.Timer();
 renderer.setAnimationLoop(now => {
   timer.update(now);
-  fight.update(timer.getDelta());
+  const dt = timer.getDelta();
+  frames++; if (now - fpsTime > 1000) { fps = frames; frames = 0; fpsTime = now; }
+  if (fight && fight.getState().phase !== 'loading') {
+    if (!paused || stepOnce) fight.update(stepOnce ? 1 / 60 : dt * speed);
+    stepOnce = false;
+    drawBars(fight.getState());
+  } else { // menu: slow orbit around the cage
+    const a = now / 9000, r = arena.bounds.inradius + 5;
+    camera.position.set(Math.sin(a) * r, arena.bounds.floorY + 3, Math.cos(a) * r);
+    camera.lookAt(0, arena.bounds.floorY + 1, 0);
+    if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+  }
   arena.update(timer.getElapsed());
-  drawBars(fight.getState());
   postFx.render();
+  drawDebug(now);
 });
+showMenu();
 </script>
 </body>
 </html>
