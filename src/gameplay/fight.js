@@ -108,6 +108,15 @@ const HITS = {
   leg:       { anim: 'hitBody', dur: 0.5 },
   guard:     { anim: 'blockHit', dur: 0.4 },
 };
+// Graze: the glove only skims the target. Happens when the punch lands at the edge of the glove (distance),
+// off the line it was thrown on (angle), or before full extension / after it starts coming back (timing).
+const GRAZE_EDGE = 0.5;     // share of the glove radius left touching: past this, only the edge connects
+const GRAZE_EARLY = 0.05;   // seconds before the measured peak that still counts as full extension
+const GRAZED = { anim: 'hitHeadLight', dur: 0.25 };
+// A missed strike overextends: control comes back this much later, and the opponent can counter in the gap.
+const WHIFF_RECOVERY = 0.25;
+// Practice mode (P cycles): what the CPU does. null = normal fight.
+const PRACTICE = [null, 'still', 'block', 'slip', 'back'];
 const PARRIED = { anim: 'blockHit', dur: 0.6 }; // knocked off balance: a window to counter
 // Space + A/D/S: slip left/right or pull back. Procedural, so the head hurtbox really moves off the line.
 // Real slips move the head only as far as needed (coaching: "a few inches"); a glove plus a head is
@@ -395,6 +404,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
+let practice = null, lastOutcome = null;
 let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
@@ -421,7 +431,7 @@ function resetFight() {
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
     play(f, 'idle', true, 1, 0);
   });
-  over = false; flash('FIGHT!');
+  over = false; lastOutcome = null; flash('FIGHT!');
   sfx.bell(1);
 }
 function exhaust(f) {
@@ -450,7 +460,7 @@ function updateStamina(f, dt) {
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
-  f.move = move; f.t = 0; f.hitDone = false; f.strikePrev = null; f.aimPoint = null;
+  f.move = move; f.t = 0; f.whiff = 0; f.hitDone = false; f.contact = null; f.strikePrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -538,15 +548,33 @@ function checkStrike(att, def) {
   const from = att.strikePrev ?? now;
   att.strikePrev = now;
   if (att.t < mv.hit - ACTIVE_BEFORE) return;
-  if (att.t > mv.hit + ACTIVE_AFTER) { att.hitDone = true; return; } // whiffed
+  if (att.t > mv.hit + ACTIVE_AFTER && att.contact) return resolveContact(att, def);
+  if (att.t > mv.hit + ACTIVE_AFTER) { // whiffed: stuck overextended, open to a counter
+    att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS');
+    return;
+  }
   if (def.ko || def.move?.immune || def.down) return;
   const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target);
-  if (!contact) return;
+  if (!contact) { if (att.contact) resolveContact(att, def); return; }
   // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
   // moment of impact don't count, the kick lands where the foot arrives.
   if (isLegStrike(mv) && contact.zone !== mv.target && contact.zone !== 'arm' && att.t < mv.hit) return;
-  att.hitDone = true;
+  // Keep sweeping until full extension and judge the deepest contact: a glove that only skims the
+  // target (too far, off-line, or the target moving away) is a graze, one that drives through is clean.
+  if (!att.contact || contact.depth < att.contact.depth) { contact.t = att.t; att.contact = contact; }
+  if (!isLegStrike(mv) && att.t < mv.hit) return;
+  resolveContact(att, def);
+}
+function resolveContact(att, def) {
+  const mv = att.move, contact = att.contact;
+  att.hitDone = true; att.contact = null;
+  contact.graze = !isLegStrike(mv) && (contact.depth > -STRIKERS[mv.limb].r * GRAZE_EDGE || contact.t < mv.hit - GRAZE_EARLY);
   resolveHit(att, def, contact);
+}
+// Outcome callout, only for strikes the player throws (and the practice log).
+function report(att, text) {
+  if (att !== fighters[0]) return;
+  lastOutcome = text; flash(text);
 }
 
 function resolveHit(att, def, contact) {
@@ -575,12 +603,14 @@ function resolveHit(att, def, contact) {
   const guarded = def.blocking && (contact.zone === 'arm'
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
+  const graze = !guarded && contact.graze;
+  const clean = !guarded && !graze && contact.zone !== 'arm';
+  report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : 'CLEAN');
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg);
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1);
   def.hp = Math.max(0, def.hp - dmg);
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
-  const clean = !guarded && contact.zone !== 'arm';
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
   def.root.position.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
   spark(contact.point, !clean);
@@ -592,6 +622,7 @@ function resolveHit(att, def, contact) {
   if (clean && def.exhausted) return knockDown(def, att);
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
+  else if (graze) setMove(def, GRAZED);
   else if (contact.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
   else if (contact.zone === 'body') setMove(def, HITS.body);
   else if (contact.zone === 'leg') setMove(def, HITS.leg);
@@ -749,6 +780,14 @@ function pickDefense(mv) {
 function cpuThink(cpu, you, dt) {
   cpu.think -= dt;
   const d = cpu.root.position.distanceTo(you.root.position);
+  // Counter: punish a missed strike while it's still overextended.
+  // Counter: step into a missed strike while it's still overextended and punish it.
+  if (practice !== 'still' && you.whiff && you.move && !cpu.move) {
+    cpu.intent = 'in';
+    if (d < reachOf(cpu, MOVES.cross) && Math.random() < 0.25) startMove(cpu, Math.random() < 0.6 ? 'cross' : 'jab');
+    return;
+  }
+  if (practice) return practiceThink(cpu, you);
   if (you.move?.dmg && you.move !== cpu.readMove && d < 1.6) {
     cpu.readMove = you.move;
     let kind = pickDefense(you.move);
@@ -797,6 +836,16 @@ function cpuThink(cpu, you, dt) {
   const reach = reachOf(cpu, MOVES[pick]);
   cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
   if (d < reach && Math.random() < 0.8) startMove(cpu, pick);
+}
+
+// Practice dummy: holds its spot and does only the chosen defense, so spacing and timing decide the outcome.
+function practiceThink(cpu, you) {
+  cpu.intent = 'stay';
+  cpu.blocking = practice === 'block' && !cpu.move;
+  if (!you.move?.dmg || you.move === cpu.readMove) return;
+  cpu.readMove = you.move;
+  if (practice === 'slip') startDodge(cpu, Math.random() < 0.5 ? 'left' : 'right');
+  if (practice === 'back') startDodge(cpu, 'back');
 }
 
 function turnTowards(f, yaw, dt) {
@@ -855,7 +904,8 @@ function updateFighter(f, opp, dt, input) {
       spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
       if (f.hp <= 0) knockOut(mv.attacker, f, true);
     }
-    if (f.t >= moveDuration(f, mv) && f.move === mv) {
+    if (f.t >= moveDuration(f, mv) + (f.whiff ?? 0) && f.move === mv) {
+      f.whiff = 0;
       if (mv.onEnd) mv.onEnd(f); else f.move = null;
     }
   }
@@ -1270,6 +1320,7 @@ function simulate(dt) {
 //   F  body kick  · W front kick · D head kick · A thigh kick · S calf kick · Shift spinning back kick · V lead knee
 //   C  takedown
 //   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick
+//   P  practice mode: the CPU stands still, blocks, slips or backs up (cycles; off again after "back")
 function strikeFor(code) {
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
   switch (code) {
@@ -1306,6 +1357,11 @@ function onKeyDown(e) {
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter') resetFight();
+  if (e.code === 'KeyP') {
+    practice = PRACTICE[(PRACTICE.indexOf(practice) + 1) % PRACTICE.length];
+    fighters[1].blocking = false; fighters[1].intent = 'stay';
+    flash(practice ? `PRACTICE: ${practice.toUpperCase()}` : 'PRACTICE OFF');
+  }
 }
 const onKeyUp = e => keys.delete(e.code);
 const onBlur = () => keys.clear();
@@ -1384,7 +1440,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, knockOut, startMove, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    fight, fighters: () => fighters, knockOut, startMove, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;
