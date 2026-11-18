@@ -140,9 +140,17 @@ resize();
 
 // Walkout mode shows everything at 30 frames a second; fight mode drops the
 // far stands to a baked backdrop and aims for 60.
+// A paused fight is not moving, so it is drawn only a few times a second
+// (enough for the dimmed HUD and any dialog to stay responsive).
+const PAUSED_FPS = 10;
+let paused = false;
 function setMode(mode) {
   if (arena.mode !== mode) arena.setMode(mode);
-  governor.setTarget(TARGET_FPS[arena.mode]);
+  governor.setTarget(paused ? PAUSED_FPS : TARGET_FPS[arena.mode]);
+}
+function setPausedRate(next) {
+  paused = next;
+  governor.setTarget(paused ? PAUSED_FPS : TARGET_FPS[arena.mode]);
 }
 // The fight-mode backdrop is a picture of the stands, so it is taken again
 // whenever the lights change.
@@ -373,8 +381,9 @@ flow = createScreenFlow({
   // The fighters' materials are compiled while the walkout plays, so the
   // first frames of the fight do not stall.
   onFightLoaded() { prepareShaders(); },
-  onPause(paused) {
-    if (paused) {
+  onPause(isPaused) {
+    setPausedRate(isPaused);
+    if (isPaused) {
       // No focus to return to: on resume the keyboard goes back to the fight.
       pauseMenu.open(null);
     } else {
