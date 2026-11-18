@@ -3,19 +3,15 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from '../characters/ik.js';
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
+import {
+  BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
+} from '../characters/base-character.js';
 import * as sfx from '../audio/audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
 
 // ---------- Roster & customization ----------
-const MODELS = [
-  ...[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45].map(n => `Character_Male_${n}`),
-  'Character_Sheriff_N', 'Character_Sheriff_N_01',
-  'Character_Killer_08', 'Character_Killer_09', 'Character_Killer_10',
-  ...[34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].map(n => `Character_${n}_Female`),
-];
-const SKINS = { Light: '#f1c9a5', Tan: '#d6a173', Olive: '#b98a5e', Brown: '#8d5a3b', Dark: '#5a3825' };
 const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
 const HEIGHTS = { 'Short (172 cm)': '1.72', 'Average (180 cm)': '1.80', 'Tall (190 cm)': '1.90' };
 // bulk = how much of BULK's muscle is applied; kg is the weight at 180 cm (scales with height²).
@@ -24,7 +20,6 @@ const WEIGHTS = {
   Middleweight: { bulk: 0.55, kg: 84 },
   Heavyweight: { bulk: 0.9, kg: 108 },
 };
-const label = m => m.replace('Character_', '').replace(/_/g, ' ');
 const modelFolder = m => (m.includes('Female') ? 'female' : m.includes('Killer') ? 'killer' : 'male');
 
 // Extra thickness per bone at full bulk: pushes the mesh out radially from each bone.
@@ -166,12 +161,14 @@ let scene, camera, FENCE = 6.47, LIMIT = 6.0, FLOOR = 0, SPAWNS = null;
 const ASSETS = new URL('../../assets/', import.meta.url).href;
 // The FBX files embed texture paths from the artist's PC; point them at our texture folder instead.
 const manager = new THREE.LoadingManager();
-manager.setURLModifier(url => (/\.(png|jpe?g|tga)$/i.test(url) ? `${ASSETS}textures/characters/${decodeURIComponent(url).split(/[\\/]/).pop()}` : url));
-const loader = new FBXLoader(manager);
-const imgCache = {};
-const loadImg = name => imgCache[name] ??= new Promise((res, rej) => {
-  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `${ASSETS}textures/characters/${name}.png`;
+// The kit's own maps (T_*) are replaced in code, so skip downloading them.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+manager.setURLModifier(url => {
+  if (!/\.(png|jpe?g|tga)$/i.test(url)) return url;
+  const file = decodeURIComponent(url).split(/[\/]/).pop();
+  return file.startsWith('T_') ? BLANK : `${ASSETS}textures/characters/${file}`;
 });
+const loader = new FBXLoader(manager);
 let clipsPromise;
 const loadClips = () => clipsPromise ??= Promise.all(Object.entries(CLIPS).map(async ([key, path]) => {
   const fbx = await loader.loadAsync(`${ASSETS}animations/${path}.fbx`);
@@ -179,40 +176,14 @@ const loadClips = () => clipsPromise ??= Promise.all(Object.entries(CLIPS).map(a
   return [key, fbx.animations[0]];
 })).then(Object.fromEntries);
 
-const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const boneKey = b => b.name.replace(/^mixamorig:?/, '');
 
-// shortcut: skin vs clothing is guessed from pixel hue, so brown hair/leather may read as skin; paint per-model masks if that bothers you.
-function recolor(img, skinHex, clothHex) {
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
-  const skin = hexRgb(skinHex), cloth = hexRgb(clothHex);
-  for (let i = 0; i < p.length; i += 4) {
-    const r = p[i], gr = p[i + 1], b = p[i + 2], max = Math.max(r, gr, b), min = Math.min(r, gr, b);
-    if (max < 15) continue;
-    const sat = (max - min) / max, v = max / 255, lum = (0.3 * r + 0.59 * gr + 0.11 * b) / 255;
-    let hue = 0;
-    if (max !== min) {
-      if (max === r) hue = (60 * (gr - b) / (max - min) + 360) % 360;
-      else if (max === gr) hue = 60 * (b - r) / (max - min) + 120;
-      else hue = 60 * (r - gr) / (max - min) + 240;
-    }
-    const isSkin = (hue <= 45 || hue >= 345) && sat > 0.12 && sat < 0.75 && v > 0.3;
-    const [tr, tg, tb] = isSkin ? skin : cloth, k = isSkin ? lum / 0.55 : 0.35 + lum * 1.3;
-    p[i] = Math.min(255, tr * k); p[i + 1] = Math.min(255, tg * k); p[i + 2] = Math.min(255, tb * k);
-  }
-  g.putImageData(d, 0, 0);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 // Thicken the mesh in bind pose: each vertex moves away from the bones it is skinned to.
-function bulkUp(mesh, amount) {
+function bulkUp(mesh, amount, key = boneKey) {
   const { bones, boneInverses } = mesh.skeleton;
   const bindPos = boneInverses.map(m => V().setFromMatrixPosition(m.clone().invert()));
   const segs = bones.map((b, i) => {
-    const f = BULK[boneKey(b)];
+    const f = BULK[key(b)];
     if (!f) return null;
     const ci = bones.findIndex(c => c.parent === b);
     return { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), f: (f - 1) * amount };
@@ -256,32 +227,35 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 }
 
 async function buildFighter(cfg) {
-  const [obj, img, clips] = await Promise.all([
-    loader.loadAsync(`${ASSETS}models/characters/${modelFolder(cfg.model)}/${cfg.model}.fbx`), loadImg(cfg.model), loadClips(),
+  // The Mixamo model is only the driver rig (animation, IK, hitboxes); the kit body is what you see.
+  const driver = 'Character_Male_34'; // has every bone the hitboxes need; it's scaled to the fighter's height
+  const [obj, look, clips] = await Promise.all([
+    loader.loadAsync(`${ASSETS}models/characters/${modelFolder(driver)}/${driver}.fbx`), loadBody(loader, cfg), loadClips(),
   ]);
   const height = Number(cfg.height), weightClass = WEIGHTS[cfg.weight];
-  const tex = recolor(img, cfg.skin, cfg.shorts);
   const bones = {};
   obj.traverse(o => {
     if (o.isBone) bones[boneKey(o)] = o;
-    if (o.isSkinnedMesh) {
-      o.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
-      o.castShadow = true; o.frustumCulled = false;
-      bulkUp(o, weightClass.bulk);
-    }
+    if (o.isSkinnedMesh) o.visible = false;
   });
+  // The kit body is already muscular, so it gets half the extra bulk the old models needed.
+  look.obj.traverse(o => o.isSkinnedMesh && bulkUp(o, weightClass.bulk / 2, b => KIT_TO_MIXAMO[boneKey(b)]));
   for (const k of ['Hips', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand',
     'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'Spine', 'Spine1', 'Spine2']) {
-    if (!bones[k]) throw new Error(`${cfg.model}: missing bone ${k}`);
+    if (!bones[k]) throw new Error(`${driver}: missing bone ${k}`);
   }
   const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
   obj.scale.setScalar(height / h);
   obj.position.y = -box.min.y * (height / h);
   obj.animations = [];
+  const lookBox = new THREE.Box3().setFromObject(look.obj), lh = lookBox.max.y - lookBox.min.y;
+  look.obj.scale.multiplyScalar(height / lh);
+  look.obj.position.y -= lookBox.min.y * (height / lh);
 
-  const root = new THREE.Group(); root.add(obj);
+  const root = new THREE.Group(); root.add(obj, look.obj);
   scene.add(root);
   root.updateMatrixWorld(true);
+  const retargeter = bindRetarget(bones, look.bones);
 
   // Bind pose faces +Z: remember which local axis is "forward" for the look-at bones.
   const forwardLocal = {};
@@ -290,7 +264,7 @@ async function buildFighter(cfg) {
   const gloveMat = new THREE.MeshStandardMaterial({ color: cfg.gloves, roughness: 0.5 });
   const gloves = {};
   for (const side of ['Left', 'Right']) {
-    const hand = bones[`${side}Hand`], tip = bones[`${side}HandMiddle1`];
+    const hand = bones[`${side}Hand`], tip = bones[`${side}HandMiddle1`]; // driver wrist = visible wrist (retarget)
     const glove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), gloveMat);
     glove.scale.set(1, 1.15, 1).divideScalar(hand.getWorldScale(V()).x);
     if (tip) glove.position.copy(tip.position).multiplyScalar(0.7);
@@ -309,7 +283,7 @@ async function buildFighter(cfg) {
     actions[key] = a;
   }
   const f = {
-    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves,
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, retargeter,
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
   measure(f, hipsName);
@@ -1182,6 +1156,8 @@ function simulate(dt) {
     updateFighter(cpu, you, dt, false);
       applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
+    retarget(you.retargeter);
+    retarget(cpu.retargeter);
     checkStrike(you, cpu);
     checkStrike(cpu, you);
     updateDebug(you, you.move?.limb);
@@ -1257,12 +1233,16 @@ const onBlur = () => keys.clear();
 //   dispose()     remove the fighters and the keyboard listeners
 // arena: { bounds: { inradius, floorY }, spawnPoints: { red, blue } } as createArena returns. Without one,
 // the fight uses its old 6.47 m cage at floor height 0.
-// fighters: two { name, model, height, weight, skin, shorts, gloves }; index 0 is the player, 1 the CPU.
+// fighters: two { name, body, skinTone, hair, hairColor, beard, outfit, height, weight, shorts, gloves } (see ROSTER);
+// index 0 is the player, 1 the CPU.
 // shortcut: fight state lives at module level, so only one fight can exist at a time; fine for one cage.
-export const ROSTER = { MODELS, SKINS, COLORS, HEIGHTS, WEIGHTS, label };
+// Everything a fighter-select screen can offer; each fighter config takes one value from each list.
+export const ROSTER = { BODIES, SKIN_TONES, HAIRSTYLES, HAIR_COLORS, OUTFITS, COLORS, HEIGHTS, WEIGHTS };
 export const DEFAULT_FIGHTERS = [
-  { name: 'You', model: 'Character_Male_34', height: '1.80', weight: 'Middleweight', skin: SKINS.Tan, shorts: COLORS.Red, gloves: COLORS.Black },
-  { name: 'CPU', model: 'Character_Male_45', height: '1.80', weight: 'Middleweight', skin: SKINS.Brown, shorts: COLORS.Blue, gloves: COLORS.White },
+  { name: 'You', body: 'Male', skinTone: 'Tan', hair: 'Buzzed', hairColor: HAIR_COLORS.Black, beard: false, outfit: 'Fight shorts',
+    height: '1.80', weight: 'Middleweight', shorts: COLORS.Red, gloves: COLORS.Black },
+  { name: 'CPU', body: 'Male', skinTone: 'Brown', hair: 'Parted', hairColor: HAIR_COLORS.Brown, beard: true, outfit: 'Fight shorts',
+    height: '1.80', weight: 'Middleweight', shorts: COLORS.Blue, gloves: COLORS.White },
 ];
 
 export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam } = {}) {
