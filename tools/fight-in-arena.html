@@ -29,6 +29,9 @@
   .corner select { width: 100%; padding: 5px; background: #222; color: #fff; border: 1px solid #555; }
   #fight { margin-top: 20px; padding: 12px 48px; font-size: 22px; font-weight: 900; background: #c0182b; color: #fff; border: 0; cursor: pointer; }
   #fight:disabled { opacity: .5; }
+  .dmg { position: fixed; transform: translate(-50%, -50%); font-weight: 900; text-shadow: 0 2px 6px #000; pointer-events: none;
+    transition: transform .8s ease-out, opacity .8s ease-in; }
+  .dmg.go { transform: translate(-50%, -150%); opacity: 0; }
   #debug { position: fixed; top: 60px; right: 10px; width: 330px; background: rgba(0,0,0,.8); border: 1px solid #444; padding: 8px; font: 12px/1.4 ui-monospace, monospace; display: none; z-index: 5; }
   #debug pre { margin: 6px 0 0; white-space: pre-wrap; }
   #debug button, #debug select { font: inherit; background: #222; color: #fff; border: 1px solid #555; margin: 2px 2px 0 0; padding: 2px 6px; cursor: pointer; }
@@ -134,7 +137,10 @@ $('fight').onclick = async () => {
   const btn = $('fight');
   btn.disabled = true; btn.textContent = 'LOADING...';
   fight = createFight({ scene, arena, camera, fighters: [read(0), read(1)] });
-  fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
+  fight.onEvent(e => {
+    if (e.type === 'message') msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : '';
+    if (e.type === 'hit') damageNumber(e);
+  });
   while (fight && fight.getState().phase === 'loading') await new Promise(r => setTimeout(r, 100));
   btn.disabled = false; btn.textContent = 'FIGHT';
   if (!fight || fight.getState().phase === 'error') { fail('Could not load the fighters.'); return; }
@@ -149,6 +155,19 @@ addEventListener('keydown', e => {
 });
 
 // ---------- HUD ----------
+// Floating damage numbers: rise and fade from where the hit landed. Grey = blocked, red = heavy.
+function damageNumber(e) {
+  const p = e.point.clone().project(camera);
+  if (p.z > 1) return;
+  const el = document.createElement('div');
+  el.className = 'dmg';
+  el.textContent = Math.max(1, Math.round(e.dmg));
+  el.style.cssText = `left:${(p.x + 1) / 2 * innerWidth}px;top:${(1 - p.y) / 2 * innerHeight}px;`
+    + `color:${!e.clean ? '#aaa' : e.heavy ? '#ff4a3a' : '#ffe14a'};font-size:${!e.clean ? 18 : e.heavy ? 34 : 26}px`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('go'));
+  setTimeout(() => el.remove(), 800);
+}
 const bars = [0, 1].map(i => $(`b${i}`));
 let lastBars = '';
 function drawBars(s) {

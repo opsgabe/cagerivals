@@ -136,6 +136,15 @@ const COST = {
 // Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
 // around or under the parrying hand, so they can't be parried, only blocked, slipped or ducked.
 const PARRY_WINDOW = 0.15;
+// Combat feel, all in one place (seconds unless noted).
+const FEEL = {
+  hitStop: { blocked: 0.035, light: 0.055, clean: 0.075, heavy: 0.1, ko: 0.16 }, // whole fight freezes on impact
+  flash: 0.09,        // white flash on the body that got hit
+  flashStrength: 0.45, // 0..1 emissive white at the start of the flash
+  buffer: 0.15,       // a strike pressed this long before you're free still comes out
+  telegraph: 0.16,    // CPU wind-up: its gloves glow this long before it throws
+  telegraphColor: 0xff4020,
+};
 const CHECK = { dur: 0.5, lift: 0.32 };   // kick check: the lead shin comes up to meet a low kick
 // Space+W: knees bend and the head drops under hooks; it stays down longer than a slip (dur, held from in to out).
 const DUCK = { drop: 0.28, lean: 0.35, dur: 0.65, in: 0.25, out: 0.7 };
@@ -284,8 +293,10 @@ async function buildFighter(cfg) {
   }
   const f = {
     root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, retargeter,
+    skinMats: [], gloveMat, flashT: 0,
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
+  look.obj.traverse(o => o.isSkinnedMesh && f.skinMats.push(...[o.material].flat()));
   measure(f, hipsName);
   f.debug = createDebug(f, scene);
   f.debug.group.visible = showHitboxes;
@@ -369,10 +380,11 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
-let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0;
+let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0, hitStop = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
 let lastMessage = '';
+const emit = e => { for (const cb of listeners) cb(e); };
 const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
 const sparks = [];
 
@@ -388,7 +400,7 @@ function resetFight() {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
-      check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
+      check: null, parryUntil: 0, guard: 'high', legDamage: 0, buffer: null, windup: null, flashT: 0 });
     const spawn = SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
     f.root.position.set(spawn.x, FLOOR, spawn.z);
     f.root.rotation.y = Math.atan2(-spawn.x, -spawn.z); // face the centre
@@ -562,6 +574,10 @@ function resolveHit(att, def, contact) {
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
+  hitStop = Math.max(hitStop, def.hp <= 0 ? FEEL.hitStop.ko : !clean ? FEEL.hitStop.blocked
+    : mv.heavy ? FEEL.hitStop.heavy : dmg >= 6 ? FEEL.hitStop.clean : FEEL.hitStop.light);
+  if (clean) def.flashT = FEEL.flash;
+  emit({ type: 'hit', target: fighters.indexOf(def), dmg, clean, zone: contact.zone, heavy: !!mv.heavy, point: contact.point.clone() });
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
   def.dodge = null;
@@ -748,7 +764,7 @@ function cpuThink(cpu, you, dt) {
   if (cpu.lastHit && cpu.lastHit !== cpu.comboFrom && !cpu.move && Math.random() < 0.5) {
     cpu.comboFrom = cpu.lastHit;
     const follow = ['cross', 'hook', 'rearHook', 'bodyHook', 'uppercut', 'thighKick'][Math.random() * 6 | 0];
-    if (d < reachOf(cpu, MOVES[follow])) { startMove(cpu, follow); return; }
+    if (d < reachOf(cpu, MOVES[follow])) { windUp(cpu, follow); return; }
   }
   // A tired CPU doesn't back straight onto the fence: it circles toward open space at a safe distance.
   if (cpu.exhausted || cpu.stamina < 20) {
@@ -770,7 +786,12 @@ function cpuThink(cpu, you, dt) {
   const pick = options[Math.random() * options.length | 0];
   const reach = reachOf(cpu, MOVES[pick]);
   cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
-  if (d < reach && Math.random() < 0.8) startMove(cpu, pick);
+  if (d < reach && Math.random() < 0.8) windUp(cpu, pick);
+}
+// The CPU shows what's coming: its gloves heat up for FEEL.telegraph seconds, then the strike starts.
+function windUp(cpu, name) {
+  if (busy(cpu) || !ready(cpu, name)) return;
+  cpu.windup = { name, t: FEEL.telegraph };
 }
 
 function turnTowards(f, yaw, dt) {
@@ -1191,10 +1212,25 @@ function broadcastCamera(you, cpu, dt, grappling) {
 
 // ---------- Simulation ----------
 function simulate(dt) {
+  if (hitStop > 0) { hitStop -= dt; dt = 0; } // everything holds still for a beat on impact; camera shake keeps going
   simTime += dt;
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
-    if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    if (you.buffer && simTime > you.buffer.until) you.buffer = null;
+    if (you.buffer && !busy(you)) { const name = you.buffer.name; you.buffer = null; startMove(you, name); }
+    if (cpu.windup) {
+      cpu.windup.t -= dt;
+      if (busy(cpu) || cpu.down) cpu.windup = null; // got hit or knocked down during the wind-up
+      else if (cpu.windup.t <= 0) { const name = cpu.windup.name; cpu.windup = null; startMove(cpu, name); }
+    }
+    for (const f of fighters) { // white hit flash and the CPU's wind-up glow
+      f.flashT = Math.max(0, f.flashT - dt);
+      const k = FEEL.flashStrength * f.flashT / FEEL.flash;
+      for (const m of f.skinMats) m.emissive.setScalar(k);
+      const glow = f.windup ? 1 - f.windup.t / FEEL.telegraph : 0;
+      f.gloveMat.emissive.setHex(FEEL.telegraphColor).multiplyScalar(glow);
+    }
+    if (!over && !cpu.move?.locked && !cpu.windup) cpuThink(cpu, you, dt);
     updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
       applyIK(you, cpu, dt);
@@ -1259,7 +1295,10 @@ function onKeyDown(e) {
     if (e.code === 'KeyF') startCheck(you);
   } else {
     const strike = strikeFor(e.code);
-    if (strike) startMove(you, strike);
+    if (strike) {
+      if (busy(you) && !over) you.buffer = { name: strike, until: simTime + FEEL.buffer };
+      else startMove(you, strike);
+    }
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter') resetFight();
