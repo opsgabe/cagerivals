@@ -450,7 +450,7 @@ function resetFight() {
     Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {}, knock: V(), poseBlend: null,
-      check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
+      check: null, parryUntil: 0, guard: 'high', legDamage: 0, fenceSide: 0 });
     const spawn = SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
     f.root.position.set(spawn.x, FLOOR, spawn.z);
     f.root.rotation.y = Math.atan2(-spawn.x, -spawn.z); // face the centre
@@ -951,6 +951,8 @@ function updateFighter(f, opp, dt, input) {
   });
   // Near the fence, steps that would push into it are turned along it and angled back toward the centre,
   // so circling (A/D) slides you off the cage and out of the corner instead of pinning you there.
+  // The turn grows across the zone: just inside it a back step still mostly backs up (in the 4.37 m cage
+  // the fighters spawn inside the zone); at the fence the push is turned fully along it.
   const radial = f.root.position.clone().setY(0);
   const r0 = radial.length();
   if (r0 > LIMIT - FENCE_ZONE && moved.lengthSq() > 0 && f.locomotion && f.locomotion !== 'stepFwd' && f.locomotion !== 'runFwd') {
@@ -958,11 +960,19 @@ function updateFighter(f, opp, dt, input) {
     const into = moved.dot(radial);
     if (into > 0) {
       const speed = moved.length();
-      moved.addScaledVector(radial, -into);                         // drop the push into the fence
-      if (moved.lengthSq() < 1e-10) moved.copy(V(-radial.z, 0, radial.x)); // straight back: pick a side
-      const near = (r0 - (LIMIT - FENCE_ZONE)) / FENCE_ZONE;        // 0 entering the zone, 1 at the fence
-      moved.setLength(speed).addScaledVector(radial, -speed * ANGLE_OUT * near);
+      const near = Math.min(1, (r0 - (LIMIT - FENCE_ZONE)) / FENCE_ZONE); // 0 entering the zone, 1 at the fence
+      const along = V(-radial.z, 0, radial.x);
+      const side = moved.dot(along);
+      // Which way to slide: a clear sideways step (A/D) picks it; a straight back step keeps the side it
+      // picked first. Its sideways part is only the stride's sway, which flips sign every step, and
+      // following that made the fighter shuffle left and right in place instead of backing up.
+      if (Math.abs(side) > 0.3 * speed) f.fenceSide = Math.sign(side);
+      else if (!f.fenceSide) f.fenceSide = side < 0 ? -1 : 1;
+      moved.copy(radial).multiplyScalar(into * (1 - near) - speed * ANGLE_OUT * near)
+        .addScaledVector(along, side + f.fenceSide * into * near);
     }
+  } else if (r0 <= LIMIT - FENCE_ZONE) {
+    f.fenceSide = 0;
   }
   // Knockback from a landed strike: most of it in the first few frames, eased out (no teleport).
   if (f.knock.lengthSq() > 1e-8) {
