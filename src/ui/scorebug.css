@@ -12,7 +12,7 @@
      size with the names and the clock stays in the middle of the screen. */
   --cr-scorebug-side: calc(230px * var(--cr-scorebug-scale));
   /* Clear of the HUD's one-line prompt row under the bar. */
-  --cr-scorebug-lift: 34px;
+  --cr-scorebug-lift: calc(34px * var(--cr-scorebug-scale));
   /* Room kept under the bar for the bout tab, whether or not it shows, so
      the bar never moves when the bout text is set or cleared. */
   --cr-scorebug-tab: calc(14px * var(--cr-scorebug-scale));

@@ -59,6 +59,8 @@
 /* Equal outer columns keep the clock centred on the screen whatever the
    names say. Red is always on the left and blue on the right. */
 .cr-hud-top {
+  /* The HUD size setting (main.js sets --cr-hud-scale: 0.85, 1 or 1.15). */
+  zoom: var(--cr-hud-scale, 1);
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -449,6 +451,7 @@
 /* One short line of keys the page chose, e.g. Esc pause and Q jab. It fades
    out once the fight has run a while and comes back on pause. */
 .cr-hud-prompts {
+  zoom: var(--cr-hud-scale, 1);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -491,9 +494,16 @@
   text-align: center;
 }
 
-/* Narrow screens keep the first four. */
+/* Narrow screens keep the first four, a phone held upright the first three,
+   so the line never wraps under the scorebug. */
 @media (max-width: 600px) {
   .cr-hud-prompt:nth-child(n+5) {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .cr-hud-prompt:nth-child(n+4) {
     display: none;
   }
 }

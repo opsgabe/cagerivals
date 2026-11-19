@@ -46,6 +46,12 @@ const SEGMENTS = {
     // (a 1x screen never goes above 1x), so the hint names both.
     describe: (effective) => (Number.isFinite(effective.pixelRatio) && effective.pixelRatio > 0 ? `${formatRatio(effective.pixelRatio)} on this screen` : ''),
   },
+  hudSize: {
+    label: 'HUD size',
+    hint: 'Size of the health bars, the scorebug and the key hints in a fight.',
+    auto: null, // no automatic choice: the hint always shows
+    describe: () => '',
+  },
   reduceMotion: {
     label: 'Reduce motion',
     hint: 'Turns off menu and HUD animations and transitions.',
@@ -201,7 +207,7 @@ export function createSettings(parent, { preferences, effective, onChange, onRes
   const graphics = section('Graphics');
   graphics.append(quality.row, segments.glow.row, segments.shadows.row, segments.resolution.row, counter.row);
   const interfaceSection = section('Interface');
-  interfaceSection.append(segments.reduceMotion.row);
+  interfaceSection.append(segments.hudSize.row, segments.reduceMotion.row);
 
   const storageNote = el('p', 'cr-settings-note', NO_STORAGE_NOTE);
   storageNote.hidden = true;

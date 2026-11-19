@@ -20,6 +20,7 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   resolution: 'auto',       // 'auto' | '1' | '1.5' | '2'   cap on device pixel ratio; auto = the tier's cap
   frameCounter: false,
   reduceMotion: 'system',   // 'system' | 'on' | 'off'
+  hudSize: 'normal',        // 'small' | 'normal' | 'large'   fight HUD and scorebug
 });
 
 // Allowed values per setting, as [value, label] pairs in the order the
@@ -33,6 +34,7 @@ export const PREFERENCE_CHOICES = deepFreeze({
   shadows: ON_OFF.map((pair) => [...pair]),
   resolution: [['auto', 'Automatic'], ['1', '1x'], ['1.5', '1.5x'], ['2', '2x']],
   reduceMotion: [['system', 'Follow system'], ['on', 'On'], ['off', 'Off']],
+  hudSize: [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']],
 });
 
 function deepFreeze(value) {

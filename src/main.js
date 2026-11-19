@@ -258,11 +258,21 @@ function applyMotionPreference(prefs) {
   else root.dataset.reduceMotion = String(prefs.reduceMotion === 'on');
 }
 
+// HUD size: the scorebug has its own scale; the HUD's bars and key line
+// follow a page-wide value the HUD styles read.
+const HUD_SCALES = { small: 0.85, normal: 1, large: 1.15 };
+function applyHudSize(prefs) {
+  const scale = HUD_SCALES[prefs.hudSize] ?? 1;
+  document.documentElement.style.setProperty('--cr-hud-scale', String(scale));
+  scorebug.setScale(scale);
+}
+
 // Applies only what changed from `before`, so a URL override (?bloom=, ?fps=)
 // holds until the player changes that same setting.
 function applyPreferences(prefs, before) {
   const changed = (key) => !before || before[key] !== prefs[key];
   if (changed('reduceMotion')) applyMotionPreference(prefs);
+  if (changed('hudSize')) applyHudSize(prefs);
   if (changed('glow')) postFx.enabled = choose(prefs.glow, tier.bloom);
   const shadows = choose(prefs.shadows, tier.shadows);
   if (changed('shadows') && renderer.shadowMap.enabled !== shadows) {
@@ -355,6 +365,7 @@ for (const problem of checkControls(fightSource.controls)) console.warn(`[shell]
 const menu = createMenu(ui, roster);
 const hud = createHud(ui);
 const scorebug = createScorebug(ui);
+applyHudSize(preferences);
 // One clock on screen: the scorebug's. The HUD keeps its bars and messages,
 // and the result panel says the round and time once the fight is over.
 hud.setClock(false);
