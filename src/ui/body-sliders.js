@@ -17,6 +17,9 @@
 // 'change': when a slider is let go or moved with a key, and after a preset or
 // Reset, which also send a bubbling 'change' from the section so listeners on
 // the page around it hear about it the same way as a picker change.
+// onChange(shape, { slider }) says which: slider is true for a slider's own
+// 'change' (a key step can come many times a second) and false for a preset
+// or Reset.
 
 import {
   SHAPE_KEYS, SHAPE_MAX, SHAPE_MIN, SHAPE_SLIDERS, cleanShape,
@@ -93,7 +96,7 @@ function button(className, text) {
  * @param {string} options.cornerLabel  'Red', 'Blue' or 'Your', for the presets' group name
  * @param {string[]} options.keys       roster.shape
  * @param {unknown} [options.initial]   the shape to start from; missing is stock
- * @param {(shape: object|null) => void} [options.onChange]
+ * @param {(shape: object|null, how: { slider: boolean }) => void} [options.onChange]
  */
 export function createBodySection({ idPrefix, cornerLabel, keys, initial = null, onChange } = {}) {
   const shown = shapeKeysFor(keys);
@@ -101,11 +104,14 @@ export function createBodySection({ idPrefix, cornerLabel, keys, initial = null,
   const element = el('details', 'cr-body');
   const summary = el('summary', 'cr-body-summary');
   const summaryText = el('span', 'cr-body-summary-text');
+  summaryText.id = `${idPrefix}-summary`;
   const state = el('span', 'cr-body-state');
-  const dot = el('span', 'cr-body-dot', ' · ');
-  dot.setAttribute('aria-hidden', 'true');
-  summaryText.append(el('span', 'cr-body-title', 'Body'), dot, state);
+  // Read out like the corner headings ('Body · Lean'): the dot is the only
+  // space between the two words, so it must not be hidden.
+  summaryText.append(el('span', 'cr-body-title', 'Body'), el('span', 'cr-body-dot', ' · '), state);
   summary.append(summaryText);
+  // The group a screen reader enters when the section is open.
+  element.setAttribute('aria-labelledby', summaryText.id);
 
   const presets = el('div', 'cr-body-presets');
   presets.setAttribute('role', 'group');
@@ -155,8 +161,8 @@ export function createBodySection({ idPrefix, cornerLabel, keys, initial = null,
 
   // A key press or release on a slider already fires 'change' and bubbles
   // here; presets and Reset send their own.
-  element.addEventListener('change', () => {
-    if (onChange) onChange(get());
+  element.addEventListener('change', (event) => {
+    if (onChange) onChange(get(), { slider: event.target !== element });
   });
 
   function get() {

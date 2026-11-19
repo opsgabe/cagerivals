@@ -64,6 +64,9 @@ const RULES = [
 const COLOUR = /^#[0-9a-f]{3,8}$/i;
 const COPIED_MS = 1600;
 const TICK_MS = 250;
+// How long the body sliders rest after a key step or a release before the
+// shape is sent. Held arrow keys repeat faster than this.
+const SHAPE_SEND_MS = 250;
 
 // Each lobby on the page gets its own number so ids never clash.
 let lobbyCount = 0;
@@ -355,18 +358,21 @@ export function createLobby(parent, {
     fields.append(field);
     selects[picker.key] = select;
   }
-  // The body sliders, the same section as in the setup menu. Sent only when
-  // a slider is let go (or a preset picked), never while dragging, so the
-  // room is not flooded and ready is not cleared on every step.
+  // The body sliders, the same section as in the setup menu. Every send is a
+  // whole fighter command and clears ready, so nothing is sent while a slider
+  // moves: a release or a key step waits SHAPE_SEND_MS, and only the shape the
+  // sliders rest on is sent. Presets and Reset send at once, and so does
+  // leaving the section with a send still waiting.
   const body = shapeKeys.length > 0 ? createBodySection({
     idPrefix: `${uid}-body`,
     cornerLabel: 'Your',
     keys: shapeKeys,
-    onChange: (shape) => sendShape(shape),
+    onChange: (shape, { slider } = {}) => (slider ? queueShape() : sendShape()),
   }) : null;
   // True between a drag's first 'input' and its 'change', so a snapshot that
   // arrives meanwhile does not pull the slider out from under the pointer.
   let bodyDragging = false;
+  let shapeTimer = 0;  // a shape send waiting for the sliders to rest
   if (body) {
     body.element.addEventListener('input', () => { bodyDragging = true; });
     // A drag that ends where it started sends no 'change', so letting go or
@@ -374,6 +380,9 @@ export function createLobby(parent, {
     for (const type of ['change', 'pointerup', 'focusout']) {
       body.element.addEventListener(type, () => { bodyDragging = false; });
     }
+    body.element.addEventListener('focusout', (event) => {
+      if (!body.element.contains(event.relatedTarget)) flushShape();
+    });
   }
   const hasEditor = pickers.length > 0 || Boolean(body);
   // What is wrong with the fighter under this room's rules, if anything.
@@ -471,6 +480,7 @@ export function createLobby(parent, {
   let view = { selfId: null, practiceAvailable: false };
   let busy = null;
   let pendingFighter = null;  // sent to the service, not yet seen in a snapshot
+  let fighterRuns = 0;        // fighter commands that are not answered yet
   let pendingRules = {};
   let tickTimer = 0;
   let announceTimer = 0;
@@ -501,16 +511,42 @@ export function createLobby(parent, {
       const choice = { ...(myFighter() ?? {}) };
       for (const [k, s] of Object.entries(selects)) choice[k] = s.value;
       choice[key] = select.value;
+      // A shape still waiting goes with this command rather than after it.
+      if (shapeTimer) {
+        cancelShape();
+        const shape = body.get();
+        saveShape('online', shape);
+        choice.shape = shape ?? undefined;
+      }
       pendingFighter = choice;
       emit('fighterChange', choice);
       update();
     });
   }
 
-  // `shape` is always in the choice, undefined for the stock body, so the
-  // pending check in render() compares it too.
-  function sendShape(shape) {
-    if (locked() || !self()) return;
+  function cancelShape() {
+    clearTimeout(shapeTimer);
+    shapeTimer = 0;
+  }
+
+  // Waits again while another slider is being dragged, so a half-dragged
+  // value is never sent.
+  function queueShape() {
+    clearTimeout(shapeTimer);
+    shapeTimer = setTimeout(() => (bodyDragging ? queueShape() : sendShape()), SHAPE_SEND_MS);
+  }
+
+  function flushShape() {
+    if (shapeTimer) sendShape();
+  }
+
+  // The shape the sliders show now. `shape` is always in the choice,
+  // undefined for the stock body, so the pending check in render() compares
+  // it too.
+  function sendShape() {
+    cancelShape();
+    if (!body || locked() || !self()) return;
+    const shape = body.get();
     saveShape('online', shape);
     const choice = { ...(myFighter() ?? {}), shape: shape ?? undefined };
     pendingFighter = choice;
@@ -804,7 +840,11 @@ export function createLobby(parent, {
       if (select.disabled !== locked()) select.disabled = locked();
     }
     if (body) {
-      if (pendingFighter === null && !bodyDragging) body.set(fighter.shape);
+      // Not while the player is moving a slider, a send waits, or a fighter
+      // command is out: the room still holds an older shape then, and the
+      // answer to an earlier command would pull the sliders back.
+      const held = bodyDragging || shapeTimer !== 0 || busy === 'fighter';
+      if (pendingFighter === null && !held) body.set(fighter.shape);
       body.setDisabled(locked());
     }
     setAttr(editor, 'aria-busy', busy === 'fighter' ? 'true' : null);
@@ -997,6 +1037,7 @@ export function createLobby(parent, {
     const before = room;
     view = { selfId, practiceAvailable: Boolean(practiceAvailable) };
     if (!sameRoom) {
+      cancelShape();
       pendingFighter = null;
       pendingRules = {};
       notice.textContent = '';
@@ -1034,7 +1075,12 @@ export function createLobby(parent, {
 
   function setBusy(action) {
     const was = busy;
-    busy = action || null;
+    // Fighter commands can overlap (a guest's go to the host and back while
+    // the player keeps choosing), so the lobby stays busy with them until
+    // the last one is answered, not the first.
+    if (action === 'fighter') fighterRuns += 1;
+    else if (!action && was === 'fighter') fighterRuns = Math.max(0, fighterRuns - 1);
+    busy = action || (fighterRuns > 0 ? 'fighter' : null);
     element.classList.toggle('is-busy', busy !== null);
     // When a fighter or rules change is answered, show what the room holds.
     if (was === 'fighter' && busy !== 'fighter') pendingFighter = null;
@@ -1067,6 +1113,7 @@ export function createLobby(parent, {
       if (element.contains(document.activeElement)) document.activeElement.blur();
       element.hidden = true;
       fallback.hidden = true;
+      cancelShape();
       clearTimeout(announceTimer);
       live.textContent = '';
       syncTicker();
@@ -1098,6 +1145,7 @@ export function createLobby(parent, {
     dispose() {
       clearInterval(tickTimer);
       tickTimer = 0;
+      cancelShape();
       clearTimeout(announceTimer);
       for (const timer of copiedTimers.values()) clearTimeout(timer);
       element.remove();
