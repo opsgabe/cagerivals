@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!-- Open via the dev server (http://localhost:8123/repo/tools/shorts-test.html). Fight shorts on one fighter, posed
-     like fight.js poses it. ?pose=idle|stance|kick|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
+     like fight.js poses it. ?pose=idle|stance|guard|kick|kickMid|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
      ?weight=Lightweight|Middleweight|Heavyweight ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
-     ?paint=1 (keep the painted shorts, in red) · drag to orbit · Space pauses. -->
+     ?paint=1 (keep the painted shorts, in red) ?poke=1 (count skin showing through) · drag to orbit · Space pauses. -->
 <meta charset="utf-8"><title>Fight shorts test</title>
 <script type="importmap">
 { "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
@@ -26,11 +26,14 @@ const q = new URLSearchParams(location.search), V = (x = 0, y = 0, z = 0) => new
 const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
 const WEIGHTS = { Lightweight: 0.3, Middleweight: 0.55, Heavyweight: 0.9 };
 // The same clips fight.js plays (its CLIPS paths); stance: the widest point of a side step.
-const CLIPS = { idle: 'stance/Fighting_Idle', stance: 'footwork/Medium_Left_Side_Step', kick: 'kick/Pontera', knee: 'kick/Illegal_Knee', crouch: 'grapple/Double_Leg_Takedown_-_Attacker' };
+const CLIPS = {
+  idle: 'stance/Fighting_Idle', stance: 'footwork/Medium_Left_Side_Step', guard: 'block/Standing_Block_Idle', kick: 'kick/Pontera',
+  kickMid: 'kick/Pontera', knee: 'kick/Illegal_Knee', crouch: 'grapple/Double_Leg_Takedown_-_Attacker',
+};
 // fight.js's BULK and bulkUp (not exported), so the bodies are as thick as in a fight.
 const BULK = {
-  Spine: 1.15, Spine1: 1.3, Spine2: 1.38, Neck: 1.5, LeftShoulder: 1.3, RightShoulder: 1.3,
-  LeftArm: 1.5, RightArm: 1.5, LeftForeArm: 1.35, RightForeArm: 1.35, LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
+  Spine: 1.08, Spine1: 1.12, Spine2: 1.12, Neck: 1.1, LeftShoulder: 1.05, RightShoulder: 1.05,
+  LeftArm: 1.25, RightArm: 1.25, LeftForeArm: 1.2, RightForeArm: 1.2, LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
 };
 const boneKey = b => b.name.replace(/^mixamorig:?/, '').replace(/^.*:/, '');
 function bulkUp(mesh, amount) {
@@ -102,14 +105,15 @@ const fit = clip => new THREE.AnimationClip(clip.name, clip.duration, clip.track
 const mixer = new THREE.AnimationMixer(obj), actions = Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, mixer.clipAction(fit(c))]));
 const at = (k, t) => { mixer.stopAllAction(); const a = actions[k].play(); a.time = t; mixer.update(0); root.updateMatrixWorld(true); retarget(retargeter); };
 const w = n => bones[n].getWorldPosition(V());
-// The frame each pose shows: the kick at full extension, the knee at its highest, the crouch at its lowest.
-const pick = { idle: () => 0, stance: () => w('LeftFoot').distanceTo(w('RightFoot')), kick: () => w('RightFoot').y, knee: () => w('RightLeg').y, crouch: () => -w('Hips').y };
+// The frame each pose shows: the kick at full extension (kickMid: halfway there), the knee at its highest, the crouch at its lowest.
+const pick = { idle: () => 0, guard: () => 0, kickMid: () => 0, stance: () => w('LeftFoot').distanceTo(w('RightFoot')), kick: () => w('RightFoot').y, knee: () => w('RightLeg').y, crouch: () => -w('Hips').y };
 const best = {};
 for (const k of Object.keys(CLIPS)) {
   let top = -Infinity, bt = 0; const d = clips[k].duration * (k === 'crouch' ? 0.5 : 1);
   for (let i = 0; i <= 60; i++) { at(k, d * i / 60); const s = pick[k](); if (s > top) { top = s; bt = d * i / 60; } }
   best[k] = bt;
 }
+best.kickMid = best.kick / 2;
 let pose = CLIPS[q.get('pose')] ? q.get('pose') : 'idle', time = q.get('t') ? Number(q.get('t')) : best[pose], paused = !!q.get('t') || pose !== 'idle';
 at(pose, time);
 
@@ -121,26 +125,55 @@ function setView(v = q.get('view') ?? '34') {
 }
 setView();
 
-// Skin through cloth: body vertices under the shorts that end up outside the cloth (along its normal).
-function poke() {
-  const g = shorts.mesh.geometry, n = g.attributes.position.count, cloth = [], v = V();
-  for (let i = 0; i < n; i++) cloth.push(shorts.mesh.getVertexPosition(i, V()).applyMatrix4(shorts.mesh.matrixWorld));
-  const tmp = new THREE.BufferGeometry().setFromPoints(cloth); tmp.setIndex(g.index); tmp.computeVertexNormals();
-  const nr = tmp.attributes.normal, { NR, NC, wall } = shorts.mesh.userData;
-  const edge = i => { const k = i % (NR * NC), j = Math.floor(k / NC), c = k % NC; return wall[k] || j <= 1 || j >= NR - 2 || c <= 1 || c >= NC - 2; };
-  const bp = look.mesh.geometry.attributes.position, zone = shorts.mesh.userData.zone;
-  let bad = 0, worst = 0, checked = 0;
-  for (let i = 0; i < bp.count; i += 3) {
-    if (!zone[i]) continue;
-    look.mesh.getVertexPosition(i, v).applyMatrix4(look.mesh.matrixWorld);
-    let best = Infinity, bi = -1;
-    for (let k = 0; k < n; k++) { const d = cloth[k].distanceToSquared(v); if (d < best) { best = d; bi = k; } }
-    if (best > 0.08 * 0.08 || edge(bi)) continue;
-    checked++;
-    const out = v.clone().sub(cloth[bi]).dot(V().fromBufferAttribute(nr, bi));
-    if (out > 0.003) { bad++; worst = Math.max(worst, out); }
+// Skin through cloth: the body under the shorts (in the bind pose, slits excepted, one vertex ring in from its edge)
+// drawn pure red, everything else black, the shorts blue with their waist and leg openings capped (looking into
+// them is not skin poking through), from 24 directions around the hips. poking: red pixels in sight, over all
+// views; views: how many show any.
+let zoneColors = null;
+function poke({ size = 320, dist = 1.6, show = null } = {}) {   // show: leave view #show on screen (-1 - #: that view as drawn)
+  const body = look.mesh, g = body.geometry, zone = shorts.mesh.userData.zone;
+  if (!zoneColors) {
+    const n = g.attributes.position.count, pos = g.attributes.position, ix = k => (g.index ? g.index.getX(k) : k), drop = new Set();
+    const key = i => `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;  // split vertices share a spot
+    for (let t = 0; t < (g.index ? g.index.count : n); t += 3) {   // erode: any vertex next to an uncovered one drops out
+      const v = [ix(t), ix(t + 1), ix(t + 2)];
+      if (v.some(i => !zone[i])) v.forEach(i => drop.add(key(i)));
+    }
+    zoneColors = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    for (let i = 0; i < n; i++) zoneColors.setX(i, zone[i] && !drop.has(key(i)) ? 1 : 0);
   }
-  return { checked, poking: bad, worstMm: +(worst * 1000).toFixed(1) };
+  const hidden = [], mats = [body.material, shorts.mesh.material], bg = scene.background, env = scene.environment, tm = renderer.toneMapping;
+  scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine) && o !== body && o !== shorts.mesh && o.visible) { o.visible = false; hidden.push(o); } });
+  g.setAttribute('color', zoneColors);
+  body.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+  shorts.mesh.material = new THREE.MeshBasicMaterial({ color: '#0000ff', side: THREE.DoubleSide });
+  scene.background = new THREE.Color('#000'); scene.environment = null; renderer.toneMapping = THREE.NoToneMapping;
+  const { NR, NC } = shorts.mesh.userData, ring = [], at = i => shorts.mesh.getVertexPosition(i, V()).applyMatrix4(shorts.mesh.matrixWorld);
+  for (let side = 0; side < 2; side++) for (const j of [0, NR - 1]) {
+    const loop = Array.from({ length: NC }, (_, c) => at(side * NR * NC + j * NC + c)), mid = loop.reduce((a, p) => a.add(p), V()).multiplyScalar(1 / NC);
+    for (let c = 0; c < NC - 1; c++) ring.push(mid, loop[c], loop[c + 1]);
+  }
+  const cap = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(ring), shorts.mesh.material);
+  scene.add(cap);
+  const rt = new THREE.WebGLRenderTarget(size, size), cam = new THREE.PerspectiveCamera(30, 1, 0.05, 20), px = new Uint8Array(size * size * 4);
+  const c = look.bones.pelvis.getWorldPosition(V());
+  let poking = 0, views = 0, view = 0;
+  const counts = [];
+  for (const el of [-10, 20, 50]) for (let az = 0; az < 360; az += 45) {
+    const e = THREE.MathUtils.degToRad(el), a = THREE.MathUtils.degToRad(az + (el === 20 ? 22.5 : 0));
+    cam.position.set(c.x + dist * Math.cos(e) * Math.sin(a), c.y + dist * Math.sin(e), c.z + dist * Math.cos(e) * Math.cos(a)); cam.lookAt(c);
+    if (show !== null && view++ === (show < 0 ? -show - 1 : show)) { camera.position.copy(cam.position); controls.target.copy(c); controls.update(); renderer.setAnimationLoop(null); if (show >= 0) { renderer.setRenderTarget(null); renderer.render(scene, camera); return { counts }; } break; }
+    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+    let k = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 230 && px[i + 2] < 40) k++;
+    poking += k; views += k > 0; counts.push(k);
+  }
+  renderer.setRenderTarget(null); rt.dispose(); scene.remove(cap); cap.geometry.dispose();
+  body.material.dispose(); shorts.mesh.material.dispose(); [body.material, shorts.mesh.material] = mats; g.deleteAttribute('color');
+  scene.background = bg; scene.environment = env; renderer.toneMapping = tm;
+  for (const o of hidden) o.visible = true;
+  if (show !== null && show < 0) renderer.render(scene, camera);
+  return { poking, views, counts };
 }
 
 const info = document.getElementById('info');
@@ -150,7 +183,7 @@ function report() {
   return { pose, time: +time.toFixed(2), shortsTriangles: shorts.triangles, shortsDrawCalls: 1, sceneCalls: calls, sceneTriangles: all, ...(q.get('poke') ? poke() : {}) };
 }
 const r0 = report();
-info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, 1 draw call` + (r0.poking !== undefined ? `\npoke: ${r0.poking}/${r0.checked} worst ${r0.worstMm} mm` : '');
+info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, 1 draw call` + (r0.poking !== undefined ? `\npoke: ${r0.poking} px in ${r0.views} of 24 views` : '');
 window.shortsTest = { THREE, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
 document.getElementById('pause').onclick = () => { paused = !paused; };
 addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });

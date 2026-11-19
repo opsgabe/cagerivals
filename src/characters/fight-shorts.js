@@ -233,7 +233,12 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   const W = Array.from({ length: NR * NC }, () => [0, 0, 0, 0]);
   if (pts) {
     const cell = M(0.05), grid = new Map(), gk = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
-    for (const p of pts) { if (p.x < -M(0.005)) continue; const k = gk(p.x, p.y, p.z);   // the left panel copies the left side if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); }
+    for (const p of pts) {                          // the left panel copies the left side
+      if (p.x < -M(0.005)) continue;
+      const k = gk(p.x, p.y, p.z);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(p);
+    }
     for (let i = 0; i < P.length; i++) {
       const p = P[i], cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell), near = [];
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
@@ -257,11 +262,17 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
       for (let k = 0; k < 4; k++) w[k] = 0.5 * prev[j * NC + c][k] + 0.5 * nb.reduce((s, [a, b]) => s + prev[a * NC + b][k], 0) / nb.length;
     }
   }
+  // Down the leg the tube belongs to its own thigh: the other thigh's pull (smoothed in from the crotch) fades out.
+  for (let j = 0; j < NR; j++) {
+    if (rows[j].kind !== 'leg') continue;
+    const f = smoothstep(rows[j].t, 0, 1);
+    for (let c = 0; c < NC; c++) { const w = W[j * NC + c], d = w[3] * f; w[3] -= d; w[2] += d; }
+  }
   // The side seam's two edges and the midline must move as one: share their weights.
   for (let j = 0; j < NR; j++) {
     const a = W[j * NC], b = W[j * NC + COLS];
     for (let k = 0; k < 4; k++) a[k] = b[k] = (a[k] + b[k]) / 2;
-    for (const c of seams) if (P[j * NC + c].x < M(0.001) && P[j * NC + c].y >= yGus - M(0.001)) { const w = W[j * NC + c]; w[2] = w[3] = (w[2] + w[3]) / 2; }
+    for (let c = 0; c < NC; c++) if (P[j * NC + c].x < M(0.001) && P[j * NC + c].y >= yGus - M(0.001)) { const w = W[j * NC + c]; w[2] = w[3] = (w[2] + w[3]) / 2; }
   }
 
   // Both panels in one geometry: the right one is the left mirrored, with its thigh weights swapped.
@@ -314,7 +325,10 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   mesh.name = 'fight-shorts'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
   mesh.bind(r.skeleton, new THREE.Matrix4());       // vertices are in bind space already
   const group = new THREE.Group(); group.name = 'fight-shorts'; group.add(mesh);
-  mesh.userData = { NR, NC, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(CUT.slit + 0.02)), wall: P.map(p => p.x < M(0.001)) };
+  mesh.userData = { NR, NC, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(0.025), v => {
+    const l = legAt(v.y);                           // the slits leave the side of the thigh open
+    return v.y < yHem + M(CUT.slit + 0.02) && Math.abs(Math.atan2(v.z - l.cz, Math.abs(v.x) - l.cx)) < 0.7;
+  }) };
 
   // Tuck the body in under the cloth so skin can't push through it in deep hip bends.
   const restore = tuck && body ? tuckBody(body, r, frame, { yTop: yBand, yLow: yHem + M(CUT.slit) + M(0.03), depth: M(0.012) }) : null;
@@ -329,9 +343,9 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
 }
 
 // Which body vertices the shorts cover (for tests).
-function underShorts(body, frame, top, low) {
+function underShorts(body, frame, top, low, open) {
   const pos = body.geometry.attributes.position, out = new Uint8Array(pos.count), v = V();
-  for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix).applyMatrix4(frame.toLocal); out[i] = v.y < top && v.y > low ? 1 : 0; }
+  for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix).applyMatrix4(frame.toLocal); out[i] = v.y < top && v.y > low && !open(v) ? 1 : 0; }
   return out;
 }
 
