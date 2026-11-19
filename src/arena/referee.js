@@ -1,8 +1,10 @@
-// The referee in the cage. A posed figure from the arena's own figure baker
-// (people-bake.js, poses in referee-poses.js), not a gameplay character: he
-// glides about the mat and snaps or blends between a few baked poses. One
-// mesh, one material, one draw call (plus a shadow pass when the tier has
-// shadows).
+// The referee in the cage. On the high and medium tiers he is built from the
+// fighters' own character kit (referee-body.js): dressed in a black shirt and
+// dark trousers, walking with his legs and idling on his feet, with his
+// signals laid over that as bone poses. On the lite tier, or when that body
+// cannot load, he is the cheaper posed figure from the arena's figure baker
+// (people-bake.js, poses in referee-poses.js): one mesh that glides about the
+// mat and blends between a few baked poses, one draw call.
 //
 //   const referee = createReferee({ arena, tier })   // loads in the background
 //   await referee.ready                               // never rejects
@@ -14,6 +16,7 @@
 //
 // `arena` needs bounds ({ inradius, floorY }) and spawnPoints ({ red, blue }).
 // `tier` is an entry of TIERS in src/quality.js or its label; null is 'high'.
+// `figure` picks the body: 'kit' or 'baked'; by default the tier decides.
 //
 // view = {
 //   phase: 'loading' | 'fight' | 'knockdown' | 'ko' | 'over' | 'break',
@@ -22,17 +25,20 @@
 //   roundJustStarted, roundJustEnded,                    true for one frame
 //   camera,                    optional: the camera drawing the frame (an
 //                              Object3D, or { x, z }); he keeps to its far side
+//                              and out of its line to the fighters
 // }
 // Without fighter positions he keeps to a fixed spot by the fence, facing the
 // centre, and still changes pose with the fight.
 //
-// Creating him bakes eleven poses on the main thread (tens to a few hundred
-// milliseconds on slow graphics), so create him on a loading or walkout
-// screen, not on a live fight frame, and keep him across rematches (reset()).
+// Creating him loads and sets up a character (or bakes eleven poses) on the
+// main thread, tens to a few hundred milliseconds, so create him on a loading
+// or walkout screen, not on a live fight frame, and keep him across rematches
+// (reset()).
 
 import * as THREE from 'three';
 import { loadCharacter } from './people-bake.js';
 import { bakeReferee } from './referee-poses.js';
+import { loadRefereeBody } from './referee-body.js';
 import { TIERS } from '../quality.js';
 
 const MODELS = ['Character_Male_36', 'Character_Male_40', 'Character_Male_34'];
@@ -53,6 +59,9 @@ const START_CLOSE = 1.5; // a fighter this near the centre is already fighting
 const SIDE_SWITCH = 4; // cost of crossing to the fighters' other side: more than any camera preference
 const PAIR = 1.2; // fighters closer than 2 * CLEAR + PAIR are walked round as one
 const SEPARATE_HOLD = 1.6; // seconds in the centre at the bell before he walks off
+const HEADING = { speed: 0.8, far: 1.0 }; // faster than this (m/s), with the goal further than this (m), he faces where he walks
+const SIGHT = 0.5; // a watch spot this near the camera's line to the fighters, on the camera's side, blocks the view
+const HEIGHT = 1.78; // metres, the character body
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -65,7 +74,7 @@ function tierOf(tier) {
   return tier ?? TIERS.high;
 }
 
-export function createReferee({ arena, tier = null, models = MODELS } = {}) {
+export function createReferee({ arena, tier = null, models = MODELS, figure: wanted = null } = {}) {
   if (!arena?.bounds || !arena.spawnPoints?.red || !arena.spawnPoints?.blue) {
     throw new Error('The referee needs an arena with bounds and spawn points.');
   }
@@ -82,13 +91,7 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
 
   const group = new THREE.Group();
   group.name = 'referee';
-  let mesh = null;
-  let poses = null;
-  let display = null; // the blended geometry, when poses blend
-  let fromPos = null;
-  let fromNormal = null;
-  let owned = [];
-  let triangles = 0;
+  let figure = null; // what draws him: { kind, object, setPose, step, triangles, drawCalls, dispose }
   let loaded = false;
   let shown = true;
   let disposed = false;
@@ -102,8 +105,7 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
   let actTime = 0;
   let held = 0; // time spent at the goal in the current act
   let pose = 'stand';
-  let blend = 1;
-  let blendTime = BLEND;
+  let yawRate = 0;
   let fenceSide = 1;
   let watchSide = 1;
   let watchTurn = 0;
@@ -113,7 +115,61 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
   let fresh = true; // the first update after reset() may move him clear at once
 
   // ---- loading ----
+  const kitFirst = wanted ? wanted === 'kit' : !lite;
   const ready = (async () => {
+    let made = null;
+    if (kitFirst) {
+      try {
+        made = await kitFigure();
+      } catch (error) {
+        console.warn(`[referee] the character body did not load, using the baked figure: ${error?.message ?? error}`);
+      }
+    }
+    if (!made && !disposed) made = await bakedFigure();
+    if (!made) return false;
+    if (disposed) {
+      made.dispose();
+      return false;
+    }
+    figure = made;
+    figure.object.name = 'referee-body';
+    group.add(figure.object);
+    figure.setPose(pose, 0);
+    loaded = true;
+    group.visible = shown;
+    place();
+    figure.step(0, { vx: 0, vz: 0, yaw, yawRate: 0 });
+    return true;
+  })().catch((error) => {
+    console.warn(`[referee] could not be built: ${error?.message ?? error}`);
+    return false;
+  });
+  group.visible = false;
+
+  // The character kit's body, moved by a hidden animation rig.
+  async function kitFigure() {
+    const body = await loadRefereeBody({ height: HEIGHT, shadows: quality.shadows !== false });
+    body.object.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true; // high and medium; only drawn where the tier has a shadow map
+      o.receiveShadow = quality.shadows !== false;
+    });
+    return {
+      kind: 'kit',
+      object: body.object,
+      triangles: body.triangles,
+      drawCalls: body.drawCalls,
+      setPose: (name, seconds) => body.setPose(name, seconds),
+      step: (dt, motion) => body.update(dt, motion),
+      dispose: () => body.dispose(),
+    };
+  }
+
+  // The baked figure: every pose is baked once to static geometry, and one
+  // display geometry that the poses are copied into is drawn, so only one pose
+  // is ever on the GPU and a pose change uploads nothing new. Lite snaps from
+  // pose to pose; the others blend.
+  async function bakedFigure() {
     let character = null;
     for (const name of models) {
       try {
@@ -123,94 +179,90 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
         console.warn(`[referee] ${name} did not load: ${error?.message ?? error}`);
       }
     }
-    if (!character || disposed) return false;
+    if (!character || disposed) return null;
     const baked = bakeReferee(character, { textureSize: lite ? 256 : 512 });
     const map = baked.texture;
     const material = lite
       ? new THREE.MeshLambertMaterial({ map, vertexColors: true })
       : new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.82, metalness: 0 });
-    poses = baked.poses;
-    triangles = baked.triangles;
-    owned = [...Object.values(poses), map, material];
-    if (disposed) {
-      for (const item of owned) item.dispose();
-      return false;
+    const poses = baked.poses;
+    let current = 'stand';
+    const first = poses[current];
+    const display = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal']) {
+      const attribute = new THREE.BufferAttribute(first.attributes[name].array.slice(), 3);
+      attribute.setUsage(THREE.DynamicDrawUsage);
+      display.setAttribute(name, attribute);
     }
-    // Every tier draws one display geometry that the poses are copied into, so
-    // only one pose is ever on the GPU and a pose change uploads nothing new.
-    {
-      const first = poses[pose];
-      display = new THREE.BufferGeometry();
-      for (const name of ['position', 'normal']) {
-        const attribute = new THREE.BufferAttribute(first.attributes[name].array.slice(), 3);
-        attribute.setUsage(THREE.DynamicDrawUsage);
-        display.setAttribute(name, attribute);
-      }
-      display.setAttribute('uv', first.attributes.uv);
-      display.setAttribute('color', first.attributes.color);
-      display.setIndex(first.index);
-      const box = new THREE.Box3();
-      for (const geometry of Object.values(poses)) box.union(geometry.boundingBox);
-      display.boundingBox = box;
-      display.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-      fromPos = new Float32Array(first.attributes.position.array.length);
-      fromNormal = new Float32Array(fromPos.length);
-      owned.push(display);
-      mesh = new THREE.Mesh(display, material);
-    }
-    mesh.name = 'referee-body';
+    display.setAttribute('uv', first.attributes.uv);
+    display.setAttribute('color', first.attributes.color);
+    display.setIndex(first.index);
+    const box = new THREE.Box3();
+    for (const geometry of Object.values(poses)) box.union(geometry.boundingBox);
+    display.boundingBox = box;
+    display.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const fromPos = new Float32Array(first.attributes.position.array.length);
+    const fromNormal = new Float32Array(fromPos.length);
+    const owned = [...Object.values(poses), map, material, display];
+    const mesh = new THREE.Mesh(display, material);
     mesh.castShadow = quality.shadows !== false;
     mesh.receiveShadow = false;
-    group.add(mesh);
-    loaded = true;
-    group.visible = shown;
-    place();
-    return true;
-  })().catch((error) => {
-    console.warn(`[referee] could not be built: ${error?.message ?? error}`);
-    return false;
-  });
-  group.visible = false;
+    let blend = 1;
+    let blendTime = BLEND;
+
+    const copyPose = (k) => {
+      const target = poses[current];
+      const p = display.attributes.position;
+      const n = display.attributes.normal;
+      if (k >= 1) {
+        p.array.set(target.attributes.position.array);
+        n.array.set(target.attributes.normal.array);
+      } else {
+        const tp = target.attributes.position.array;
+        const tn = target.attributes.normal.array;
+        for (let i = 0; i < tp.length; i++) {
+          p.array[i] = fromPos[i] + (tp[i] - fromPos[i]) * k;
+          n.array[i] = fromNormal[i] + (tn[i] - fromNormal[i]) * k;
+        }
+      }
+      p.needsUpdate = true;
+      n.needsUpdate = true;
+    };
+
+    return {
+      kind: 'baked',
+      object: mesh,
+      triangles: baked.triangles,
+      drawCalls: 1,
+      setPose(name, seconds) {
+        if (name === current || !poses[name]) return;
+        current = name;
+        if (lite || seconds <= 0) {
+          blend = 1;
+          copyPose(1);
+          return;
+        }
+        fromPos.set(display.attributes.position.array);
+        fromNormal.set(display.attributes.normal.array);
+        blend = 0;
+        blendTime = seconds;
+      },
+      step(dt) {
+        if (blend >= 1) return;
+        blend = Math.min(1, blend + dt / blendTime);
+        copyPose(blend >= 1 ? 1 : smooth(blend));
+      },
+      dispose() {
+        for (const item of owned) item.dispose();
+      },
+    };
+  }
 
   // ---- poses ----
   function setPose(name, seconds = BLEND) {
     if (name === pose) return;
     pose = name;
-    if (!loaded) return;
-    if (lite || seconds <= 0) {
-      blend = 1;
-      copyPose(1); // lite snaps; the others blend
-      return;
-    }
-    fromPos.set(display.attributes.position.array);
-    fromNormal.set(display.attributes.normal.array);
-    blend = 0;
-    blendTime = seconds;
-  }
-
-  function copyPose(k) {
-    const target = poses[pose];
-    const p = display.attributes.position;
-    const n = display.attributes.normal;
-    if (k >= 1) {
-      p.array.set(target.attributes.position.array);
-      n.array.set(target.attributes.normal.array);
-    } else {
-      const tp = target.attributes.position.array;
-      const tn = target.attributes.normal.array;
-      for (let i = 0; i < tp.length; i++) {
-        p.array[i] = fromPos[i] + (tp[i] - fromPos[i]) * k;
-        n.array[i] = fromNormal[i] + (tn[i] - fromNormal[i]) * k;
-      }
-    }
-    p.needsUpdate = true;
-    n.needsUpdate = true;
-  }
-
-  function stepBlend(dt) {
-    if (!loaded || blend >= 1) return;
-    blend = Math.min(1, blend + dt / blendTime);
-    copyPose(blend >= 1 ? 1 : smooth(blend));
+    if (loaded) figure.setPose(name, seconds);
   }
 
   // ---- where to stand ----
@@ -273,7 +325,7 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
         for (const r of [WATCH.at, WATCH.near, WATCH.far]) {
           const p = { x: mid.x + ux * r, z: mid.z + uz * r };
           if (!inside(p) || !clearOf(p, fighters, CLEAR + 0.15)) continue;
-          const score = Math.abs(turn) * 1.2 + Math.abs(r - WATCH.at) * 0.6
+          const score = Math.abs(turn) * 1.2 + Math.abs(r - WATCH.at) * 0.6 + blocksView(cam, mid, p)
             + (watchFresh ? cameraSide(cam, mid, p) * 1.6
               : dist(p, pos) * 0.25 + (side !== watchSide ? SIDE_SWITCH : 0) + (turn !== watchTurn ? 0.25 : 0)
                 + cameraSide(cam, mid, p) * 0.5);
@@ -286,6 +338,15 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
     watchSide = best.side;
     watchTurn = best.turn;
     return best.p;
+  }
+
+  // A spot on the camera's side of the fighters and near its line of sight
+  // to them blocks the view: a cost above any other preference, the nearer
+  // the line the more.
+  function blocksView(cam, mid, p) {
+    if (!cam || cameraSide(cam, mid, p) <= 0) return 0;
+    const off = segmentDistance(mid, cam, p);
+    return off < SIGHT ? 8 + (SIGHT - off) * 8 : 0;
   }
 
   // Close to the downed fighter, beside the body rather than over it (a
@@ -682,16 +743,25 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
     keepClear(fighters, dt);
   }
 
+  // Faces `look`, or where he is walking while he covers ground fast.
   function face(dt, look, snap = false) {
-    if (dist(look, pos) < 0.05) return;
-    const want = Math.atan2(look.x - pos.x, look.z - pos.z);
-    const turn = wrapAngle(want - yaw);
-    yaw = snap ? want : yaw + THREE.MathUtils.clamp(turn * (1 - Math.exp(-dt * 8)), -TURN * dt, TURN * dt);
+    const before = yaw;
+    const speed = Math.hypot(vel.x, vel.z);
+    const target = speed > HEADING.speed && dist(pos, goal) > HEADING.far
+      ? { x: pos.x + vel.x, z: pos.z + vel.z }
+      : look;
+    if (dist(target, pos) >= 0.05) {
+      const want = Math.atan2(target.x - pos.x, target.z - pos.z);
+      const turn = wrapAngle(want - yaw);
+      yaw = snap ? want : yaw + THREE.MathUtils.clamp(turn * (1 - Math.exp(-dt * 8)), -TURN * dt, TURN * dt);
+    }
+    yawRate = dt > 0 ? wrapAngle(yaw - before) / dt : 0;
   }
 
   function place() {
     group.position.set(pos.x, floorY, pos.z);
     group.rotation.set(0, yaw, 0);
+    group.updateWorldMatrix(true, false); // the body poses itself from this, this frame
   }
 
   function reset() {
@@ -704,6 +774,7 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
     fresh = true;
     begin('start');
     yaw = Math.atan2(-across.x * fenceSide, -across.z * fenceSide);
+    yawRate = 0;
     setPose('start', 0);
     place();
   }
@@ -719,7 +790,10 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
     get act() { return act; },
     get position() { return { x: pos.x, z: pos.z }; },
     get goal() { return { x: goal.x, z: goal.z }; },
-    get triangles() { return triangles; },
+    get triangles() { return figure?.triangles ?? 0; },
+    // Which body draws him ('kit' or 'baked', null while loading) and its draw calls.
+    get figure() { return figure?.kind ?? null; },
+    get drawCalls() { return figure?.drawCalls ?? 0; },
     update(dt, view = null) {
       if (disposed) return;
       try {
@@ -733,8 +807,8 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
         move(lastDt, speed, fighters);
         if (fighters) fresh = false;
         face(lastDt, look);
-        stepBlend(lastDt);
         place();
+        if (loaded) figure.step(lastDt, { vx: vel.x, vz: vel.z, yaw, yawRate });
       } catch (error) {
         // A bad view must not take the page's frame down with it.
         if (!warned) console.warn(`[referee] update failed: ${error?.message ?? error}`);
@@ -753,12 +827,12 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
       if (disposed) return;
       disposed = true;
       group.removeFromParent();
-      if (mesh) group.remove(mesh);
-      for (const item of owned) item.dispose();
-      owned = [];
-      poses = null;
-      display = null;
-      mesh = null;
+      if (figure) {
+        group.remove(figure.object);
+        figure.dispose();
+      }
+      figure = null;
+      loaded = false;
     },
   };
 }
