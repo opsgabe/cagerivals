@@ -32,7 +32,6 @@ const BULK = {
 // ---------- Animation clips (assets/animations/<folder>/<file>.fbx) ----------
 const CLIPS = {
   idle: 'stance/Fighting_Idle', block: 'block/Standing_Block_Idle',
-  walk: 'footwork/Walking_8', // the relaxed walk-in to the cage
   stepFwd: 'footwork/Walking_14', stepBack: 'footwork/Step_Backward_3',
   stepLeft: 'footwork/Medium_Left_Side_Step', stepRight: 'footwork/Medium_Right_Side_Step',
   runFwd: 'footwork/Standing_Sprint_Forward', runBack: 'footwork/Unarmed_Run_Back',
@@ -53,7 +52,7 @@ const CLIPS = {
 // Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
 const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight', 'runFwd', 'runBack', 'runLeft', 'runRight'];
 const RUN_OF = { stepFwd: 'runFwd', stepBack: 'runBack', stepLeft: 'runLeft', stepRight: 'runRight' };
-const LOOPING = new Set(['idle', 'block', 'win', 'walk', ...LOCO]);
+const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
 const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
 
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
@@ -1301,7 +1300,7 @@ function broadcastCamera(you, cpu, dt, grappling) {
 // Choreography taken from a reference video: walk away from the camera, stop and throw both arms out wide
 // for the crowd (about 2 s), drop them and look around, then walk on, up the steps and through the gate.
 // Distances are metres from the cage centre along the gate diagonal (the arena's aisle runs out at 45 degrees).
-const WALKIN = { start: 15, stop: 11.5, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, walkPace: 1, speed: 1.35,
+const WALKIN = { start: 15, stop: 11.5, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, speed: 1.3,
   arm: { lift: 0.55, fwd: 0.15 }, look: 0.7, cam: { back: 3.4, up: 1.1, ahead: 2, ease: 3 } };
 const DIAG = Math.SQRT1_2;
 function startWalkIn(f) {
@@ -1337,39 +1336,98 @@ function reachArm(f, side, dir, w) {
     rotateWorld(f.bones[a], new THREE.Quaternion().slerp(q, w));
   }
 }
+// ---- A walk cycle of our own (no clip), built on the rig's rest pose every frame ----
+// Planted feet move back at exactly the body's speed, so they never slide; the swinging foot lifts in an arc,
+// heel first. Hips bob twice per cycle and sway over the standing leg, the pelvis turns with the forward leg
+// and the chest turns against it, and the arms swing opposite the legs with a soft elbow.
+const GAIT = { ankleDrop: 0.05, step: 0.68, stance: 0.62, lift: 0.09, width: 0.1, bob: 0.025, sink: 0.035, sway: 0.025,
+  pelvis: 0.12, chest: 0.16, arm: 0.42, elbow: 0.35, lean: 0.06, toe: 0.35 };
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+function restPose(f) {
+  if (!f.restMesh) f.obj.traverse(o => { if (o.isSkinnedMesh && !f.restMesh) f.restMesh = o; });
+  f.restMesh.skeleton.pose();
+  f.root.updateMatrixWorld(true);
+}
+// One foot's place along the cycle: stance slides it back under the body, swing carries it forward and up.
+function footAt(p) {
+  if (p < GAIT.stance) return { along: 0.5 - p / GAIT.stance, lift: 0, pitch: 0 };
+  const s = (p - GAIT.stance) / (1 - GAIT.stance), e = s * s * (3 - 2 * s);
+  return { along: -0.5 + e, lift: Math.sin(Math.PI * s), pitch: Math.sin(Math.PI * s * 1.2) * (1 - s) };
+}
+function aim(bone, child, dir) {
+  const a = bone.getWorldPosition(V()), b = child.getWorldPosition(V());
+  rotateWorld(bone, _qa.setFromUnitVectors(b.sub(a).normalize(), dir));
+}
+// Poses the whole body. `phase` runs 0..1 per stride cycle; `moving` 0 = standing still, 1 = full walk.
+function walkPose(f, phase, moving) {
+  restPose(f);
+  const B = f.bones, yaw = f.root.rotation.y;
+  const fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), left = V(fwd.z, 0, -fwd.x);
+  // The rig's rest pose doesn't face the fighter's travel direction: turn the whole body to face it.
+  const hipLine = B.LeftUpLeg.getWorldPosition(V()).sub(B.RightUpLeg.getWorldPosition(V())).setY(0).normalize();
+  rotateWorld(B.Hips, _qa.setFromUnitVectors(V().crossVectors(hipLine, UP).normalize(), fwd));
+  const ground = f.root.position.y;
+  const c = Math.cos(phase * Math.PI * 2), s2 = Math.sin(phase * Math.PI * 4);
+  // Hips: down a little (soft knees), bob, sway toward the standing leg, pelvis turn.
+  const sway = left.clone().multiplyScalar(GAIT.sway * moving * c);
+  const hipsAt = B.Hips.getWorldPosition(V());
+  const hipsTo = hipsAt.clone().add(sway).add(V(0, -GAIT.sink + GAIT.bob * moving * (Math.abs(s2) - 0.5), 0));
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hipsTo.clone()));
+  B.Hips.updateMatrixWorld(true);
+  rotateWorld(B.Hips, _qb.setFromAxisAngle(UP, GAIT.pelvis * moving * -c));
+  rotateWorld(B.Spine, _qb.setFromAxisAngle(left, GAIT.lean * moving));
+  rotateWorld(B.Spine1, _qb.setFromAxisAngle(UP, GAIT.chest * moving * c));
+  rotateWorld(B.Neck, _qb.setFromAxisAngle(UP, -0.6 * (GAIT.chest - GAIT.pelvis) * moving * c));
+  // Legs: each foot on its own phase, half a cycle apart.
+  for (const [side, sign, off] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
+    const st = footAt((phase + off) % 1);
+    const target = V(hipsAt.x, ground + f.footGround - GAIT.ankleDrop + GAIT.lift * st.lift * moving, hipsAt.z)
+      .addScaledVector(fwd, st.along * 2 * GAIT.step * GAIT.stance * moving) // planted foot moves back at exactly the body's speed.addScaledVector(left, sign * GAIT.width);
+    twoBoneIK(B[`${side}UpLeg`], B[`${side}Leg`], B[`${side}Foot`], target, 1, fwd);
+    // Foot level with the toes forward (the rest pose points them down), toes dipping as it pushes off.
+    aim(B[`${side}Foot`], B[`${side}ToeBase`], fwd.clone().addScaledVector(UP, -0.55 - GAIT.toe * st.pitch * moving).normalize());
+  }
+  // Arms down at the sides, swinging opposite the legs, elbows soft.
+  for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+    const swing = GAIT.arm * moving * (side === 'Left' ? -c : c);
+    const upper = V(0, -1, 0).addScaledVector(fwd, Math.sin(swing)).addScaledVector(left, sign * 0.12).normalize();
+    aim(B[`${side}Arm`], B[`${side}ForeArm`], upper);
+    aim(B[`${side}ForeArm`], B[`${side}Hand`], upper.clone().addScaledVector(fwd, GAIT.elbow + Math.max(0, swing) * 0.5).normalize());
+  }
+}
 function walkIn(f, opp, dt) {
   const w = f.intro, step = w.plan[w.i];
   w.t += dt;
   const fwd = V(Math.sin(f.root.rotation.y), 0, Math.cos(f.root.rotation.y));
   if (step.hold) {
-    play(f, 'idle', false, 1, 0.35);
-    f.mixer.update(dt);
+    // Ease out of the stride into a stand, finishing the step that's under way.
+    w.moving = Math.max(0, (w.moving ?? 0) - dt * 3);
+    walkPose(f, w.phase ?? 0, w.moving);
     // Pose weight: quick in, held, eased out over the last third.
     w.w = Math.min(1, w.t / 0.35) * Math.min(1, (step.hold - w.t) / (step.hold / 3));
-    f.root.updateMatrixWorld(true);
     const left = V(fwd.z, 0, -fwd.x);
-    for (const [side, s] of [['Left', 1], ['Right', -1]]) {
-      // Arms thrown out wide and up for the crowd, or hanging loose at the sides while looking around.
-      const dir = step.arms
-        ? left.clone().multiplyScalar(s).addScaledVector(UP, WALKIN.arm.lift).addScaledVector(fwd, WALKIN.arm.fwd)
-        : left.clone().multiplyScalar(s * 0.18).addScaledVector(UP, -1);
-      reachArm(f, side, dir.normalize(), step.arms ? w.w : Math.min(1, w.t / 0.3));
+    if (step.arms) for (const [side, s] of [['Left', 1], ['Right', -1]]) {
+      // Arms thrown out wide and up for the crowd, as in the reference.
+      reachArm(f, side, left.clone().multiplyScalar(s).addScaledVector(UP, WALKIN.arm.lift).addScaledVector(fwd, WALKIN.arm.fwd).normalize(), w.w);
     }
     if (step.look) rotateWorld(f.bones.Neck, qTmp.setFromAxisAngle(UP, Math.sin(w.t / step.hold * Math.PI * 2) * WALKIN.look * Math.min(1, w.t / 0.3)));
     if (w.t >= step.hold) { w.i++; w.t = 0; }
   } else {
     const flat = V().subVectors(step.to, f.root.position).setY(0);
     turnTowards(f, Math.atan2(flat.x, flat.z), dt * 2);
-    play(f, 'walk', false, WALKIN.walkPace, 0.3);
-    f.mixer.update(dt);
-    // The walk clip is recorded in place: one stride cycle per clip loop at a normal walking speed.
-    const dist = Math.min(flat.length(), WALKIN.speed * WALKIN.walkPace * dt * Math.max(0.3, f.actions.walk.getEffectiveWeight()));
+    w.moving = Math.min(1, (w.moving ?? 0) + dt * 2.5);
+    const speed = WALKIN.speed * w.moving;
+    const dist = Math.min(flat.length(), speed * dt);
+    // One cycle is two steps, so the phase advances by distance over two step lengths: feet stay planted.
+    w.phase = ((w.phase ?? 0) + dist / (2 * GAIT.step)) % 1;
     f.root.position.addScaledVector(fwd, dist);
     if (step.climb) { // up the steps: height follows the share of the run covered
       const from = w.plan[w.i - 1].to, run = from.clone().setY(0).distanceTo(step.to.clone().setY(0));
       f.root.position.y = THREE.MathUtils.lerp(from.y, step.to.y, 1 - flat.length() / run);
     }
-    if (flat.length() < 0.15) { f.root.position.y = step.to.y; w.i++; w.t = 0; }
+    f.root.updateMatrixWorld(true);
+    walkPose(f, w.phase, w.moving);
+    if (flat.length() < 0.05) { f.root.position.y = step.to.y; w.i++; w.t = 0; }
   }
   if (w.i >= w.plan.length) endWalkIn(f, opp);
 }
