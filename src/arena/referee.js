@@ -25,6 +25,10 @@
 // }
 // Without fighter positions he keeps to a fixed spot by the fence, facing the
 // centre, and still changes pose with the fight.
+//
+// Creating him bakes eleven poses on the main thread (tens to a few hundred
+// milliseconds on slow graphics), so create him on a loading or walkout
+// screen, not on a live fight frame, and keep him across rematches (reset()).
 
 import * as THREE from 'three';
 import { loadCharacter } from './people-bake.js';
@@ -622,12 +626,16 @@ export function createReferee({ arena, tier = null, models = MODELS } = {}) {
     const mid = { x: (f.x + g.x) / 2, z: (f.z + g.z) / 2 };
     const from = Math.atan2(pos.z - mid.z, pos.x - mid.x);
     const turn = wrapAngle(Math.atan2(goal.z - mid.z, goal.x - mid.x) - from);
-    const radius = Math.max(dist(pos, mid), WATCH.near);
+    // Far enough out to pass the fighters' ends; a shorter step (or straight
+    // out) when a long one would cut in toward them.
+    const reach = gap / 2 + CLEAR;
     for (const way of [Math.sign(turn) || 1, -(Math.sign(turn) || 1)]) {
-      for (let r = radius; r >= CLEAR + 0.5; r -= 0.25) {
-        const a = from + way * 0.7;
-        const w = { x: mid.x + Math.cos(a) * r, z: mid.z + Math.sin(a) * r };
-        if (inside(w) && clearOf(w, fighters, CLEAR + 0.1) && !crossesPair(pos, w, fighters)) return w;
+      for (let r = Math.max(WATCH.near, reach + 0.25); r >= reach + 0.05; r -= 0.1) {
+        for (const step of [0.7, 0.45, 0.25, 0]) {
+          const a = from + way * step;
+          const w = { x: mid.x + Math.cos(a) * r, z: mid.z + Math.sin(a) * r };
+          if (inside(w) && clearOf(w, fighters, CLEAR + 0.05) && !crossesPair(pos, w, fighters)) return w;
+        }
       }
     }
     return null;

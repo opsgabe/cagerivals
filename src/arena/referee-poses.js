@@ -74,8 +74,8 @@ const READY = { upper: [0.22, -0.85, 0.32], fore: [-0.3, 0.05, 1] }; // hands at
 const OUT_FRONT = { upper: [0.62, 0.02, 0.78], fore: [0.42, 0.04, 0.9] };
 // The opening signal: the arm straight, out to the side and forward, first
 // level with the shoulder, then chopped down to about 45 degrees.
-const SIGNAL_UP = { upper: [0.6, 0.12, 0.79], fore: [0.6, 0.14, 0.79] };
-const SIGNAL_DOWN = { upper: [0.45, -0.72, 0.53], fore: [0.45, -0.74, 0.5] };
+const SIGNAL_UP = { upper: [0.86, 0.14, 0.49], fore: [0.86, 0.16, 0.48] };
+const SIGNAL_DOWN = { upper: [0.6, -0.7, 0.38], fore: [0.6, -0.72, 0.35] };
 const SIDEWAYS = { upper: [1, 0.06, 0.05], fore: [1, 0.08, 0.05] };
 const UP = { upper: [0.12, 1, 0.06], fore: [0.04, 1, 0.08] };
 
