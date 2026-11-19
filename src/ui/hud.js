@@ -278,7 +278,7 @@ export function createHud(parent) {
   function announceEnd() {
     if (saidEnd) return;
     saidEnd = true;
-    announce(METHOD_SPOKEN[method] || 'Knockout');
+    announce(METHOD_SPOKEN[method] || 'Fight over');
   }
 
   function clearFlash() {

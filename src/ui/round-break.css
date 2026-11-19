@@ -283,6 +283,16 @@
   }
 }
 
+/* Windows about 600 px tall: keep the panel above the scorebug, which sits
+   low on the screen (bar, bout tab and prompt line take about 170 px). */
+@media (max-height: 700px) and (min-height: 481px) and (min-width: 421px) {
+  .cr-break {
+    top: var(--cr-space-3);
+    max-height: calc(100dvh - var(--cr-space-3) - 170px);
+    transform: translateX(-50%);
+  }
+}
+
 /* Phones turned sideways: the corners and the stats sit side by side so the
    panel stays short. */
 @media (max-height: 480px) and (min-width: 561px) {

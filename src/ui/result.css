@@ -231,7 +231,7 @@
    as its label. A label never wraps or runs into the next cell. */
 .cr-result-stats {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(7ch, 1fr) max-content;
   column-gap: var(--cr-space-5);
   row-gap: var(--cr-space-2);
   margin: 0;
@@ -247,14 +247,13 @@
 
 .cr-result-label {
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   color: var(--cr-dim);
   font-family: var(--cr-font-display);
   font-size: var(--cr-step--1);
   font-stretch: condensed;
   font-weight: 600;
   letter-spacing: 0.08em;
-  text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -316,6 +315,12 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--cr-space-2);
+  /* Pinned to the bottom of a scrolling panel so the buttons stay in reach. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: var(--cr-space-2);
+  background: var(--cr-surface);
 }
 
 .cr-result-actions > .cr-btn {
@@ -360,6 +365,14 @@
 /* Short landscape screens (phones turned sideways): keep it compact so the
    cage is still visible, and let the panel scroll if it must. */
 @media (max-height: 480px) {
+  .cr-result-stats {
+    column-gap: var(--cr-space-3);
+  }
+
+  .cr-result-label {
+    letter-spacing: 0.03em;
+  }
+
   .cr-result {
     padding-top: var(--cr-space-3);
     padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
@@ -406,6 +419,14 @@
    panel may grow taller here, since there is no room to put it beside
    anything; it still scrolls rather than covering the whole screen. */
 @media (max-width: 560px) {
+  .cr-result-inner {
+    grid-template-areas:
+      "head"
+      "fighters"
+      "actions"
+      "cards";
+  }
+
   .cr-result {
     max-height: 70vh;
     max-height: 70dvh;

@@ -590,6 +590,8 @@ function onFightEvent(event) {
   if (event?.type === 'start') {
     roundBreak.hide();
     referee.reset();
+    // A rematch skips the walkout, so refresh names and records here.
+    if (!flow.online || onlineMatch.presentation) presentFight();
     if (!flow.online) offlineMatchId = `offline-${Date.now().toString(36)}-${++offlineCount}`;
   } else if (event?.type === 'roundStart') {
     roundBreak.hide();

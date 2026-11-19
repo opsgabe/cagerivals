@@ -459,7 +459,7 @@
    bar sits above all three. */
 @media (max-width: 420px) {
   .cr-scorebug {
-    --cr-scorebug-lift: 96px;
+    --cr-scorebug-lift: 104px;
   }
 }
 
