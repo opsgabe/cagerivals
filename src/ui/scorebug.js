@@ -16,7 +16,10 @@
 // What it reads from the state: round, rounds, timeLeft, phase and
 // breakLeft, plus each fighter's name when setFighters() gave none.
 // - timeLeft null: no clock and no round chip, only the names and the mark.
-// - phase 'break': 'BREAK' and the rest countdown, the chip reads 'END R1'.
+// - phase 'break': 'BREAK' and the rest countdown, the chip reads 'END R1'
+//   (on a narrow screen just an outlined 'R1').
+// The clock has the middle of the bar to itself, so it stays in the same
+// place whatever the names say and whether it is a round or the break.
 // - The last 10 seconds of a round: the clock turns urgent (colour, weight
 //   and an outline, so it does not rely on colour alone).
 //
@@ -64,6 +67,14 @@ function clockText(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+// The surname, for a narrow screen: the last word that is not a suffix such
+// as Jr. 'Vance Jr.' -> 'Vance'. One word stays as it is.
+const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
+function shortName(name) {
+  const words = name.split(/\s+/).filter((word) => !SUFFIXES.has(word.toLowerCase().replace(/\.$/, '')));
+  return words.length ? words[words.length - 1] : name;
+}
+
 // '7-2-0' -> '7 wins, 2 losses, 0 draws' for the spoken label.
 function spokenRecord(record) {
   const [w, l, d] = record.split('-').map(Number);
@@ -77,7 +88,11 @@ function buildSide({ corner, word, letter }) {
   const root = el('div', `cr-scorebug-side cr-scorebug-${corner}`);
   const record = el('span', 'cr-scorebug-record');
   record.hidden = true;
+  // The whole name, and the surname alone that a narrow screen shows instead.
   const name = el('span', 'cr-scorebug-name');
+  const fullName = el('span', 'cr-scorebug-name-full');
+  const surname = el('span', 'cr-scorebug-name-short');
+  name.append(fullName, surname);
   root.append(record, name);
 
   // A short block in the corner colour with the corner's name on it, or
@@ -85,7 +100,7 @@ function buildSide({ corner, word, letter }) {
   const stripe = el('span', `cr-scorebug-stripe cr-scorebug-stripe-${corner}`);
   stripe.append(el('span', 'cr-scorebug-stripe-word', word), el('span', 'cr-scorebug-stripe-letter', letter));
   return {
-    root, record, name, stripe,
+    root, record, fullName, surname, stripe,
     // What is on screen now, so render() can skip values that did not change.
     // spokenName keeps the name as given, for the label.
     nameText: null, spokenName: '', recordText: null,
@@ -97,11 +112,12 @@ export function createScorebug(parent) {
   element.setAttribute('role', 'group');
 
   // Everything inside is drawn for the eye; the label on the group says it.
+  // Three parts: the red half, the clock in the middle, the blue half. The
+  // mark and BREAK sit on the clock's left, the round and pips on its right.
   const bar = el('div', 'cr-scorebug-bar');
   bar.setAttribute('aria-hidden', 'true');
   const sides = SLOTS.map(buildSide);
 
-  const centre = el('div', 'cr-scorebug-centre');
   const mark = el('span', 'cr-scorebug-mark');
   mark.append(el('span', 'cr-scorebug-mark-long', 'CAGE RIVALS'), el('span', 'cr-scorebug-mark-short', 'CR'));
   const breakWord = el('span', 'cr-scorebug-break', 'BREAK');
@@ -110,9 +126,12 @@ export function createScorebug(parent) {
   const pips = el('span', 'cr-scorebug-pips');
   const pipList = [];
   for (let i = 0; i < MOST_PIPS; i++) pipList.push(pips.appendChild(el('span', 'cr-scorebug-pip')));
-  centre.append(mark, breakWord, clock, roundChip, pips);
 
-  bar.append(sides[0].root, sides[0].stripe, centre, sides[1].stripe, sides[1].root);
+  const lead = el('div', 'cr-scorebug-half cr-scorebug-lead');
+  lead.append(sides[0].root, sides[0].stripe, mark, breakWord);
+  const trail = el('div', 'cr-scorebug-half cr-scorebug-trail');
+  trail.append(roundChip, pips, sides[1].stripe, sides[1].root);
+  bar.append(lead, clock, trail);
 
   const bout = el('div', 'cr-scorebug-bout');
   bout.setAttribute('aria-hidden', 'true');
@@ -156,7 +175,8 @@ export function createScorebug(parent) {
     side.spokenName = spoken;
     if (side.nameText !== name) {
       side.nameText = name;
-      side.name.textContent = name;
+      side.fullName.textContent = name;
+      side.surname.textContent = shortName(name);
     }
     const record = given.record;
     if (side.recordText !== record) {
@@ -205,10 +225,14 @@ export function createScorebug(parent) {
       clock.textContent = time;
     }
 
+    // 'END ' is its own part so a narrow screen can leave it out and keep the
+    // chip the same width in the break.
     const chip = timed ? `${breaking ? 'END ' : ''}R${round}` : '';
     if (shown.chip !== chip) {
       shown.chip = chip;
-      roundChip.textContent = chip;
+      roundChip.replaceChildren();
+      if (breaking) roundChip.append(el('span', 'cr-scorebug-round-end', 'END '));
+      if (timed) roundChip.append(`R${round}`);
     }
 
     const done = timed ? roundsDone(state, round, rounds) : 0;

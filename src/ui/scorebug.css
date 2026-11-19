@@ -1,8 +1,8 @@
-/* Broadcast scorebug. One dark bar low on the screen, above the HUD's line of
-   key prompts, with a smaller bout tab under its centre. Everything here lets
-   clicks and taps through to the canvas. Colours, sizes and fonts come from
-   the tokens in base.css. Sizes are multiplied by --cr-scorebug-scale, which
-   setScale() sets to 0.85, 1 or 1.15. */
+/* Broadcast scorebug. One solid dark bar low on the screen, above the HUD's
+   line of key prompts, with a lighter bout tab under its centre. Everything
+   here lets clicks and taps through to the canvas. Colours, sizes and fonts
+   come from the tokens in base.css. Sizes are multiplied by
+   --cr-scorebug-scale, which setScale() sets to 0.85, 1 or 1.15. */
 
 .cr-scorebug {
   --cr-scorebug-scale: 1;
@@ -10,15 +10,17 @@
   /* Clear of the HUD's prompt line: its bottom padding plus one line of key
      caps and the gap above it. */
   --cr-scorebug-lift: 40px;
+  /* Room kept under the bar for the bout tab, whether or not it shows, so
+     the bar never moves when the bout text is set or cleared. */
+  --cr-scorebug-tab: calc(26px * var(--cr-scorebug-scale));
 
   position: fixed;
   left: max(var(--cr-space-5), env(safe-area-inset-left));
   right: max(var(--cr-space-5), env(safe-area-inset-right));
-  bottom: calc(max(var(--cr-space-3), env(safe-area-inset-bottom)) + var(--cr-scorebug-lift));
+  bottom: calc(max(var(--cr-space-3), env(safe-area-inset-bottom)) + var(--cr-scorebug-lift) + var(--cr-scorebug-tab));
   z-index: var(--cr-z-hud);
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   color: var(--cr-text);
   font-family: var(--cr-font-display);
@@ -46,23 +48,42 @@
 
 /* ---- The bar ---- */
 
-/* Equal outer columns keep the clock centred on the screen whatever the
-   names say. Red is always on the left and blue on the right. */
+/* Three columns: the red half, the clock, the blue half. The halves are the
+   same width, so the clock sits in the middle of the bar, and the bar in the
+   middle of the screen, whatever the names say and whether it is a round or
+   the break. Red is always on the left and blue on the right.
+   The bar is a solid plate, so what is behind it never changes how it
+   reads. */
 .cr-scorebug-bar {
   width: min(100%, calc(1120px * var(--cr-scorebug-scale)));
   height: var(--cr-scorebug-height);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   column-gap: calc(var(--cr-space-4) * var(--cr-scorebug-scale));
   padding: 0 calc(var(--cr-space-4) * var(--cr-scorebug-scale));
   border-top: 1px solid var(--cr-line);
   border-bottom: 1px solid var(--cr-line);
-  background: var(--cr-scrim);
+  background: var(--cr-surface);
+}
+
+.cr-scorebug-half {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cr-space-2) * var(--cr-scorebug-scale));
+  min-width: 0;
+  height: 100%;
+  white-space: nowrap;
+}
+
+/* Each half's own pieces keep their size; the name takes what is left. */
+.cr-scorebug-half > * {
+  flex: none;
 }
 
 .cr-scorebug-side {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: calc(var(--cr-space-2) * var(--cr-scorebug-scale));
   min-width: 0;
@@ -76,8 +97,13 @@
   font-size: calc(22px * var(--cr-scorebug-scale));
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+/* The surname alone is for narrow screens. */
+.cr-scorebug-name-short {
+  display: none;
 }
 
 /* The fighter's record, wins-losses-draws, in a small light chip. */
@@ -95,13 +121,15 @@
 }
 
 /* A short block in the corner colour, with the corner's name on it so the
-   corner is never told by colour alone. */
+   corner is never told by colour alone. The word is dark and large and bold
+   (19px and up, never scaled below that), which keeps it above the 3:1 that
+   large text needs on both corner colours (about 4.3:1). */
 .cr-scorebug-stripe {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 64%;
-  padding: 0 calc(4px * var(--cr-scorebug-scale));
+  height: 70%;
+  padding: 0 calc(5px * var(--cr-scorebug-scale));
   border-radius: 2px;
 }
 
@@ -115,29 +143,27 @@
 
 .cr-scorebug-stripe-word,
 .cr-scorebug-stripe-letter {
-  color: var(--cr-text);
-  font-size: calc(10px * var(--cr-scorebug-scale));
+  color: var(--cr-bg);
+  font-size: max(19px, calc(19px * var(--cr-scorebug-scale)));
   font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
 }
 
 .cr-scorebug-stripe-letter {
   display: none;
 }
 
-/* ---- Centre: mark, clock, round ---- */
+/* ---- Beside the clock: mark and BREAK on the left, round and pips on the
+   right ---- */
 
-.cr-scorebug-centre {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--cr-space-3) * var(--cr-scorebug-scale));
-  white-space: nowrap;
+.cr-scorebug-lead {
+  justify-content: flex-end;
 }
 
 .cr-scorebug-mark {
   font-family: var(--cr-font-display);
-  font-size: calc(var(--cr-step-2) * var(--cr-scorebug-scale));
+  font-size: calc(var(--cr-step-1) * var(--cr-scorebug-scale));
   font-style: italic;
   font-weight: 800;
   line-height: 1;
@@ -148,12 +174,17 @@
   display: none;
 }
 
-/* With no clock the mark stands alone between the stripes. */
+/* With no clock the mark stands alone beside the stripes. */
 .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-break,
 .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-clock,
 .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-round,
 .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-pips {
   display: none;
+}
+
+/* Without a clock the middle column is empty, so the mark moves into it. */
+.cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-bar {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .cr-scorebug-break {
@@ -168,8 +199,8 @@
   display: inline;
 }
 
-/* Tabular figures and a fixed box, so the bar does not shift as it ticks.
-   The border is always there and only changes colour when urgent. */
+/* Tabular figures and a fixed box, so nothing shifts as it ticks. The
+   border is always there and only changes colour when urgent. */
 .cr-scorebug-clock {
   min-width: 3.1em;
   padding: 1px calc(5px * var(--cr-scorebug-scale));
@@ -183,7 +214,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The last 10 seconds: colour, a heavier weight and an outline. */
+/* The last 10 seconds: colour, a heavier weight and an outline. On the solid
+   bar the red digits stay near 5:1 over any background. */
 .cr-scorebug-urgent .cr-scorebug-clock {
   border-color: var(--cr-danger);
   color: var(--cr-danger);
@@ -196,6 +228,7 @@
 
 .cr-scorebug-round {
   padding: 3px calc(6px * var(--cr-scorebug-scale));
+  border: 1px solid var(--cr-gold);
   border-radius: 2px;
   background: var(--cr-gold);
   color: var(--cr-bg);
@@ -203,18 +236,18 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Between rounds the chip goes quiet: outlined instead of filled. */
+/* Between rounds the chip goes quiet: outlined instead of filled, at the
+   same size. */
 .cr-scorebug-breaking .cr-scorebug-round {
-  padding: 2px calc(5px * var(--cr-scorebug-scale));
-  border: 1px solid var(--cr-gold);
   background: transparent;
   color: var(--cr-gold);
 }
 
 /* One pip per scheduled round: solid when fought, gold and taller for the
-   round on now, faint for the rounds to come. */
+   round on now, short and grey for the rounds to come. */
 .cr-scorebug-pips {
   display: flex;
   align-items: center;
@@ -224,12 +257,13 @@
 
 .cr-scorebug-pip {
   width: calc(4px * var(--cr-scorebug-scale));
-  height: 70%;
+  height: 40%;
   border-radius: 1px;
-  background: var(--cr-line-strong);
+  background: var(--cr-dim);
 }
 
 .cr-scorebug-pip-done {
+  height: 70%;
   background: var(--cr-text);
 }
 
@@ -240,7 +274,12 @@
 
 /* ---- Bout tab ---- */
 
+/* Hangs under the bar's centre, outside the flow, one step lighter than the
+   bar. */
 .cr-scorebug-bout {
+  position: absolute;
+  top: 100%;
+  left: 50%;
   max-width: 100%;
   overflow: hidden;
   padding: calc(4px * var(--cr-scorebug-scale)) calc(var(--cr-space-6) * var(--cr-scorebug-scale));
@@ -254,6 +293,7 @@
   letter-spacing: 0.14em;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transform: translateX(-50%);
 }
 
 /* ---- Narrow screens ---- */
@@ -277,52 +317,75 @@
   .cr-scorebug-clock {
     font-size: calc(24px * var(--cr-scorebug-scale));
   }
-
-  .cr-scorebug-centre {
-    gap: calc(var(--cr-space-2) * var(--cr-scorebug-scale));
-  }
 }
 
-/* Under 600px the bar is lower, the mark shrinks to CR, the names get the
-   room the records took and the bout tab goes, so nothing overlaps at 360px. */
+/* Under 600px the names get the room. The bar is lower, a name shows only
+   the surname, the stripes show R and B, the mark, the records, the word
+   BREAK and the bout tab go, and the pips move under the clock. The halves
+   join one row: name, stripe, clock, round, stripe, name. The round chip
+   keeps its width in the break (the outline and the grey clock say it is
+   the break), so nothing moves between a round and the break. */
 @media (max-width: 600px) {
   .cr-scorebug {
     --cr-scorebug-height: calc(36px * var(--cr-scorebug-scale));
     /* The key prompts can wrap to two lines here. */
     --cr-scorebug-lift: 68px;
+    --cr-scorebug-tab: 0px;
+    left: max(var(--cr-space-2), env(safe-area-inset-left));
+    right: max(var(--cr-space-2), env(safe-area-inset-right));
   }
 
-  .cr-scorebug-centre {
-    gap: calc(var(--cr-space-1) * var(--cr-scorebug-scale));
+  .cr-scorebug-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto minmax(0, 1fr);
+    column-gap: calc(6px * var(--cr-scorebug-scale));
+    padding: 0 calc(6px * var(--cr-scorebug-scale));
   }
 
-  /* The outlined END R1 chip and the grey clock say it is the break. */
-  .cr-scorebug-breaking .cr-scorebug-break {
-    display: none;
+  .cr-scorebug-half {
+    display: contents;
   }
 
+  /* Every piece is placed by hand, so the pips can share the clock's cell. */
+  .cr-scorebug-red { grid-area: 1 / 1; }
+  .cr-scorebug-stripe-red { grid-area: 1 / 2; }
+  .cr-scorebug-clock { grid-area: 1 / 3; }
+  .cr-scorebug-pips { grid-area: 1 / 3; }
+  .cr-scorebug-round { grid-area: 1 / 4; }
+  .cr-scorebug-stripe-blue { grid-area: 1 / 5; }
+  .cr-scorebug-blue { grid-area: 1 / 6; }
+
+  .cr-scorebug-blue {
+    justify-content: flex-end;
+  }
+
+  .cr-scorebug-mark,
+  .cr-scorebug-breaking .cr-scorebug-break,
+  .cr-scorebug-round-end,
+  .cr-scorebug-record,
+  .cr-scorebug-bout,
+  .cr-scorebug-name-full,
   .cr-scorebug-stripe-word {
     display: none;
   }
 
+  .cr-scorebug-name-short,
   .cr-scorebug-stripe-letter {
     display: inline;
   }
 
-  .cr-scorebug-bar {
-    column-gap: calc(6px * var(--cr-scorebug-scale));
-  }
-
-  .cr-scorebug-side {
-    gap: calc(var(--cr-space-1) * var(--cr-scorebug-scale));
-  }
-
   .cr-scorebug-name {
-    font-size: calc(var(--cr-step-0) * var(--cr-scorebug-scale));
-    letter-spacing: 0.03em;
+    font-size: calc(14px * var(--cr-scorebug-scale));
+    letter-spacing: 0.01em;
   }
 
-  .cr-scorebug-mark {
+  /* With no clock, CR takes the clock's place between the stripes. */
+  .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto 0 auto minmax(0, 1fr);
+  }
+
+  .cr-scorebug:not(.cr-scorebug-timed) .cr-scorebug-mark {
+    display: inline;
+    grid-area: 1 / 3;
     font-size: calc(var(--cr-step-0) * var(--cr-scorebug-scale));
   }
 
@@ -334,7 +397,13 @@
     display: inline;
   }
 
+  .cr-scorebug-stripe {
+    height: 72%;
+    padding: 0 calc(4px * var(--cr-scorebug-scale));
+  }
+
   .cr-scorebug-clock {
+    min-width: 2.6em;
     padding: 1px calc(3px * var(--cr-scorebug-scale));
     font-size: calc(20px * var(--cr-scorebug-scale));
   }
@@ -344,32 +413,24 @@
     font-size: calc(var(--cr-step--1) * var(--cr-scorebug-scale));
   }
 
-  .cr-scorebug-breaking .cr-scorebug-round {
-    padding: 1px calc(3px * var(--cr-scorebug-scale));
-  }
-
+  /* A row of short dashes along the bottom of the clock's cell. */
   .cr-scorebug-pips {
+    align-self: end;
+    justify-self: center;
     gap: calc(3px * var(--cr-scorebug-scale));
-    height: calc(16px * var(--cr-scorebug-scale));
+    height: auto;
+    margin-bottom: 2px;
   }
 
-  .cr-scorebug-pip {
-    width: calc(3px * var(--cr-scorebug-scale));
+  .cr-scorebug-pip,
+  .cr-scorebug-pip-done,
+  .cr-scorebug-pip-now {
+    width: calc(8px * var(--cr-scorebug-scale));
+    height: 2px;
   }
 
-  .cr-scorebug-stripe {
-    padding: 0 calc(3px * var(--cr-scorebug-scale));
-  }
-
-  .cr-scorebug-stripe-word,
-.cr-scorebug-stripe-letter {
-    font-size: calc(9px * var(--cr-scorebug-scale));
-    letter-spacing: 0.06em;
-  }
-
-  .cr-scorebug-record,
-  .cr-scorebug-bout {
-    display: none;
+  .cr-scorebug-pip-now {
+    height: 3px;
   }
 }
 
