@@ -27,8 +27,8 @@ const PRESETS = {
   },
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
-    hemi: 0.35, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.95, washB: 0.7,
-    key: 120, fill: 45, spill: 45, ringside: 55, accent: 220, rim: 160,
+    hemi: 0.18, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
+    key: 100, fill: 20, spill: 12, ringside: 30, accent: 140, rim: 260,
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
