@@ -298,6 +298,27 @@
 
 /* ---- Narrow screens ---- */
 
+/* Under about 1000px the HUD's key prompts wrap to two lines, so the bar
+   and its bout tab sit above both. */
+@media (max-width: 1000px) {
+  .cr-scorebug {
+    --cr-scorebug-lift: 68px;
+  }
+}
+
+/* Middle widths (a small laptop window, a tablet): the records and the long
+   mark give their room to the names, so a full name still fits. */
+@media (max-width: 960px) {
+  .cr-scorebug-record,
+  .cr-scorebug-mark-long {
+    display: none;
+  }
+
+  .cr-scorebug-mark-short {
+    display: inline;
+  }
+}
+
 @media (max-width: 700px) {
   .cr-scorebug {
     left: max(var(--cr-space-3), env(safe-area-inset-left));
@@ -431,6 +452,14 @@
 
   .cr-scorebug-pip-now {
     height: 3px;
+  }
+}
+
+/* A phone held upright: the HUD's key prompts wrap to three lines, so the
+   bar sits above all three. */
+@media (max-width: 420px) {
+  .cr-scorebug {
+    --cr-scorebug-lift: 96px;
   }
 }
 

@@ -226,7 +226,7 @@ function renderFighter(fighter, index, isWinner) {
   fill.style.transform = `scaleX(${health / 100})`;
   bar.append(fill);
   healthValue.append(bar);
-  healthRow.append(el('dt', 'cr-result-label', 'Health left'), healthValue);
+  healthRow.append(el('dt', 'cr-result-label', 'Health'), healthValue);
 
   const knockdownRow = el('div', 'cr-result-stat');
   const knockdownValue = el('dd', 'cr-result-value');
