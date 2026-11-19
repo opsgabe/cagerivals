@@ -1,0 +1,122 @@
+/* The judges' scorecards: the decision line and one row per judge. A small
+   block meant to sit inside the result panel, so it sets no position or
+   width of its own. Colours, sizes and fonts come only from the tokens in
+   base.css; the corner tags and screen reader text use dialogs.css. */
+
+.cr-cards {
+  display: grid;
+  gap: var(--cr-space-2);
+  min-width: 0;
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+}
+
+.cr-cards *,
+.cr-cards *::before,
+.cr-cards *::after {
+  box-sizing: border-box;
+}
+
+.cr-cards [hidden] {
+  display: none;
+}
+
+.cr-cards-headline {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.cr-cards[data-winner="red"] .cr-cards-headline {
+  color: var(--cr-red);
+}
+
+.cr-cards[data-winner="blue"] .cr-cards-headline {
+  color: var(--cr-blue);
+}
+
+.cr-cards[data-winner="none"] .cr-cards-headline {
+  color: var(--cr-gold);
+}
+
+.cr-cards-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+}
+
+/* Judge, score, verdict. The score keeps a fixed width in its own font, so
+   the scores line up from row to row whatever the totals are. */
+.cr-cards-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--cr-space-3);
+  padding: 6px var(--cr-space-3);
+  border-bottom: 1px solid var(--cr-line);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-cards-row:last-child {
+  border-bottom: 0;
+}
+
+.cr-cards-judge {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cr-cards-score {
+  font-size: var(--cr-step-1);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  min-width: 6ch;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cr-cards-verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  min-width: 0;
+}
+
+.cr-cards-verdict .cr-corner-tag {
+  flex: none;
+}
+
+.cr-cards-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--cr-step-0);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-cards-row[data-corner="even"] .cr-cards-name {
+  color: var(--cr-dim);
+}
+
+@media (max-width: 420px) {
+  .cr-cards-row {
+    gap: var(--cr-space-2);
+    padding: 5px var(--cr-space-2);
+  }
+}

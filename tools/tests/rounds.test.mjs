@@ -468,3 +468,18 @@ test('a bad dt moves nothing and the fight carries on', async () => {
     assert.ok(events.some((e) => e.type === 'ko'), 'the script still lands its knockout');
   }
 });
+
+test('each fighter reports where he stands on the mat and whether he is down', async () => {
+  const fight = await createFight({ scene: new Scene(), arena: ARENA, fighters: [{}, {}], rules: RULES, script: 'fast' });
+  let sawDown = false;
+  for (let frame = 0; frame < 30 * 60 && fight.getState().phase !== 'over'; frame++) {
+    fight.update(1 / 30);
+    for (const f of fight.getState().fighters) {
+      assert.ok(Number.isFinite(f.x) && Number.isFinite(f.z), 'x and z are finite metres');
+      assert.equal(typeof f.down, 'boolean');
+      sawDown ||= f.down;
+    }
+  }
+  assert.ok(sawDown, 'the knockout shows a fighter down');
+  fight.dispose();
+});
