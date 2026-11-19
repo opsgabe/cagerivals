@@ -1303,13 +1303,53 @@ function broadcastCamera(you, cpu, dt, grappling) {
 const WALKIN = { start: 15, stop: 11.5, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, speed: 1.3,
   arm: { lift: 0.55, fwd: 0.15 }, look: 0.7, cam: { back: 3.4, up: 1.1, ahead: 2, ease: 3 } };
 const DIAG = Math.SQRT1_2;
+// Real movement for the crowd moment (arms thrown out, shake out, look around), tracked from a reference video.
+let mocap = null;
+const mocapReady = fetch(`${ASSETS}animations/mocap/walkout-crowd.json`).then(r => r.json()).then(d => { mocap = d; }).catch(() => {});
+const POSE_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand',
+  'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'];
+const snapshot = f => ({ q: POSE_BONES.map(n => f.bones[n].quaternion.clone()), hips: f.bones.Hips.position.clone() });
+function blendPoses(f, a, b, w) {
+  POSE_BONES.forEach((n, i) => f.bones[n].quaternion.copy(a.q[i]).slerp(b.q[i], w));
+  f.bones.Hips.position.lerpVectors(a.hips, b.hips, w);
+  f.root.updateMatrixWorld(true);
+}
+// Poses the rig from the tracked clip at time t: every limb points where the tracked person's did,
+// turned into the fighter's facing, then the body is set down so the lower foot stands on the floor.
+function mocapPose(f, t) {
+  restPose(f);
+  const B = f.bones, yaw = f.root.rotation.y, fr = mocap.frames;
+  const fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), left = V(fwd.z, 0, -fwd.x);
+  const x = Math.min(fr.length - 1.001, t * mocap.fps), i = Math.floor(x), k = x - i;
+  const dir = key => { const a = fr[i][key], b = fr[i + 1][key], m = j => a[j] + (b[j] - a[j]) * k;
+    return V().addScaledVector(left, m(0)).addScaledVector(UP, m(1)).addScaledVector(fwd, m(2)).normalize(); };
+  const flatTurn = (from, to) => _qa.setFromUnitVectors(from.setY(0).normalize(), to.setY(0).normalize());
+  // Pelvis turn from the hip line, then the spine's lean, then the shoulders' twist on top.
+  rotateWorld(B.Hips, flatTurn(B.LeftUpLeg.getWorldPosition(V()).sub(B.RightUpLeg.getWorldPosition(V())), dir('hips')));
+  aim(B.Spine, B.Neck, dir('spine'));
+  rotateWorld(B.Spine2, flatTurn(B.LeftArm.getWorldPosition(V()).sub(B.RightArm.getWorldPosition(V())), dir('shoulders')));
+  // Head: turn so the face points where the tracked face did.
+  const face = V().crossVectors(B.LeftArm.getWorldPosition(V()).sub(B.RightArm.getWorldPosition(V())), UP); // head faces where the chest does at rest
+  rotateWorld(B.Head, flatTurn(face, dir('head')));
+  for (const [s, c] of [['Left', 'L'], ['Right', 'R']]) {
+    aim(B[`${s}Arm`], B[`${s}ForeArm`], dir(`arm${c}`));
+    aim(B[`${s}ForeArm`], B[`${s}Hand`], dir(`fore${c}`));
+    aim(B[`${s}UpLeg`], B[`${s}Leg`], dir(`thigh${c}`));
+    aim(B[`${s}Leg`], B[`${s}Foot`], dir(`shin${c}`));
+    aim(B[`${s}Foot`], B[`${s}ToeBase`], fwd.clone().addScaledVector(UP, -0.55).normalize());
+  }
+  const low = Math.min(B.LeftFoot.getWorldPosition(V()).y, B.RightFoot.getWorldPosition(V()).y);
+  const hips = B.Hips.getWorldPosition(V()).add(V(0, f.root.position.y + f.footGround - GAIT.ankleDrop - low, 0));
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+  f.root.updateMatrixWorld(true);
+}
 function startWalkIn(f) {
   const at = (rad, y) => V(rad * DIAG, y, rad * DIAG);
   const spawn = f.root.position.clone();
   f.intro = { t: 0, i: 0, w: 0, plan: [
     { to: at(WALKIN.stop, 0) },
-    { hold: WALKIN.armsUp, arms: true },
-    { hold: WALKIN.lookAround, look: true },
+    mocap ? { hold: mocap.frames.length / mocap.fps, mocap: true } : { hold: WALKIN.armsUp, arms: true },
+    ...(mocap ? [] : [{ hold: WALKIN.lookAround, look: true }]),
     { to: at(WALKIN.stepsFoot, 0) },
     { to: at(WALKIN.stepsTop, FLOOR), climb: true },
     { to: at(FENCE - 0.5, FLOOR) },
@@ -1403,6 +1443,16 @@ function walkIn(f, opp, dt) {
     // Ease out of the stride into a stand, finishing the step that's under way.
     w.moving = Math.max(0, (w.moving ?? 0) - dt * 3);
     walkPose(f, w.phase ?? 0, w.moving);
+    if (step.mocap) {
+      // Ease from the walk into the tracked motion and back out of it.
+      const blend = Math.min(1, w.t / 0.4, (step.hold - w.t) / 0.4);
+      const stand = snapshot(f);
+      mocapPose(f, w.t);
+      blendPoses(f, stand, snapshot(f), smoothstep(Math.max(0, blend), 0, 1));
+      if (w.t >= step.hold) { w.i++; w.t = 0; }
+      if (w.i >= w.plan.length) endWalkIn(f, opp);
+      return;
+    }
     // Pose weight: quick in, held, eased out over the last third.
     w.w = Math.min(1, w.t / 0.35) * Math.min(1, (step.hold - w.t) / (step.hold / 3));
     const left = V(fwd.z, 0, -fwd.x);
