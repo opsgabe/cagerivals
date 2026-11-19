@@ -3,14 +3,14 @@
 // fight-source.js; whatever that file points at must match what is described
 // here. checkFight, checkRoster and the other checks return a list of
 // problems in plain words, empty when everything matches. Some parts are
-// optional (roster.pickers, fight.setInputEnabled, the module's `controls`,
-// a fighter's label, a knockout's method, and everything to do with rounds:
-// the rules option, rounds, breakLeft, result and the round events); the page
-// manages without them.
+// optional (roster.pickers, roster.shape, a fighter's shape, fight.setInputEnabled,
+// the module's `controls`, a fighter's label, a knockout's method, and everything
+// to do with rounds: the rules option, rounds, breakLeft, result and the round
+// events); the page manages without them.
 
 /**
- * One fighter as picked in the menu. Every value is a string taken from the
- * roster tables below.
+ * One fighter as picked in the menu. The six picker values are strings taken
+ * from the roster tables below; `shape` is the only part that is not.
  * @typedef {object} FighterChoice
  * @property {string} model   an id from roster.models, e.g. 'Character_Male_34'
  * @property {string} height  a value of roster.heights, metres as text, e.g. '1.80'
@@ -18,6 +18,19 @@
  * @property {string} skin    a value of roster.skins, e.g. '#d6a173'
  * @property {string} shorts  a value of roster.colors
  * @property {string} gloves  a value of roster.colors
+ * @property {FighterShape} [shape]  optional body sliders, looks only. Missing means the stock body.
+ */
+
+/**
+ * Body proportion sliders for one fighter: a key of SHAPE_KEYS to a whole
+ * number from SHAPE_MIN to SHAPE_MAX, where 0 is the stock body for the
+ * fighter's model and weight class. A missing key, a missing `shape` and null
+ * all mean 0. Looks only: the module reshapes the visible mesh once when it
+ * loads the fighter, and nothing else. Height, reach, hitboxes, mass, damage
+ * and every other fight number stay tied to the height and weight class
+ * pickers. In its clean form (cleanShape) zeros are left out and keys come in
+ * SHAPE_KEYS order, so two equal shapes compare equal as JSON.
+ * @typedef {Object<string, number>} FighterShape
  */
 
 /**
@@ -25,6 +38,9 @@
  * @typedef {object} Roster
  * @property {string[]} [pickers]  optional: the pickers this module really uses, from PICKERS. The menu
  *   shows only these. When it is missing, every picker is shown, as before.
+ * @property {string[]} [shape]  optional: the body sliders this module really applies, from SHAPE_KEYS.
+ *   The menu shows a Body section with only these, in SHAPE_KEYS order. When it is missing there is
+ *   no Body section, and any shape in a choice is ignored.
  * @property {({ id: string, label: string }|string)[]} models  a plain id is shown as its own label
  * @property {Object<string, string>} skins     label to '#rrggbb'
  * @property {Object<string, string>} colors    label to '#rrggbb', used by both shorts and gloves
@@ -35,6 +51,7 @@
  * (models for model, heights for height, weights for weight, skins for skin,
  * colors for shorts or gloves), and the defaults only need the listed keys.
  * Tables that are there anyway are still checked, so old callers keep working.
+ * A default may carry a `shape`; it is checked like any other (checkShape).
  */
 
 /**
@@ -236,6 +253,63 @@ export const JUDGES = 3;
 // The menu's pickers, in the order it shows them, and the roster table each one reads.
 export const PICKERS = ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'];
 const PICKER_TABLES = { model: 'models', height: 'heights', weight: 'weights', skin: 'skins', shorts: 'colors', gloves: 'colors' };
+
+// The body sliders, in the order the menu shows them. Values are whole numbers
+// from SHAPE_MIN to SHAPE_MAX, and 0 is stock. `less` and `more` name the two
+// ends, for screen readers and hints. The module decides what each one does to
+// the mesh; the page only knows these keys and the range.
+export const SHAPE_MIN = -10;
+export const SHAPE_MAX = 10;
+export const SHAPE_SLIDERS = [
+  { key: 'build', label: 'Build', less: 'leaner', more: 'more muscular' },
+  { key: 'shoulders', label: 'Shoulders', less: 'narrower', more: 'broader' },
+  { key: 'chest', label: 'Chest', less: 'flatter', more: 'fuller' },
+  { key: 'arms', label: 'Arms', less: 'slimmer', more: 'thicker' },
+  { key: 'forearms', label: 'Forearms', less: 'slimmer', more: 'thicker' },
+  { key: 'waist', label: 'Waist', less: 'slimmer', more: 'thicker' },
+  { key: 'legs', label: 'Legs', less: 'slimmer', more: 'thicker' },
+  { key: 'neck', label: 'Neck', less: 'slimmer', more: 'thicker' },
+];
+export const SHAPE_KEYS = SHAPE_SLIDERS.map((s) => s.key);
+
+/**
+ * Problems with a fighter's body sliders, in plain words that the lobby can
+ * show; empty when they are fine. Missing (undefined or null) is fine and
+ * means the stock body.
+ * @param {unknown} shape
+ * @returns {string[]}
+ */
+export function checkShape(shape) {
+  if (shape === undefined || shape === null) return [];
+  if (!isObject(shape)) return [`Body sliders should be a set of numbers such as { arms: 3 }, but are ${show(shape)}.`];
+  const problems = [];
+  for (const [key, value] of Object.entries(shape)) {
+    if (!SHAPE_KEYS.includes(key)) problems.push(`There is no body slider called ${show(key)}. The sliders are ${SHAPE_KEYS.join(', ')}.`);
+    else if (!Number.isInteger(value) || value < SHAPE_MIN || value > SHAPE_MAX) {
+      problems.push(`The ${key} slider should be a whole number from ${SHAPE_MIN} to ${SHAPE_MAX}, but is ${show(value)}.`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * The clean form of a shape: only the sliders that are not 0, in SHAPE_KEYS
+ * order. Returns null for the stock body, so a stock fighter's choice has no
+ * `shape` at all and stays exactly as it was before sliders existed. Anything
+ * checkShape would reject is left out, not fixed, so run checkShape first
+ * wherever bad input must be refused.
+ * @param {unknown} shape
+ * @returns {FighterShape|null}
+ */
+export function cleanShape(shape) {
+  if (!isObject(shape)) return null;
+  const out = {};
+  for (const key of SHAPE_KEYS) {
+    const value = shape[key];
+    if (Number.isInteger(value) && value !== 0 && value >= SHAPE_MIN && value <= SHAPE_MAX) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 const FUNCTIONS = ['update', 'getState', 'onEvent', 'restart', 'dispose'];
 const OPTIONAL_FUNCTIONS = ['setInputEnabled'];
@@ -614,6 +688,18 @@ export function checkRoster(roster) {
       used = PICKERS.filter((key) => seen.has(key));
     }
   }
+  if (roster.shape !== undefined) {
+    if (!Array.isArray(roster.shape)) {
+      problems.push(`roster.shape should be a list of body slider names, but is ${show(roster.shape)}`);
+    } else {
+      const seen = new Set();
+      roster.shape.forEach((key, i) => {
+        if (!SHAPE_KEYS.includes(key)) problems.push(`roster.shape[${i}] is ${show(key)}, which is not one of ${SHAPE_KEYS.join(', ')}`);
+        else if (seen.has(key)) problems.push(`roster.shape[${i}] ${show(key)} is listed twice`);
+        seen.add(key);
+      });
+    }
+  }
   const needed = new Set(used.map((key) => PICKER_TABLES[key]));
   // A table nobody picks from may be left out, but one that is there is still checked.
   const wanted = (name) => needed.has(name) || roster[name] !== undefined;
@@ -649,6 +735,7 @@ export function checkRoster(roster) {
         if (choice[key] === undefined) problems.push(`${at}.${key} is missing`);
         else if (!offered[key].includes(choice[key])) problems.push(`${at}.${key} is ${show(choice[key])}, which the roster does not offer`);
       }
+      for (const problem of checkShape(choice.shape)) problems.push(`${at}: ${problem}`);
     });
   }
   return problems;
