@@ -291,7 +291,7 @@ function buildGlove(bones, side, color, parent) {
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const fist = new THREE.Object3D(); fist.position.set(0, 0.008 * s, 0.075 * s); g.add(fist); // centre of the striking surface
   // Thumb sleeve: follows the thumb bones (placeGloves), since the thumb moves against the hand.
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.018 * s, 0.04 * s, 4, 12), leather);
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.021 * s, 0.04 * s, 4, 12), leather);
   thumb.castShadow = true; thumb.matrixAutoUpdate = false;
   parent.add(g, thumb);
   return { group: g, fist, side, thumb, thumbLen: 0.04 * s };
@@ -341,7 +341,7 @@ function placeGloves(f) {
     gl.thumb.visible = !!(a && b);
     if (!gl.thumb.visible) continue;
     const p0 = a.getWorldPosition(V()), p1 = b.getWorldPosition(V()), dir = p1.clone().sub(p0).normalize();
-    p1.addScaledVector(dir, 0.3 * gl.thumbLen);                         // past the last joint to cover the tip
+    p1.addScaledVector(dir, 0.5 * gl.thumbLen);                         // past the last joint to cover the tip
     const len = p0.distanceTo(p1);
     _gq.setFromUnitVectors(UP, dir);
     _gm.compose(p0.lerp(p1, 0.5), _gq, _gs.set(1, len / gl.thumbLen, 1));

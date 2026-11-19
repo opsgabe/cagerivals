@@ -69,21 +69,35 @@ const image = name => images.get(name) ?? images.set(name, new Promise((res, rej
 })).get(name);
 
 // The kit paints its fight shorts grey (dark grey or light grey, depending on the skin texture) and skin is
-// never grey: repaint the grey pixels in the chosen colour, keeping the cloth's shading.
+// never grey: repaint the grey pixels in the chosen colour, keeping the cloth's shading. The hem fades from
+// grey into skin, so the mask is soft (full below saturation 0.08, none above 0.22) and grown by a pixel,
+// or the half-grey fringe keeps its pale colour and the hem looks torn.
+const SHORTS_MASK = [0.08, 0.22];
 async function skinTexture(name, shortsHex) {
   const img = await image(name);
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   const g = c.getContext('2d'); g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height), p = d.data, col = new THREE.Color(shortsHex);
   const [r0, g0, b0] = [col.r, col.g, col.b].map(v => v * 255);
+  const sat = i => { const max = Math.max(p[i], p[i + 1], p[i + 2]); return max > 0 ? (max - Math.min(p[i], p[i + 1], p[i + 2])) / max : 1; };
   let ref = 0, n = 0; // the cloth's typical brightness, so light and dark textures shade the same way
-  const grey = i => { const max = Math.max(p[i], p[i + 1], p[i + 2]); return max > 0 && (max - Math.min(p[i], p[i + 1], p[i + 2])) / max < 0.12; };
-  for (let i = 0; i < p.length; i += 64) if (grey(i)) { ref += Math.max(p[i], p[i + 1], p[i + 2]); n++; }
+  for (let i = 0; i < p.length; i += 64) if (sat(i) < 0.12) { ref += Math.max(p[i], p[i + 1], p[i + 2]); n++; }
   ref = ref / Math.max(1, n) || 1;
-  for (let i = 0; i < p.length; i += 4) {
-    if (!grey(i)) continue;
+  const w = c.width, h = c.height, soft = new Float32Array(w * h), mask = new Float32Array(w * h);
+  for (let j = 0; j < w * h; j++) soft[j] = 1 - THREE.MathUtils.smoothstep(sat(j * 4), SHORTS_MASK[0], SHORTS_MASK[1]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // grow by one pixel
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h) m = Math.max(m, soft[yy * w + xx]);
+    }
+    mask[y * w + x] = m;
+  }
+  for (let j = 0; j < w * h; j++) {
+    const m = mask[j], i = j * 4;
+    if (m <= 0) continue;
     const k = Math.max(p[i], p[i + 1], p[i + 2]) / ref;
-    p[i] = Math.min(255, r0 * k); p[i + 1] = Math.min(255, g0 * k); p[i + 2] = Math.min(255, b0 * k);
+    p[i] += (Math.min(255, r0 * k) - p[i]) * m; p[i + 1] += (Math.min(255, g0 * k) - p[i + 1]) * m; p[i + 2] += (Math.min(255, b0 * k) - p[i + 2]) * m;
   }
   g.putImageData(d, 0, 0);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
