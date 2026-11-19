@@ -60,9 +60,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
   grid-template-areas:
     "head fighters"
+    "head cards"
     "actions actions";
   align-items: start;
-  gap: var(--cr-space-4) var(--cr-space-6);
+  gap: var(--cr-space-3) var(--cr-space-6);
   max-width: 1080px;
   margin: 0 auto;
 }
@@ -79,6 +80,10 @@
 
 .cr-result-corner[hidden],
 .cr-result-method[hidden],
+.cr-result-note[hidden],
+.cr-result-record[hidden],
+.cr-result-cards[hidden],
+.cr-result-status[hidden],
 .cr-result-fighters[hidden] {
   display: none;
 }
@@ -114,6 +119,48 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
+}
+
+/* One plain line under the method online: whose result counts, or why the
+   match ended. Sentence case, unlike the broadcast lines above it. */
+.cr-result-note {
+  margin: 0;
+  max-width: 44ch;
+  padding-left: var(--cr-space-2);
+  border-left: 2px solid var(--cr-line-strong);
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+/* This player's record after the fight, in tabular numbers. */
+.cr-result-record {
+  margin: 0;
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-0);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The judges' cards sit under the fighters. Their own decision line is
+   left out: the method line above already says it. A decision panel may be
+   a little taller, so the cards fit without scrolling. */
+.cr-result-cards {
+  grid-area: cards;
+  min-width: 0;
+}
+
+.cr-result-cards .cr-cards-headline {
+  display: none;
+}
+
+.cr-result.cr-result-judged {
+  max-height: 62vh;
+  max-height: 62dvh;
 }
 
 /* ---- Fighter stats ---- */
@@ -179,20 +226,28 @@
   text-transform: uppercase;
 }
 
+/* Two cells side by side, each a label over its value. The health cell
+   takes the spare width for its bar; the knockdowns cell is only as wide
+   as its label. A label never wraps or runs into the next cell. */
 .cr-result-stats {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--cr-space-3);
+  grid-template-columns: minmax(7ch, 1fr) max-content;
+  column-gap: var(--cr-space-5);
+  row-gap: var(--cr-space-2);
   margin: 0;
 }
 
 .cr-result-stat {
   display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
   gap: 2px;
   min-width: 0;
 }
 
 .cr-result-label {
+  min-width: 0;
+  overflow: visible;
   color: var(--cr-dim);
   font-family: var(--cr-font-display);
   font-size: var(--cr-step--1);
@@ -200,6 +255,7 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .cr-result-value {
@@ -211,6 +267,7 @@
 }
 
 .cr-result-number {
+  flex: none;
   font-family: var(--cr-font-display);
   font-size: var(--cr-step-1);
   font-stretch: condensed;
@@ -220,13 +277,15 @@
 }
 
 .cr-result-stat-health .cr-result-number {
-  min-width: 3.2ch; /* '100%' and '0%' keep the bar in the same place */
+  min-width: 4ch; /* '100%' and '0%' keep the bar in the same place */
 }
 
+/* The bar shrinks with its cell and never pushes past it. */
 .cr-result-bar {
   position: relative;
-  flex: 1 1 auto;
-  min-width: 40px;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 160px;
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
@@ -256,10 +315,38 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--cr-space-2);
+  /* Pinned to the bottom of a scrolling panel so the buttons stay in reach. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: var(--cr-space-2);
+  background: var(--cr-surface);
 }
 
 .cr-result-actions > .cr-btn {
   min-width: 9rem;
+}
+
+/* .cr-btn sets its own display, which beats the plain [hidden] rule. */
+.cr-result-actions > .cr-btn[hidden] {
+  display: none;
+}
+
+/* Online: where the rematch stands, to the left of the buttons. */
+.cr-result-status {
+  flex: 1 1 14rem;
+  align-self: center;
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+/* The opponent asked for a rematch: the button gets an outer gold ring as
+   well as its new words, 'Accept rematch'. It sits outside the focus
+   outline, so the two still look different. */
+.cr-result-actions > .cr-result-offer {
+  box-shadow: 0 0 0 5px var(--cr-surface), 0 0 0 7px var(--cr-gold);
 }
 
 /* Medium widths: the headline sits above the stats. */
@@ -269,6 +356,7 @@
     grid-template-areas:
       "head"
       "fighters"
+      "cards"
       "actions";
     gap: var(--cr-space-3);
   }
@@ -277,6 +365,14 @@
 /* Short landscape screens (phones turned sideways): keep it compact so the
    cage is still visible, and let the panel scroll if it must. */
 @media (max-height: 480px) {
+  .cr-result-stats {
+    column-gap: var(--cr-space-3);
+  }
+
+  .cr-result-label {
+    letter-spacing: 0.03em;
+  }
+
   .cr-result {
     padding-top: var(--cr-space-3);
     padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
@@ -291,13 +387,29 @@
   }
 }
 
-/* A phone turned sideways is wide enough for the headline beside the stats
-   but too short to stack them, so it keeps the desktop rows. */
-@media (max-height: 480px) and (min-width: 561px) {
+/* Short windows (an 800x600 laptop window, a phone turned sideways) are
+   wide enough for the headline beside the stats but too short to stack them,
+   so they keep the desktop rows and tighter spacing. That keeps the buttons,
+   and the focused Rematch, inside the panel without scrolling. */
+@media (max-height: 640px) and (min-width: 561px) {
+  .cr-result {
+    max-height: 55vh;
+    max-height: 55dvh;
+    padding-top: var(--cr-space-3);
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
+  }
+
+  .cr-result-fighter {
+    padding: var(--cr-space-2);
+  }
+}
+
+@media (max-height: 640px) and (min-width: 561px) {
   .cr-result-inner {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
     grid-template-areas:
       "head fighters"
+      "head cards"
       "actions actions";
     gap: var(--cr-space-2) var(--cr-space-4);
   }
@@ -307,6 +419,14 @@
    panel may grow taller here, since there is no room to put it beside
    anything; it still scrolls rather than covering the whole screen. */
 @media (max-width: 560px) {
+  .cr-result-inner {
+    grid-template-areas:
+      "head"
+      "fighters"
+      "actions"
+      "cards";
+  }
+
   .cr-result {
     max-height: 70vh;
     max-height: 70dvh;
@@ -327,6 +447,11 @@
   .cr-result-actions > .cr-btn {
     width: 100%;
     min-width: 0;
+  }
+
+  .cr-result-status {
+    flex: none;
+    align-self: stretch;
   }
 }
 

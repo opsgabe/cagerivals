@@ -634,8 +634,11 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
       const state = {
         phase, round: bell.round, rounds: bell.rounds, timeLeft: bell.timeLeft, winner,
         knockdown: down && { fighter: down.fighter, secondsLeft: Math.max(0, KNOCKDOWN.count - down.t), progress: down.progress },
-        fighters: fighters.map(({ name, label, health, stamina, maxStamina, exhausted, height, mass }) => (
-          { name, label, health, stamina, maxStamina, exhausted, height, mass })),
+        // x and z are where the fighter stands on the mat, in metres, in the
+        // same frame as the arena bounds; down is true while he is knocked
+        // down or out, so the referee and the HUD can follow him.
+        fighters: fighters.map(({ name, label, health, stamina, maxStamina, exhausted, height, mass, x, z, fallen }) => (
+          { name, label, health, stamina, maxStamina, exhausted, height, mass, x, z, down: fallen })),
         result: phase === 'over' ? result : null,
       };
       if (phase === 'break') state.breakLeft = bell.breakLeft;

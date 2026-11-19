@@ -1,0 +1,339 @@
+/* The panel between rounds. It is small and centred, never full screen, and
+   puts no blur over the canvas, so the cage and the fighters resting in their
+   corners stay in view. It lets clicks and taps through and never takes
+   focus. Colours, sizes and fonts come only from the tokens in base.css; the
+   corner tags and screen reader text use the shared classes in dialogs.css. */
+
+.cr-break {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: var(--cr-z-hud);
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 2 * var(--cr-space-3)));
+  max-height: calc(100vh - 2 * var(--cr-space-6));
+  max-height: calc(100dvh - 2 * var(--cr-space-6));
+  overflow: hidden;
+  padding: var(--cr-space-4) var(--cr-space-5) var(--cr-space-5);
+  border: 1px solid var(--cr-line-strong);
+  border-top: 2px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step-0);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: cr-break-in 180ms var(--cr-ease);
+}
+
+.cr-break[hidden],
+.cr-break [hidden] {
+  display: none;
+}
+
+.cr-break *,
+.cr-break *::before,
+.cr-break *::after {
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* ---- Mark, headline and countdown ---- */
+
+.cr-break-mark {
+  color: var(--cr-gold);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  line-height: 1.2;
+}
+
+.cr-break-mark-short {
+  display: none;
+}
+
+.cr-break-headline {
+  margin: var(--cr-space-1) 0 0;
+  font-family: var(--cr-font-display);
+  font-size: clamp(28px, 8vw, 44px);
+  font-stretch: condensed;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cr-break-next {
+  margin: var(--cr-space-2) 0 0;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+
+/* ---- Corners ---- */
+
+.cr-break-corners {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cr-space-3);
+  margin-top: var(--cr-space-4);
+  text-align: left;
+}
+
+.cr-break-corner {
+  display: grid;
+  gap: var(--cr-space-1);
+  min-width: 0;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+}
+
+.cr-break-corner-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  min-width: 0;
+}
+
+.cr-break-corner-head .cr-corner-tag {
+  flex: none;
+}
+
+.cr-break-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Label and number on one line, the bar under them across the full width. */
+.cr-break-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--cr-space-2);
+}
+
+.cr-break-meter-label {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-break-meter-number {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.cr-break-meter-stamina .cr-break-meter-number {
+  font-size: var(--cr-step-0);
+}
+
+.cr-break-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--cr-line);
+}
+
+.cr-break-meter-stamina .cr-break-bar {
+  height: 4px;
+}
+
+.cr-break-bar-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: var(--cr-text);
+}
+
+.cr-break-corner-red .cr-break-meter:not(.cr-break-meter-stamina) .cr-break-bar-fill {
+  background: var(--cr-red);
+}
+
+.cr-break-corner-blue .cr-break-meter:not(.cr-break-meter-stamina) .cr-break-bar-fill {
+  background: var(--cr-blue);
+}
+
+.cr-break-meter-stamina .cr-break-bar-fill {
+  background: var(--cr-good);
+}
+
+.cr-break-bar-lost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 0;
+  background: var(--cr-line-strong);
+}
+
+/* ---- Stats ---- */
+
+.cr-break-stats {
+  width: 100%;
+  margin-top: var(--cr-space-4);
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.cr-break-stats th,
+.cr-break-stats td {
+  padding: 5px var(--cr-space-1);
+  border-bottom: 1px solid var(--cr-line);
+}
+
+.cr-break-stats thead th {
+  padding-top: 0;
+  border-bottom-color: var(--cr-line-strong);
+}
+
+.cr-break-stats-corner {
+  width: 25%;
+}
+
+.cr-break-stats-label {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-break-stats-value {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cr-dim);
+}
+
+.cr-break-stats-value.is-ahead {
+  color: var(--cr-text);
+  font-weight: 800;
+}
+
+.cr-break-stats tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* ---- Narrow and short screens ---- */
+
+@media (max-width: 420px) {
+  .cr-break {
+    padding: var(--cr-space-3) var(--cr-space-3) var(--cr-space-4);
+  }
+
+  .cr-break-mark-long {
+    display: none;
+  }
+
+  .cr-break-mark-short {
+    display: inline;
+  }
+
+  .cr-break-corners {
+    gap: var(--cr-space-2);
+  }
+
+  .cr-break-corner {
+    padding: var(--cr-space-2);
+  }
+
+  .cr-break-name {
+    font-size: var(--cr-step-0);
+  }
+
+  .cr-break-stats-corner {
+    width: 22%;
+  }
+}
+
+/* Windows about 600 px tall: keep the panel above the scorebug, which sits
+   low on the screen (bar, bout tab and prompt line take about 170 px). */
+@media (max-height: 700px) and (min-height: 481px) and (min-width: 421px) {
+  .cr-break {
+    top: var(--cr-space-3);
+    max-height: calc(100dvh - var(--cr-space-3) - 170px);
+    transform: translateX(-50%);
+  }
+}
+
+/* Phones turned sideways: the corners and the stats sit side by side so the
+   panel stays short. */
+@media (max-height: 480px) and (min-width: 561px) {
+  .cr-break {
+    width: min(720px, calc(100vw - 2 * var(--cr-space-3)));
+    max-height: calc(100dvh - 2 * var(--cr-space-3));
+    padding: var(--cr-space-2) var(--cr-space-4) var(--cr-space-3);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "mark mark"
+      "headline headline"
+      "next next"
+      "corners stats";
+    column-gap: var(--cr-space-4);
+    align-items: start;
+  }
+
+  .cr-break-mark { grid-area: mark; }
+  .cr-break-headline { grid-area: headline; font-size: var(--cr-step-2); }
+  .cr-break-next { grid-area: next; margin-top: var(--cr-space-1); }
+  .cr-break-corners { grid-area: corners; grid-template-columns: minmax(0, 1fr); gap: var(--cr-space-1); margin-top: var(--cr-space-2); }
+  .cr-break-stats { grid-area: stats; margin-top: var(--cr-space-2); }
+}
+
+/* ---- Reduced motion ---- */
+
+/* Opacity only, no movement; with reduced motion the panel simply appears.
+   base.css shortens the duration; these remove the animation outright. */
+@keyframes cr-break-in {
+  from {
+    opacity: 0;
+  }
+}
+
+:root[data-reduce-motion="true"] .cr-break {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) .cr-break {
+    animation: none;
+  }
+}

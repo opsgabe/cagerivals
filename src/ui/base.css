@@ -16,6 +16,9 @@
   --cr-good: #4fb47a;
   --cr-danger: #e0554f;
   --cr-scrim: rgba(4, 5, 8, 0.72);
+  /* The near-black behind the landing panels' fades, as r, g, b so each fade
+     can pick its own strength: rgba(var(--cr-shade-rgb), 0.8). */
+  --cr-shade-rgb: 5, 6, 10;
   --cr-radius: 4px;
 
   --cr-space-1: 4px;
@@ -115,12 +118,19 @@ body {
 /* Outside the arena tour the line only carries the frame counter. It moves
    up, clear of the key prompts along the bottom of the fight screen. */
 /* Outside the tour the line is only the frame counter. It sits top right,
-   under the Pause button, where no menu, bar or result panel ever goes. */
+   under the Pause button, clear of the menus, bars and result panel. The
+   lobby's cards do reach there, so it is hidden while the lobby is open. */
 #hint.is-counter {
   top: max(124px, calc(env(safe-area-inset-top) + 112px));
   right: max(var(--cr-space-4), env(safe-area-inset-right));
   bottom: auto;
   left: auto;
+}
+
+/* The lobby fills that corner with the room's cards, so the counter steps
+   aside while it is open rather than covering a fighter's details. */
+html:has(.cr-lobby:not([hidden])) #hint.is-counter {
+  display: none;
 }
 
 /* The viewer's status line and buttons are only shown in the arena tour. */
