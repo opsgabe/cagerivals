@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { FootPlanter, lookAt, rotateWorld, twoBoneIK } from '../characters/ik.js';
+import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import {
@@ -1328,22 +1328,38 @@ function bodyMotion(f, opp, dt, forward) {
   }
 }
 
-// Fighting posture on top of the stance clip, which stands tall with the chest back and the elbows out:
-// lean the chest a little over the lead foot, drop the shoulders, tuck the chin and the elbows.
+// Fighting posture on top of the stance clip, which stands in a swayback (pelvis tipped forward, rear out)
+// with the upper back folded forward. Tuck the pelvis (the thighs keep their direction), then set each
+// spine segment's lean from vertical, parents first, so the back is straight, the torso leans from the hips
+// and the head sits over the shoulders. Knees soften a little, the shoulders drop.
 // Fades out with squareWeight, so strikes, grappling and knockouts keep their clips.
-// lean: chest forward over the lead knee; neck: the head drawn back over the chest (chin tucked, not jutting);
-// blockLean: extra forward lean behind a high guard (the block clip sits back on its heels).
-const POSTURE = { lean: 0.34, neck: 0.22, blockLean: 0.3, shoulders: 0.14, chin: 0.16, elbows: 0.85, guard: 0.9 };
-// Relaxed (not blocking) guard: gloves in front of the chin, closer together than the clip holds them.
-const RELAXED_GUARD = { forward: 0.2, apart: 0.085, drop: 0.07 };
+// pelvis: forward tilt of the pelvis (degrees); spine: lean of Spine, Spine1, Spine2 and Neck from vertical;
+// guardLean: extra lean from the hips behind a high guard; head: share of the neck's lean the head turns back
+// (more tips the chin up); sink: metres the hips drop.
+const POSTURE = { pelvis: 4, spine: [8, 11, 14, 22], guardLean: 3, head: 0.3, sink: 0.025, shoulders: 0.14, chin: 0.16, elbows: 0.85, guard: 0.9 };
+// Relaxed (not blocking) guard: the rear glove at the chin, the lead hand out in front between chin and
+// shoulder height. forward: from the head toward the opponent; apart: to that hand's side; drop: below the head.
+const RELAXED_GUARD = { Left: { forward: 0.3, apart: 0.1, drop: 0.1 }, Right: { forward: 0.12, apart: 0.075, drop: 0.08 } };
+const SPINE = [['Spine', 'Spine1'], ['Spine1', 'Spine2'], ['Spine2', 'Neck'], ['Neck', 'Head']];
 function stancePosture(f, forward) {
   const B = f.bones, w = f.squareWeight;
   if (w <= 0.001) return;
   const pitch = V().crossVectors(UP, forward).normalize(); // turning about this axis tips the chest forward
-  const lean = (POSTURE.lean + POSTURE.blockLean * (f.guardWeight ?? 0)) * w;
-  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(pitch, lean * 0.5));
-  rotateWorld(B.Spine2, qTmp.setFromAxisAngle(pitch, lean * 0.5));
-  rotateWorld(B.Neck, qTmp.setFromAxisAngle(pitch, -POSTURE.neck * w)); // keep the head stacked over the chest
+  const lean = (a, b) => { const d = b.getWorldPosition(V()).sub(a.getWorldPosition(V())); return Math.atan2(d.dot(forward), d.y); };
+  const deg = THREE.MathUtils.degToRad;
+  const thighs = [B.LeftUpLeg, B.RightUpLeg].map(b => [b, b.getWorldQuaternion(new THREE.Quaternion())]);
+  const pelvis = B.Spine.getWorldPosition(V()).sub(B.LeftUpLeg.getWorldPosition(V()).lerp(B.RightUpLeg.getWorldPosition(V()), 0.5));
+  rotateWorld(B.Hips, qTmp.setFromAxisAngle(pitch, (deg(POSTURE.pelvis) - Math.atan2(pelvis.dot(forward), pelvis.y)) * w));
+  for (const [b, q] of thighs) setWorldQuaternion(b, q.slerp(b.getWorldQuaternion(new THREE.Quaternion()), 1 - w));
+  const extra = POSTURE.guardLean * (f.guardWeight ?? 0);
+  SPINE.forEach(([a, b], i) => rotateWorld(B[a], qTmp.setFromAxisAngle(pitch, (deg(POSTURE.spine[i] + extra) - lean(B[a], B[b])) * w)));
+  rotateWorld(B.Head, qTmp.setFromAxisAngle(pitch, -deg(POSTURE.spine[3]) * POSTURE.head * w));
+  if (!f.locomotion && !isLegStrike(f.move) && !f.check) { // only while the foot IK keeps the feet planted
+    const hips = B.Hips.getWorldPosition(V());
+    hips.y -= POSTURE.sink * w;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.updateMatrixWorld(true);
+  }
   for (const s of ['Left', 'Right']) { // swing each collarbone's outer end down
     const out = B[`${s}Arm`].getWorldPosition(V()).sub(B[`${s}Shoulder`].getWorldPosition(V())).normalize();
     const axis = V().crossVectors(out, DOWN);
@@ -1413,7 +1429,7 @@ function tiredMotion(f, forward, dt) {
   const B = f.bones, left = V(forward.z, 0, -forward.x);
   const breathe = Math.sin(simTime * (2.2 + 1.3 * k) * Math.PI); // faster breaths the more tired
   rotateWorld(B.Spine, qTmp.setFromAxisAngle(left, 0.1 * k));
-  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(left, (0.2 + 0.05 * breathe) * k));   // hunch, heaving
+  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(left, (0.055 + 0.025 * breathe) * k)); // hunch, heaving (stays under 8 degrees)
   rotateWorld(B.Neck, qTmp.setFromAxisAngle(left, -0.15 * k));                      // chin stays up a bit
   if (!f.move && !f.blocking) {
     // Guard sags: the gloves drop from the cheekbones to chest height and drift apart.
@@ -1520,9 +1536,10 @@ function applyIK(f, opp, dt) {
     const head = B.Head.getWorldPosition(V());
     const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
     const side = V().crossVectors(UP, toOpp).normalize();
-    const at = k => head.clone().addScaledVector(toOpp, RELAXED_GUARD.forward).addScaledVector(side, RELAXED_GUARD.apart * k).setY(head.y - RELAXED_GUARD.drop);
-    twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, at(1), relaxed, DOWN);
-    twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, at(-1), relaxed, DOWN);
+    for (const [s, k] of [['Left', 1], ['Right', -1]]) {
+      const g = RELAXED_GUARD[s], at = head.clone().addScaledVector(toOpp, g.forward).addScaledVector(side, g.apart * k).setY(head.y - g.drop);
+      twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], at, relaxed, DOWN);
+    }
   }
   if (f.guardWeight > 0.001) {
     const head = B.Head.getWorldPosition(V());
