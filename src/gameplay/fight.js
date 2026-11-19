@@ -151,6 +151,7 @@ const DUCK = { drop: 0.28, lean: 0.35, dur: 0.65, in: 0.25, out: 0.7 };
 const dodgeDuration = d => (d.dir === 'down' ? DUCK.dur : DODGE.dur);
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
+const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
 const FENCE_ZONE = 1.2, ANGLE_OUT = 0.6; // cornered footwork: how near the fence it kicks in, how hard it angles out
@@ -405,7 +406,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
-let practice = null, lastOutcome = null, inputOn = true;
+let practice = null, lastOutcome = null, inputOn = true, slowMo = 0;
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
@@ -424,7 +425,7 @@ function flash(text) {
 
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+    Object.assign(f, { counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
       check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
@@ -434,7 +435,7 @@ function resetFight() {
     for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
     play(f, 'idle', true, 1, 0);
   });
-  over = false; lastOutcome = null; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; flash('FIGHT!');
   if (started) emit('start');
   snapCamera();
   sfx.bell(1);
@@ -466,7 +467,7 @@ function updateStamina(f, dt) {
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
-  f.move = move; f.t = 0; f.whiff = 0; f.hitDone = false; f.contact = null; f.strikePrev = null; f.aimPoint = null;
+  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.contact = null; f.strikePrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -522,6 +523,50 @@ function startParry(f) {
   f.parryUntil = simTime + PARRY_WINDOW;
 }
 
+// ---------- Counters ----------
+// The defender reads the incoming strike while it winds up (press a punch key during the opponent's
+// wind-up; the CPU does it on its own sometimes). The game knows the strike and when it will land, so it
+// times a matching defence to be at its deepest at that exact moment, and then fires the return shot
+// from the slipped position while the attacker is still extended. The attacker's strike misses.
+const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, keys: ['KeyQ', 'KeyE', 'KeyR'] };
+function counterFor(mv) {
+  if (!mv?.dmg || mv.target === 'leg') return null; // leg kicks are checked, not countered
+  if (mv.anim === 'jab') return { dodge: 'right', strike: 'cross' };            // slip outside the jab, cross
+  if (mv.anim === 'cross') return { dodge: 'left', strike: 'hook' };            // slip outside the cross, lead hook
+  if (/hook|overhand/i.test(mv.anim)) return { dodge: 'down', strike: 'uppercut' }; // duck under, come up with the uppercut
+  if (mv.anim === 'uppercut') return { dodge: 'back', strike: 'cross' };
+  if (mv.anim === 'frontKick') return { dodge: 'right', strike: 'cross', after: 0.18 }; // side-step the push kick, cross as the leg comes back
+  if (isLegStrike(mv)) return { dodge: 'back', strike: 'cross', after: 0.12 };  // lean off the kick, cross as it comes back
+  return { dodge: 'back', strike: 'hook' };                                     // elbows: pull back, hook
+}
+// Starts a counter against the opponent's strike in flight. Returns false if it's too late or not possible.
+function startCounter(f, opp) {
+  const mv = opp.move, plan = counterFor(mv);
+  if (!plan || f.counter || f.ko || f.down || f.move || f.dodge || over || opp.countered === opp.moveId) return false;
+  const left = mv.hit - opp.t;
+  if (left < COUNTER.latest || !spend(f, COST.dodge)) return false;
+  const deepest = plan.dodge === 'down' ? DUCK.dur * DUCK.in : DODGE.dur * DODGE.peak;
+  f.counter = { ...plan, opp, mv, dodgeAt: simTime + Math.max(0, left - deepest), strikeAt: simTime + left + (plan.after ?? COUNTER.after) };
+  f.blocking = false;
+  opp.countered = opp.moveId; // this throw (not every throw of the same strike) will miss
+  return true;
+}
+function updateCounter(f) {
+  const c = f.counter;
+  if (!c) return;
+  if (f.ko || f.down || (f.move && f.move !== c.started)) { f.counter = null; return; }
+  if (!c.dodged && simTime >= c.dodgeAt) { f.dodge = { dir: c.dodge, t: 0 }; c.dodged = true; sfx.whiff(); }
+  if (c.dodged && simTime >= c.strikeAt) {
+    const mv = MOVES[c.strike];
+    setMove(f, mv, 0.08);
+    f.counterStrike = true; f.counter = null;
+    // Step in behind the return shot if the defence took us out of range (a lunge that dies away).
+    const gap = f.root.position.distanceTo(c.opp.root.position) - (reachOf(f, mv) - 0.08);
+    if (gap > 0) (f.knock ??= V()).addScaledVector(V().subVectors(c.opp.root.position, f.root.position).setY(0).normalize(), Math.min(gap, 0.45) * KNOCK_DECAY);
+    setTimeout(() => sfx.swing('punch'), Math.max(0, mv.hit - 0.12) * 1000);
+  }
+}
+
 function spark(pos, blocked) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8),
     new THREE.MeshBasicMaterial({ color: blocked ? 0x88ccff : 0xffdd55, transparent: true, blending: THREE.AdditiveBlending }));
@@ -560,7 +605,7 @@ function checkStrike(att, def) {
     att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS');
     return;
   }
-  if (def.ko || def.move?.immune || def.down) return;
+  if (def.ko || def.move?.immune || def.down || att.countered === att.moveId) return; // a read strike sails past
   const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target);
   if (!contact) { if (att.contact) resolveContact(att, def); return; }
   // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
@@ -612,16 +657,19 @@ function resolveHit(att, def, contact) {
   const guarded = def.blocking && (contact.zone === 'arm'
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
-  const graze = !guarded && contact.graze;
+  const countered = !!att.counterStrike;
+  const graze = !guarded && contact.graze && !countered;
   const clean = !guarded && !graze && contact.zone !== 'arm';
-  report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : 'CLEAN');
+  report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
+  if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!'); }
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1);
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   def.hp = Math.max(0, def.hp - dmg);
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
-  def.root.position.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
+  // Knockback is a short push that dies away (~0.15 s), not a jump: total travel is the same distance.
+  (def.knock ??= V()).addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass) * KNOCK_DECAY);
   spark(contact.point, !clean);
   sfx.hit(contact.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
@@ -632,7 +680,7 @@ function resolveHit(att, def, contact) {
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
   else if (graze) setMove(def, GRAZED);
-  else if (contact.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
+  else if (contact.zone === 'head') setMove(def, mv.heavy || countered ? HITS.headHeavy : HITS.headLight);
   else if (contact.zone === 'body') setMove(def, HITS.body);
   else if (contact.zone === 'leg') setMove(def, HITS.leg);
   // An unguarded arm hit is absorbed without a flinch.
@@ -801,8 +849,9 @@ function cpuThink(cpu, you, dt) {
     return;
   }
   if (practice) return practiceThink(cpu, you);
-  if (you.move?.dmg && you.move !== cpu.readMove && d < 1.6) {
-    cpu.readMove = you.move;
+  if (you.move?.dmg && you.moveId !== cpu.readMove && d < 1.6) { // each throw is read once (by id: the same strike twice is two throws)
+    cpu.readMove = you.moveId;
+    if (!practice && Math.random() < COUNTER.cpuChance && startCounter(cpu, you)) return;
     let kind = pickDefense(you.move);
     if (kind === 'parry' && !you.move.straight) kind = 'block'; // only straight punches can be parried
     // A parry has to be timed to the punch, so the CPU starts it just before impact instead of on reaction.
@@ -855,8 +904,8 @@ function cpuThink(cpu, you, dt) {
 function practiceThink(cpu, you) {
   cpu.intent = 'stay';
   cpu.blocking = practice === 'block' && !cpu.move;
-  if (!you.move?.dmg || you.move === cpu.readMove) return;
-  cpu.readMove = you.move;
+  if (!you.move?.dmg || you.moveId === cpu.readMove) return;
+  cpu.readMove = you.moveId;
   if (practice === 'slip') startDodge(cpu, Math.random() < 0.5 ? 'left' : 'right');
   if (practice === 'back') startDodge(cpu, 'back');
 }
@@ -953,6 +1002,7 @@ function updateFighter(f, opp, dt, input) {
     }
   }
   f.root.position.add(moved);
+  if (f.knock) { f.root.position.addScaledVector(f.knock, dt); f.knock.multiplyScalar(Math.exp(-KNOCK_DECAY * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
   const r = Math.hypot(f.root.position.x, f.root.position.z);
   if (r > LIMIT) { f.root.position.x *= LIMIT / r; f.root.position.z *= LIMIT / r; }
@@ -1215,7 +1265,10 @@ function applyIK(f, opp, dt) {
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
   // gloves down in front of the stomach with the elbows tucked over the ribs.
   f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
-  const relaxed = !mv ? POSTURE.guard * f.squareWeight * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f)) : 0;
+  // The resting guard and elbow tuck ease back in after a strike or hit reaction instead of snapping on.
+  f.restWeight = THREE.MathUtils.clamp((f.restWeight ?? 1) + (mv ? -dt * 30 : dt * 5), 0, 1);
+  const rest = smoothstep(f.restWeight, 0, 1);
+  const relaxed = POSTURE.guard * f.squareWeight * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f)) * rest;
   if (relaxed > 0.001) { // tired fighters let the hands sag (tiredMotion), so the relaxed guard eases off
     const head = B.Head.getWorldPosition(V());
     const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
@@ -1236,7 +1289,7 @@ function applyIK(f, opp, dt) {
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, guardAt(-1), f.guardWeight, DOWN);
   }
 
-  if (!mv) for (const s of ['Left', 'Right']) tuckElbow(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], POSTURE.elbows * f.squareWeight);
+  if (rest > 0.001) for (const s of ['Left', 'Right']) tuckElbow(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], POSTURE.elbows * f.squareWeight * rest);
 
   // Double-leg: hands reach for and hold the opponent's thighs until the slam.
   if (mv?.grab) {
@@ -1699,6 +1752,7 @@ function simulate(dt) {
     const [you, cpu] = fighters;
     const walking = !!you.intro;
     if (!over && !walking && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
     if (!walking) applyIK(you, cpu, dt);
@@ -1768,7 +1822,9 @@ function onKeyDown(e) {
     if (e.code === 'KeyF') startCheck(you);
   } else {
     const strike = strikeFor(e.code);
-    if (strike) startMove(you, strike);
+    // A punch key during the opponent's wind-up reads it: defend and counter instead of throwing blind.
+    const read = COUNTER.keys.includes(e.code) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
+    if (strike && !read) startMove(you, strike);
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter' && !shellMode) resetFight();
@@ -1834,7 +1890,10 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     update(dt) {
       if (fighters.length !== 2) return;
       if (!started) { started = true; emit('start'); if (shellMode) startWalkIn(fighters[0]); }
-      simulate(Math.min(dt, 0.05));
+      // A landed counter plays a beat in slow motion.
+      const k = slowMo > 0 ? COUNTER.slowMo : 1;
+      slowMo = Math.max(0, slowMo - dt);
+      simulate(Math.min(dt, 0.05) * k);
     },
     getState() {
       if (fighters.length === 2) phase = fighters.some(f => f.ko) ? (simTime - overAt > KO_HOLD ? 'over' : 'ko') : fighters.some(f => f.down) ? 'knockdown' : 'fight';
@@ -1869,7 +1928,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, knockOut, startMove, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    fight, fighters: () => fighters, knockOut, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;
