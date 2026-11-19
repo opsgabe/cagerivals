@@ -5,7 +5,8 @@ import { createFight as createRawFight, ROSTER, DEFAULT_FIGHTERS } from './fight
 // The menu wants one colour per skin; the kit's tones are texture + tint, so each gets a swatch colour.
 const SKINS = { Light: '#f1d2bb', Tan: '#d6a173', Olive: '#b08355', Brown: '#7d5236', Dark: '#4a2f22' };
 const skinLabel = hex => Object.keys(SKINS).find(k => SKINS[k] === hex) ?? 'Tan';
-const PAGE_EVENTS = new Set(['start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute']);
+const PAGE_EVENTS = new Set(['start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute',
+  'roundStart', 'roundEnd', 'decision']);
 
 const toChoice = f => ({ model: f.body, height: f.height, weight: f.weight, skin: SKINS[f.skinTone], shorts: f.shorts, gloves: f.gloves });
 
@@ -42,8 +43,10 @@ const toConfig = (c, i) => ({
   ...(c.model === 'Female' ? { hair: 'Long', beard: false } : {}),
 });
 
-export function createFight({ scene, arena, fighters = roster.defaults, camera }) {
-  const fight = createRawFight({ scene, arena, camera, fighters: fighters.map(toConfig), shell: true });
+// rules ({ rounds, roundSeconds, breakSeconds }, optional) go straight through; bad ones reject.
+export function createFight({ scene, arena, fighters = roster.defaults, camera, rules }) {
+  let fight;
+  try { fight = createRawFight({ scene, arena, camera, fighters: fighters.map(toConfig), shell: true, rules }); } catch (err) { return Promise.reject(err); }
   return new Promise((resolve, reject) => {
     const wait = () => {
       let state;
