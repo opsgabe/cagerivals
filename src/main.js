@@ -4,10 +4,18 @@
 // fight and result. src/shell/screen-flow.js holds the rules; this file builds
 // the parts and connects them to the page.
 //
+// The menu screen is a landing area with four panels over the orbiting arena,
+// one at a time: the home hub (the first thing a player sees), the offline
+// fighter setup, the online hub and the private lobby. Online rooms go
+// through the game service (src/services/), and src/shell/online-match.js
+// runs an online match through the same screens.
+//
 // Keys the page owns (every other key belongs to the fight):
 //   Enter    skip the walkout (a tap does the same), rematch on the result screen
 //   Escape   pause or resume a fight; close the top dialog; back out of the
-//            fighter setup, the tour, the walkout or the result
+//            fighter setup, the online hub, the lobby (asks first), the tour,
+//            the walkout or the result. Online, a fight opens its menu
+//            without pausing, and the walkout and result ask before leaving.
 //   G glow, P frame counter
 //   In the arena tour only: 1-6 viewpoint, L lighting, T walkout or fight mode
 //
@@ -22,6 +30,7 @@
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
 //   ?aa=on|off                  edge smoothing; the quality tier picks by default
 //   ?fps=1                      starts with the frame counter showing
+//   ?room=CODE                  an invite: opens the online hub and joins once the page is ready
 
 import * as THREE from 'three';
 import { createArena } from './arena/arena.js';
@@ -32,9 +41,15 @@ import { TARGET_FPS, chooseTier, createGovernor, probeGraphicsName } from './qua
 import * as fightSource from './shell/fight-source.js';
 import { checkControls, checkEvent, checkFight, checkRoster, checkState } from './shell/fight-contract.js';
 import { createScreenFlow } from './shell/screen-flow.js';
+import { createOnlineMatch } from './shell/online-match.js';
+import { createGameService } from './services/index.js';
+import { GAME_VERSION, parseRoomCode } from './services/contract.js';
 import { createMenu } from './ui/menu.js';
+import { createHome, createNameDialog } from './ui/home.js';
+import { createOnlineHub } from './ui/online.js';
+import { HONESTY_LINE, createLobby } from './ui/lobby.js';
 import { createHud } from './ui/hud.js';
-import { confirmDialog, topDialog } from './ui/overlay.js';
+import { confirmDialog, createDialog, topDialog } from './ui/overlay.js';
 import { DEFAULT_PREFERENCES, clearPreferences, loadPreferences, savePreferences } from './ui/preferences.js';
 import { createSettings } from './ui/settings.js';
 import { createControlsPanel } from './ui/controls.js';
@@ -304,6 +319,7 @@ exitButton.hidden = true;
 exitButton.tabIndex = -1;
 exitButton.addEventListener('click', () => {
   if (flow.screen === 'fight') flow.pause();
+  else if (onlineMatch.active) onlineMatch.askLeave();
   else flow.toMenu();
 });
 ui.append(exitButton);
@@ -312,6 +328,83 @@ for (const problem of checkRoster(roster)) console.warn(`[shell] roster contract
 for (const problem of checkControls(fightSource.controls)) console.warn(`[shell] controls contract: ${problem}`);
 const menu = createMenu(ui, roster);
 const hud = createHud(ui);
+
+// ---- Game service ----------------------------------------------------------
+// One service for the page. Today it is the local fake: rooms reach other tabs
+// of this browser only. It is not disposed on pagehide on purpose: disposing
+// leaves the room, and a reload must be able to step back into it. The fake
+// itself tells the room the tab is going away when the page hides.
+const service = createGameService({ roster });
+const SERVICE_STATUS = service.kind === 'local'
+  ? { kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' }
+  : { kind: 'online', text: '' };
+
+// ---- Landing panels ----------------------------------------------------------
+const home = createHome(ui, { gameVersion: GAME_VERSION });
+const onlineHub = createOnlineHub(ui);
+const lobby = createLobby(ui, { roster });
+const nameDialog = createNameDialog(ui, {
+  async onSave(name) {
+    const result = await service.identity.setDisplayName(name);
+    refreshIdentity();
+    return result;
+  },
+});
+home.setStatus(SERVICE_STATUS);
+onlineHub.setStatus(SERVICE_STATUS);
+
+// Which landing panel the menu screen shows: 'home', 'setup', 'online' or 'lobby'.
+let landing = 'home';
+let landingError = ''; // the failed offline load the home or setup panel is showing
+// Buttons focus goes back to when the player comes back from where they led.
+const returnTo = { choose: null, online: null };
+
+function refreshIdentity() {
+  const { displayName } = service.identity.get();
+  home.setIdentity({ displayName });
+  onlineHub.setIdentity({ displayName });
+}
+
+// Shows one landing panel and hides the others. A lobby with no room to show
+// falls back to the online hub.
+function showLanding(name, target) {
+  const next = name === 'lobby' && !service.rooms.current() ? 'online' : name;
+  landing = next;
+  if (next !== 'home') home.hide();
+  if (next !== 'setup') menu.hide();
+  if (next !== 'online') onlineHub.hide();
+  if (next !== 'lobby') lobby.hide();
+  if (next === 'home') home.show(target);
+  else if (next === 'setup') menu.showSetup();
+  else if (next === 'online') onlineHub.show(target);
+  else lobby.show();
+}
+
+// What the screen flow calls 'the menu': the landing panels as one. Busy and
+// error states of an offline load show on both home and setup, so the player
+// sees them wherever they started the fight.
+const landingPanels = {
+  show() {
+    // Like the old menu: back on setup only after a fight from there failed.
+    if (landing === 'setup' && !landingError) landing = 'home';
+    showLanding(landing);
+  },
+  hide() {
+    home.hide();
+    menu.hide();
+    onlineHub.hide();
+    lobby.hide();
+  },
+  setBusy(isBusy, text) {
+    home.setBusy(isBusy, text);
+    menu.setBusy(isBusy, text);
+  },
+  setError(text, options) {
+    landingError = text ? String(text) : '';
+    home.setError(text, options);
+    menu.setError(text, options);
+  },
+};
 
 // The names the menu shows for each fighter model.
 const modelLabels = new Map((roster.models ?? []).map((m) => (typeof m === 'string' ? [m, m] : [m.id, m.label ?? m.id])));
@@ -342,6 +435,7 @@ controlsPanel.setBindings([
 ]);
 // The fight screen's own reminder line: pause, plus the module's first few keys.
 const prompts = [{ keys: ['Esc'], action: 'Pause' }, ...fightControls.slice(0, 3)];
+const onlinePrompts = [{ keys: ['Esc'], action: 'Menu' }, ...fightControls.slice(0, 3)];
 
 // Pause and its dialogs. The pause menu closes on its own only through
 // Resume, Restart or Leave; Settings and Controls open on top of it.
@@ -350,19 +444,28 @@ const pauseMenu = createPauseMenu(ui, {
   onRestart: () => flow.rematch(),
   onSettings: (button) => settings.open(button),
   onControls: (button) => controlsPanel.open(button),
-  onLeave: () => flow.toMenu(),
+  // The pause menu has already asked; online, leaving is a forfeit.
+  onLeave: () => (onlineMatch.active ? onlineMatch.leaveMatch('online') : flow.toMenu()),
 });
 
 const resultPanel = createResultPanel(ui, {
   onRematch() {
+    if (onlineMatch.active) {
+      onlineMatch.rematch();
+      return;
+    }
     resultPanel.setBusy(true);
     if (!flow.rematch()) resultPanel.setBusy(false);
   },
   onSetup() {
     flow.toMenu();
-    menu.showSetup();
+    showLanding('setup');
   },
-  onMenu: () => flow.toMenu(),
+  onMenu() {
+    if (onlineMatch.active) onlineMatch.askLeave();
+    else flow.toMenu();
+  },
+  onLobby: () => onlineMatch.backToLobby(),
 });
 
 // Closes every open dialog, newest first.
@@ -373,7 +476,7 @@ function closeDialogs() {
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
-  menu, hud, createFight, roster, checkFight, checkState, checkEvent,
+  menu: landingPanels, hud, createFight, roster, checkFight, checkState, checkEvent,
   resultPanel, labelOf,
   showViewerChrome(visible) { controls.hidden = !visible; },
   toggleFrameCounter() { changeSetting('frameCounter', !showFps); },
@@ -382,7 +485,8 @@ flow = createScreenFlow({
   // first frames of the fight do not stall.
   onFightLoaded() { prepareShaders(); },
   onPause(isPaused) {
-    setPausedRate(isPaused);
+    // An online fight runs on under its menu, so it keeps its frame rate.
+    setPausedRate(isPaused && !flow.online);
     if (isPaused) {
       // No focus to return to: on resume the keyboard goes back to the fight.
       pauseMenu.open(null);
@@ -395,22 +499,253 @@ flow = createScreenFlow({
     document.documentElement.dataset.screen = screen;
     // A dialog opened over one screen does not belong over the next.
     if (screen !== 'fight') closeDialogs();
+    const online = Boolean(flow?.online);
     exitButton.hidden = !['walkout', 'fight'].includes(screen);
-    exitButton.textContent = screen === 'fight' ? 'Pause' : 'Cancel';
-    exitButton.setAttribute('aria-label', screen === 'fight' ? 'Pause the fight' : 'Cancel and go back to the menu');
+    exitButton.textContent = screen === 'fight' ? (online ? 'Menu' : 'Pause') : online ? 'Leave' : 'Cancel';
+    exitButton.setAttribute('aria-label', screen === 'fight'
+      ? (online ? 'Open the match menu' : 'Pause the fight')
+      : online ? 'Leave the match' : 'Cancel and go back to the menu');
     if (screen === 'walkout') hud.setFighterLabels((flow?.lastChoices ?? []).map(labelOf));
-    hud.setPrompts(screen === 'fight' ? prompts : []);
+    hud.setPrompts(screen === 'fight' ? (online ? onlinePrompts : prompts) : []);
     // A fight that begins while the player is away (alt-tabbed during the
-    // walkout) starts paused.
-    if (screen === 'fight' && (document.hidden || !document.hasFocus())) flow.pause();
+    // walkout) starts paused. An online fight cannot wait for them.
+    if (screen === 'fight' && !online && (document.hidden || !document.hasFocus())) flow.pause();
+    if (screen === 'menu') refreshIdentity();
     refreshUi();
   },
 });
-menu.onFight((choices) => flow.startFight(choices ?? menu.getChoices()));
+// A fight on this device always gets the offline HUD and pause menu back.
+function startOfflineFight(choices) {
+  onlineMatch.resetPresentation();
+  flow.startFight(choices);
+}
+menu.onFight((choices) => startOfflineFight(choices ?? menu.getChoices()));
 menu.onTour(() => flow.toTour());
 menu.onSettings((button) => settings.open(button));
 menu.onControls((button) => controlsPanel.open(button));
-menu.onRetry(() => flow.retry());
+menu.onRetry(() => {
+  onlineMatch.resetPresentation();
+  flow.retry();
+});
+menu.onBack(() => showLanding('home', returnTo.choose));
+
+// The home hub's matchup line follows the setup's pickers.
+function refreshMatchup() {
+  const [red, blue] = menu.getChoices();
+  home.setMatchup({ red: labelOf(red), blue: labelOf(blue) });
+}
+menu.element.addEventListener('change', refreshMatchup);
+refreshMatchup();
+refreshIdentity();
+
+home.onQuickFight(() => {
+  landing = 'home';
+  startOfflineFight(menu.getChoices());
+});
+home.onChooseFighters((button) => {
+  returnTo.choose = button;
+  showLanding('setup');
+});
+home.onOnline((button) => {
+  returnTo.online = button;
+  showLanding('online');
+});
+home.onTour(() => flow.toTour());
+home.onSettings((button) => settings.open(button));
+home.onControls((button) => controlsPanel.open(button));
+home.onRetry(() => {
+  onlineMatch.resetPresentation();
+  flow.retry();
+});
+home.onEditName((button) => nameDialog.open(service.identity.get().displayName, button));
+home.onReturnToRoom(() => showLanding('lobby'));
+
+// "Coming later" sections get a short note, not a question.
+const laterDialog = createDialog(ui, { title: 'Coming later' });
+const laterText = document.createElement('p');
+laterText.className = 'cr-dialog-message';
+laterDialog.body.append(laterText);
+const laterOk = document.createElement('button');
+laterOk.type = 'button';
+laterOk.className = 'cr-btn cr-btn-primary';
+laterOk.textContent = 'OK';
+laterOk.addEventListener('click', () => laterDialog.close());
+laterDialog.actions.append(laterOk);
+home.onUnavailable((section, button) => {
+  laterDialog.setTitle(section);
+  laterText.textContent = `${section} is coming in a later update.`;
+  laterDialog.open(button);
+});
+
+// ---- Online hub and lobby ----------------------------------------------------
+let roomRequest = false; // a create or join is on its way; it opens the lobby itself
+let leavingRoom = false; // this tab is leaving on purpose, so no 'you were removed' message
+
+async function leaveRoom() {
+  leavingRoom = true;
+  try {
+    await service.rooms.leave();
+  } finally {
+    leavingRoom = false;
+  }
+}
+
+async function createRoom() {
+  onlineHub.setBusy('create', 'Creating room...');
+  roomRequest = true;
+  const result = await service.rooms.create();
+  roomRequest = false;
+  onlineHub.setBusy(null);
+  if (!result.ok) {
+    onlineHub.setError(result.error.message);
+    return;
+  }
+  if (flow.screen === 'menu') showLanding('lobby');
+}
+
+async function joinRoom(code) {
+  onlineHub.setBusy('join', 'Joining...');
+  roomRequest = true;
+  let result = await service.rooms.join(code);
+  // One more try when the host's tab was slow to answer (a busy machine
+  // loading shaders can hold a tab up for seconds).
+  if (!result.ok && result.error?.code === 'TIMEOUT') result = await service.rooms.join(code);
+  roomRequest = false;
+  onlineHub.setBusy(null);
+  if (!result.ok) {
+    onlineHub.setError(result.error.message);
+    return;
+  }
+  if (flow.screen === 'menu') showLanding('lobby');
+}
+
+onlineHub.onCreate(createRoom);
+onlineHub.onJoin(joinRoom);
+onlineHub.onBack(() => showLanding('home', returnTo.online));
+
+// Every lobby command: busy while it runs, the service's words when it fails.
+async function lobbyCommand(busy, run) {
+  lobby.setBusy(busy);
+  let result;
+  try {
+    result = await run();
+  } catch (error) {
+    console.error('[online] lobby command failed:', error);
+    result = { ok: false, error: { message: 'Something went wrong. Try again.' } };
+  }
+  lobby.setBusy(null);
+  if (!result.ok) lobby.setError(result.error.message);
+  return result;
+}
+
+lobby.onFighterChange((choice) => lobbyCommand('fighter', () => service.rooms.setFighter(choice)));
+lobby.onReadyChange((ready) => lobbyCommand('ready', () => service.rooms.setReady(ready)));
+lobby.onRulesChange((patch) => lobbyCommand('rules', () => service.rooms.updateRules(patch)));
+lobby.onStart(() => lobbyCommand('start', () => service.rooms.start()));
+lobby.onPractice(() => lobbyCommand('practice', () => service.rooms.addPracticeGuest()));
+let askingLeave = false;
+lobby.onLeave(async () => {
+  if (askingLeave) return;
+  if (!service.rooms.current()) {
+    showLanding('online');
+    return;
+  }
+  askingLeave = true;
+  let leave = false;
+  try {
+    leave = await confirmDialog(ui, {
+      title: 'Leave this room?', message: 'Your seat goes to whoever joins next.', confirmLabel: 'Leave room',
+    });
+  } finally {
+    askingLeave = false;
+  }
+  if (!leave) return;
+  lobby.setBusy('leave');
+  await leaveRoom();
+  lobby.setBusy(null);
+  if (flow.screen === 'menu') showLanding('online', null);
+});
+
+// A new seat starts with the roster's fighter for its corner, so Ready works
+// without touching a picker. Asked once per room and corner.
+const fighterAsked = new Set();
+function ensureFighter(room) {
+  const me = room?.members?.find((m) => m.id === service.identity.get().id);
+  if (!me || me.fighter || room.status !== 'lobby') return;
+  const key = `${room.code}:${me.corner}`;
+  if (fighterAsked.has(key)) return;
+  fighterAsked.add(key);
+  const choice = roster.defaults?.[me.corner === 'blue' ? 1 : 0];
+  if (choice) lobbyCommand('fighter', () => service.rooms.setFighter(choice));
+}
+
+const onlineMatch = createOnlineMatch({
+  service, flow, hud, pauseMenu, resultPanel, labelOf,
+  ui: {
+    loadingText: `Loading fighters... ${HONESTY_LINE}`,
+    confirm: (options) => confirmDialog(ui, options),
+    leaveRoom,
+    // Back from a match to a landing panel, with a line for the player.
+    exit(name, message) {
+      landing = name;
+      if (flow.screen !== 'menu') flow.toMenu();
+      else showLanding(name);
+      if (!message) return;
+      if (landing === 'lobby') lobby.setError(message);
+      else if (landing === 'online') onlineHub.setError(message);
+    },
+  },
+});
+
+let lastRoom = null;
+service.rooms.subscribe((room) => {
+  const had = lastRoom;
+  lastRoom = room;
+  const selfId = service.identity.get().id;
+  home.setRoomBadge(room);
+  if (room) {
+    lobby.render(room, {
+      selfId,
+      practiceAvailable: Boolean(service.capabilities?.practiceGuest) && room.hostId === selfId,
+    });
+    ensureFighter(room);
+  }
+  onlineMatch.handleRoom(room);
+  if (flow.screen !== 'menu') return;
+  if (!room && had && !leavingRoom && landing === 'lobby') {
+    // Removed by the room (away too long, or the room closed).
+    showLanding('online');
+    onlineHub.setError('You are no longer in that room.');
+  } else if (room && !had && !roomRequest && (landing === 'home' || landing === 'online')) {
+    // Back in a room after a reload: straight to its lobby.
+    showLanding('lobby');
+  }
+});
+
+// An invite link (?room=CODE) opens the online hub with the code filled in and
+// joins once the page is ready: when the crowd is in, or a while after the
+// first picture if it never arrives. Joining while this tab is still
+// compiling the arena could hold up the host's tab too on a slow machine.
+// The code leaves the address straight away, so a reload or a shared
+// screenshot does not carry it on.
+const INVITE_FALLBACK_MS = 20000;
+const invitedCode = params.has('room') ? parseRoomCode(params.get('room') ?? '') : null;
+if (params.has('room')) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  window.history.replaceState(window.history.state, '', url);
+}
+let inviteHandled = false;
+function joinInvite() {
+  if (inviteHandled || !invitedCode) return;
+  inviteHandled = true;
+  if (flow.screen !== 'menu') return;
+  if (service.rooms.current()?.code === invitedCode) {
+    showLanding('lobby');
+    return;
+  }
+  if (landing === 'online') joinRoom(invitedCode);
+}
 
 // ---- Input ownership -----------------------------------------------------
 // One router sees every key first (capture phase on window):
@@ -433,10 +768,31 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (event.key === 'Escape' && menu.isOpen && menu.view === 'setup') {
+  // The landing panels: Escape goes back one step (the lobby asks first).
+  if (event.key === 'Escape' && flow.screen === 'menu') {
     event.preventDefault();
-    menu.showHome();
+    if (event.repeat) return;
+    if (landing === 'setup') showLanding('home', returnTo.choose);
+    else if (landing === 'online') onlineHub.back();
+    else if (landing === 'lobby') lobby.back();
     return;
+  }
+  // Online the walkout and the result ask before leaving the room, and Enter
+  // on the result is a rematch vote through the room, never a local restart.
+  if (onlineMatch.active && (flow.screen === 'walkout' || flow.screen === 'result')) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) onlineMatch.askLeave();
+      return;
+    }
+    if (event.key === 'Enter' && flow.screen === 'result') {
+      const target = event.target;
+      // Enter on a focused button presses that button and nothing else.
+      if (target instanceof Element && target.closest('button, a, input, select, textarea')) return;
+      event.preventDefault();
+      if (!event.repeat) onlineMatch.rematch();
+      return;
+    }
   }
   if (!flow.handleKey(event)) return;
   if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault();
@@ -455,8 +811,18 @@ window.addEventListener('pointerdown', (event) => {
 
 // Leaving the page or the window pauses a fight, so nobody loses a round to
 // an alt-tab. Only real focus changes count, not ones a script makes.
-window.addEventListener('blur', (event) => { if (event.isTrusted) flow.pause(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) flow.pause(); });
+// An online fight cannot pause, so it only lets go of held keys instead.
+function awayFromPage() {
+  if (flow.online) flow.releaseHeldKeys();
+  else flow.pause();
+}
+window.addEventListener('blur', (event) => { if (event.isTrusted) awayFromPage(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) awayFromPage(); });
+
+// A text field with focus keeps the fight's keys off, so typing never moves a fighter.
+const isTextField = (node) => node instanceof Element && node.matches('input, textarea, select, [contenteditable="true"]');
+document.addEventListener('focusin', (event) => flow.setInputAllowed(!isTextField(event.target)));
+document.addEventListener('focusout', () => flow.setInputAllowed(true));
 
 // For tests and for trying things from the browser console.
 window.cageRivalsShell = {
@@ -470,6 +836,17 @@ window.cageRivalsShell = {
   pause: () => flow.pause(),
   resume: () => flow.resume(),
   rematch: () => flow.rematch(),
+  // Online: read-only views of the service, for tests.
+  get landing() { return landing; },
+  get online() { return flow.online; },
+  get onlineMatchId() { return onlineMatch.matchId; },
+  screens: () => ({ screen: flow.screen, landing, online: flow.online }),
+  currentRoom: () => service.rooms.current(),
+  service: Object.freeze({
+    kind: service.kind,
+    identity: () => service.identity.get(),
+    room: () => service.rooms.current(),
+  }),
 };
 
 // Where to start. Links made for the old viewer still open the viewer.
@@ -480,7 +857,11 @@ const firstScreen = ['menu', 'tour', 'fight'].includes(asked)
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
 else if (firstScreen === 'fight') flow.startFight(roster.defaults, { skipWalk: true });
-else flow.toMenu();
+else {
+  if (invitedCode) landing = 'online';
+  flow.toMenu();
+  if (invitedCode) onlineHub.prefillCode(invitedCode);
+}
 
 // Shaders are prepared ahead of use, for both lighting presets, so neither
 // the first frame nor the first change of lights stalls the page while they
@@ -543,6 +924,8 @@ renderer.setAnimationLoop((now) => {
       `textures=${textures} programs=${programs} mode=${arena.mode} quality=${tier.label}`,
     );
     document.documentElement.dataset.ready = 'true';
+    if (tag === 'full') joinInvite();
+    else if (invitedCode) setTimeout(joinInvite, INVITE_FALLBACK_MS);
     if (tag === 'full') document.documentElement.dataset.people = 'ready';
   }
 });

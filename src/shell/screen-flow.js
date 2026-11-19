@@ -10,6 +10,17 @@
 // is switched off until it resumes. Pause is a state of the fight screen, not
 // a screen of its own, so nothing else changes while it lasts.
 //
+// An online fight (startFight(choices, { online })) runs the same screens with
+// four differences, because the other player's screen cannot wait for this one:
+// - The walkout holds at the cage gate, saying who it waits for, until
+//   releaseOnlineStart() says both players are in and the start time came.
+// - Pause only opens the menu and switches the keys off; the fight keeps running.
+// - The end of the fight, a failed load and the loaded fight go to the
+//   callbacks in `online` instead of the result panel and the menu's error.
+// - endOnline() goes to the result screen at once and stops the fight, for a
+//   match the room decided without it (the opponent forfeited).
+// src/shell/online-match.js drives all of this from the game service.
+//
 // Everything this file needs is handed to createScreenFlow, so it never looks
 // anything up in the page. src/main.js does the wiring.
 //
@@ -119,6 +130,10 @@ export function createScreenFlow({
   let paused = false;
   let inputAllowed = true; // false while a page dialog is open over the fight
   let lastChoices = null; // what the latest startFight asked for, for Try again
+  // The online fight's settings and callbacks, or null for a fight on this device:
+  // { opponentName, loadingText, onLoaded, onFailed, onOver, released, ended }.
+  let online = null;
+  let holding = false; // the walkout reached the gate and waits for the release
   // What the result screen reports, counted by the page from the fight's own
   // state and events: fight time (paused time left out), knockdowns per
   // fighter, and how and when it ended.
@@ -139,7 +154,8 @@ export function createScreenFlow({
   function setPaused(next) {
     if (paused === next) return;
     paused = next;
-    hud.setPaused?.(paused);
+    // An online fight goes on under its menu, so the HUD stays lit.
+    hud.setPaused?.(paused && !online);
     syncInput();
     onPause(paused);
   }
@@ -187,6 +203,7 @@ export function createScreenFlow({
     // Unpaused first, so the pause dialogs are gone before the menu takes focus.
     setPaused(false);
     dropFight();
+    online = null;
     hud.hide(); // also clears the notice line
     setMode('walkout');
     setLights('fight');
@@ -203,6 +220,7 @@ export function createScreenFlow({
       return;
     }
     dropFight();
+    online = null;
     hud.hide(); // also clears the notice line
     menu.hide();
     setLights(tour.lights);
@@ -217,6 +235,18 @@ export function createScreenFlow({
   function fail(error, { retry = false } = {}) {
     console.error('[shell] the fight failed:', error);
     const text = error && error.message ? error.message : String(error);
+    if (online) {
+      // Online the room decides what happens next, so the error goes to the
+      // match controller and not to the offline menu's Try again.
+      const told = online.onFailed;
+      toMenu();
+      try {
+        told?.(error);
+      } catch (problem) {
+        console.error('[shell] the online failure handler failed:', problem);
+      }
+      return;
+    }
     toMenu(retry ? `The fight could not be loaded. ${text}` : text, { retry });
   }
 
@@ -230,12 +260,22 @@ export function createScreenFlow({
   // Starts loading the fight and plays the walkout meanwhile. `choices` is
   // [red, blue] in the roster's shape. With skipWalk the camera waits at the
   // cage gate and the fight begins as soon as it has loaded.
-  function startFight(choices = roster.defaults, { skipWalk = false } = {}) {
-    if (screen === 'walkout' || screen === 'fight' || screen === 'result') return;
+  //
+  // `online` makes it an online fight (see the top of this file). choices is
+  // then [this player, opponent]: index 0 is always the one played here. An
+  // online fight may start from any screen, since a rematch the room agreed
+  // replaces the fight on the result screen; the old fight is disposed first.
+  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null } = {}) {
+    if (!onlineOptions && (screen === 'walkout' || screen === 'fight' || screen === 'result')) return;
     rememberTour();
+    // Unpaused first, so an open menu closes before its fight is replaced.
+    setPaused(false);
     dropFight();
+    online = onlineOptions ? { ...onlineOptions, released: false, ended: false } : null;
+    holding = false;
     lastChoices = choices;
     const id = loadId;
+    const loadingText = online?.loadingText || LOADING_TEXT;
     menu.setError('');
     menu.setBusy(true, LOADING_TEXT);
     menu.hide();
@@ -243,7 +283,7 @@ export function createScreenFlow({
     setLights('fight');
     // The bars stay hidden for now; the notice line shows on its own.
     hud.hide();
-    hud.setNotice(LOADING_TEXT);
+    hud.setNotice(loadingText);
     walkStart = null;
     walkDone = skipWalk;
     go('walkout');
@@ -333,9 +373,17 @@ export function createScreenFlow({
       removeFightListener = typeof remove === 'function' ? remove : null;
     }
     menu.setBusy(false, '');
-    hud.setNotice(walkDone ? '' : SKIP_TEXT);
+    // A match the room already ended keeps its result screen clear.
+    if (!online?.ended) hud.setNotice(walkDone ? '' : SKIP_TEXT);
     syncInput();
     onFightLoaded(fight);
+    if (online) {
+      try {
+        online.onLoaded?.(fight);
+      } catch (error) {
+        console.error('[shell] the online loaded handler failed:', error);
+      }
+    }
   }
 
   function enterFight() {
@@ -362,6 +410,8 @@ export function createScreenFlow({
   // The same fighters again, from the result screen or the pause menu.
   // Returns false when there is no fight to restart.
   function rematch() {
+    // Online both players have to agree, so a rematch goes through the room.
+    if (online) return false;
     if (!fight || (screen !== 'result' && screen !== 'fight')) return false;
     if (screen === 'result' && resultAt !== null && nowMs - resultAt < REMATCH_AFTER_MS) return false;
     // Cleared first, so the message the restart sends is not wiped again.
@@ -392,6 +442,37 @@ export function createScreenFlow({
     return true;
   }
 
+  // Online: both players are in and the start time has come. The fight
+  // begins as soon as the walkout reaches the gate (at once if it is there).
+  function releaseOnlineStart() {
+    if (!online || online.released) return false;
+    online.released = true;
+    return true;
+  }
+
+  // Online: the room decided the match without this fight (the opponent
+  // forfeited), so the result screen comes up now and the fight stops.
+  function endOnline() {
+    if (!online) return false;
+    online.ended = true;
+    hud.setNotice('');
+    if (screen !== 'result') go('result');
+    return true;
+  }
+
+  // Lets go of every held key without pausing: switching input off and on
+  // again makes the fight forget them. For an online fight when the window
+  // loses focus, since it cannot pause.
+  function releaseHeldKeys() {
+    if (!fight || typeof fight.setInputEnabled !== 'function') return;
+    try {
+      fight.setInputEnabled(false);
+    } catch (error) {
+      console.error('[shell] setInputEnabled failed:', error);
+    }
+    syncInput();
+  }
+
   // What the result panel shows, from the fight's last state and the page's counts.
   function summarize(state) {
     const winner = state.winner === 0 || state.winner === 1 ? state.winner : null;
@@ -411,6 +492,23 @@ export function createScreenFlow({
     };
   }
 
+  // Online: hands the finished fight to the match controller, which reports
+  // it to the room and shows the result the room settles on.
+  function tellOver(state) {
+    const info = {
+      state,
+      summary: summarize(state),
+      method: stats.method,
+      timeSeconds: stats.endedAt ?? stats.time,
+      knockdowns: [...stats.knockdowns],
+    };
+    try {
+      online.onOver?.(info);
+    } catch (error) {
+      console.error('[shell] the online result handler failed:', error);
+    }
+  }
+
   // The walk is timed by frame time with each step capped, not by the wall
   // clock, so a long frame (shaders compiling as the fighters arrive) pauses
   // the walk instead of cutting it short.
@@ -428,11 +526,22 @@ export function createScreenFlow({
       // Nothing left to skip; if the fight is still loading its line stays up.
       if (fight) hud.setNotice('');
     }
-    if (walkDone && fight) enterFight();
+    if (!walkDone || !fight) return;
+    if (online && !online.released) {
+      // Online the camera waits at the gate until the other player is in too.
+      if (!holding) {
+        holding = true;
+        hud.setNotice(`Waiting for ${online.opponentName || 'your opponent'}...`);
+      }
+      return;
+    }
+    holding = false;
+    enterFight();
   }
 
   function stepFight(dtSeconds) {
-    if (paused) return;
+    // Online the fight runs on under the menu, unless the room already ended it.
+    if (online ? online.ended : paused) return;
     try {
       const step = Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP);
       fight.update(step);
@@ -448,8 +557,9 @@ export function createScreenFlow({
       hud.render(state);
       if (state.phase === 'over' && screen === 'fight') {
         go('result');
-        resultPanel?.show(summarize(state));
-      } else if (state.phase !== 'over' && screen === 'result') go('fight');
+        if (online) tellOver(state);
+        else resultPanel?.show(summarize(state));
+      } else if (state.phase !== 'over' && screen === 'result' && !online) go('fight');
     } catch (error) {
       fail(error);
     }
@@ -529,6 +639,8 @@ export function createScreenFlow({
     get paused() { return paused; },
     // [red, blue] as the latest fight was asked for, or null before the first.
     get lastChoices() { return lastChoices; },
+    // True while the current fight is an online one (until the menu or the tour).
+    get online() { return Boolean(online); },
     // The camera to draw the next frame with.
     get activeCamera() { return fight && (screen === 'fight' || screen === 'result') ? fight.camera : camera; },
     startFight,
@@ -542,6 +654,9 @@ export function createScreenFlow({
     resume,
     rematch,
     retry,
+    releaseOnlineStart,
+    endOnline,
+    releaseHeldKeys,
     // false while a page dialog covers the fight, so the fight ignores keys.
     setInputAllowed(allowed) {
       inputAllowed = Boolean(allowed);

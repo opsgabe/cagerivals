@@ -212,6 +212,56 @@
   left: 0;
 }
 
+/* ---- Connection chip ---- */
+
+/* The bars and, under them, the online connection chip. The chip is centred
+   under the clock, so it never covers a bar, and it stays small and high so
+   the fighters below are clear. */
+.cr-hud-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cr-space-2);
+  width: 100%;
+}
+
+.cr-hud-conn {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 360px);
+  padding: 3px var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+
+.cr-hud-conn[hidden] {
+  display: none;
+}
+
+/* The level is in the words as well ('reconnecting', 'lost'); the colour
+   only adds to it. */
+.cr-hud-conn[data-level="bad"] {
+  border-left-color: var(--cr-danger);
+  color: var(--cr-text);
+}
+
+.cr-hud-conn-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* ---- Round and clock ---- */
 
 /* The clock keeps its place between the bars even when there is no clock. */

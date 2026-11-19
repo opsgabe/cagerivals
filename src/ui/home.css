@@ -1,0 +1,607 @@
+/* Home hub: the landing page over the orbiting arena. A left column (title,
+   name, offline play, online, the rest of the game) and a connection strip
+   along the bottom. The canvas keeps drawing behind it, so there are no blur
+   filters and no full-screen animation: only a side scrim and a short fade
+   in. Colours, type and spacing come from the tokens in base.css; buttons
+   and corner tags are the shared ones in dialogs.css. */
+
+.cr-home {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cr-z-menu);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  padding: max(var(--cr-space-5), env(safe-area-inset-top)) max(var(--cr-space-4), env(safe-area-inset-right))
+    max(var(--cr-space-3), env(safe-area-inset-bottom)) max(var(--cr-space-4), env(safe-area-inset-left));
+  /* Darkens only the side the column sits on, so the cage stays in view.
+     The stops never come closer than the column's own width. */
+  background: linear-gradient(90deg, rgba(5, 6, 10, 0.88), rgba(5, 6, 10, 0.68) max(34%, 500px),
+    rgba(5, 6, 10, 0) max(62%, 760px));
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+}
+
+.cr-home *,
+.cr-home *::before,
+.cr-home *::after {
+  box-sizing: border-box;
+}
+
+/* .cr-btn and the flex rows below set their own display, which would beat
+   the browser's [hidden] rule; this one is more specific. */
+.cr-home[hidden],
+.cr-home [hidden] {
+  display: none !important;
+}
+
+/* Auto margins centre the column in the height and still let it scroll from
+   the top when the screen is shorter than the column. */
+.cr-home-column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  margin: auto auto auto clamp(0px, 4vw, var(--cr-space-7));
+  animation: cr-home-in var(--cr-slow) var(--cr-ease) both;
+}
+
+@keyframes cr-home-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+:root[data-reduce-motion="true"] .cr-home-column {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) .cr-home-column {
+    animation: none;
+  }
+}
+
+/* ---- Title and identity ---- */
+
+.cr-home-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  margin: 0 0 var(--cr-space-1);
+  color: var(--cr-gold);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-home-kicker-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--cr-gold);
+  transform: rotate(45deg);
+}
+
+.cr-home-title {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-3);
+  font-stretch: condensed;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cr-home-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--cr-space-2);
+  margin: var(--cr-space-2) 0 var(--cr-space-4);
+}
+
+.cr-home-identity-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--cr-space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.cr-home-identity-label {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-home-identity-name {
+  min-width: 0;
+  font-size: var(--cr-step-1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cr-home-identity-name.is-empty {
+  color: var(--cr-dim);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.cr-home-edit {
+  padding-left: var(--cr-space-2);
+  padding-right: var(--cr-space-2);
+  color: var(--cr-gold);
+  font-size: var(--cr-step--1);
+}
+
+/* ---- Private room still open ---- */
+
+.cr-home-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  margin: 0 0 var(--cr-space-4);
+  padding: var(--cr-space-2) var(--cr-space-2) var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+}
+
+.cr-home-room-text {
+  flex: 1 1 160px;
+  margin: 0;
+  font-size: var(--cr-step-0);
+  line-height: 1.35;
+}
+
+.cr-home-code {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-home-room-return {
+  flex: none;
+}
+
+/* ---- Section heads ---- */
+
+.cr-home-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--cr-space-3);
+}
+
+.cr-home-section-title {
+  margin: 0;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.cr-home-section-note {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
+/* ---- Play offline ---- */
+
+.cr-home-play {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.cr-home-matchup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-1) var(--cr-space-2);
+  margin: 0;
+}
+
+.cr-home-matchup-name {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-home-matchup-vs {
+  padding: 0 var(--cr-space-1);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* QUICK FIGHT takes most of the row, Choose fighters the rest. */
+.cr-home-play-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--cr-space-2);
+  margin-top: var(--cr-space-1);
+}
+
+.cr-home-fight {
+  min-height: 56px;
+  padding: var(--cr-space-2) var(--cr-space-4);
+  font-size: var(--cr-step-2);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.cr-home-choose {
+  min-height: 56px;
+}
+
+.cr-home-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-danger);
+  border-left-width: 3px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+}
+
+.cr-home-error-text {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: var(--cr-step-0);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cr-home-retry {
+  flex: none;
+}
+
+/* ---- Online ---- */
+
+/* A full-width button with a second line saying what it is for. */
+.cr-home-online {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: var(--cr-space-3);
+  padding: var(--cr-space-2) var(--cr-space-4);
+  border-left: 3px solid var(--cr-blue);
+  text-align: left;
+}
+
+.cr-home-online-label {
+  font-size: var(--cr-step-1);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.cr-home-online-hint {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step--1);
+  font-stretch: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---- More ---- */
+
+.cr-home-more {
+  display: grid;
+  gap: var(--cr-space-2);
+  margin-top: var(--cr-space-4);
+}
+
+.cr-home-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cr-space-2);
+}
+
+.cr-home-tile {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px var(--cr-space-2);
+  min-width: 0;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  text-align: left;
+}
+
+.cr-home-tile-label {
+  min-width: 0;
+}
+
+/* Not built yet: a dashed outline and a "Coming later" tag, in readable
+   text rather than faded to near nothing like a busy button. */
+.cr-home-tile.is-later {
+  border-style: dashed;
+  border-color: var(--cr-line-strong);
+  background: var(--cr-surface);
+  color: var(--cr-dim);
+  cursor: default;
+}
+
+.cr-home-tile.is-later[aria-disabled="true"] {
+  opacity: 1;
+}
+
+.cr-home.is-busy .cr-home-tile.is-later {
+  opacity: 0.45;
+}
+
+.cr-home-tile.is-later:active {
+  transform: none;
+}
+
+.cr-home-tile-later {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: 12px;
+  font-stretch: normal;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* ---- Connection strip ---- */
+
+.cr-home-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-1) var(--cr-space-4);
+  width: 100%;
+  margin-top: var(--cr-space-4);
+  padding: var(--cr-space-2) clamp(0px, 4vw, var(--cr-space-7)) 0;
+  border-top: 1px solid var(--cr-line);
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+.cr-home-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--cr-space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+/* The state's word comes first, with a dot that repeats it in colour. */
+.cr-home-status-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-home-status-kind::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cr-dim);
+}
+
+.cr-home-status[data-kind="local"] .cr-home-status-kind::before {
+  background: var(--cr-gold);
+}
+
+.cr-home-status[data-kind="online"] .cr-home-status-kind::before {
+  background: var(--cr-good);
+}
+
+.cr-home-status[data-kind="error"] .cr-home-status-kind::before {
+  background: var(--cr-danger);
+}
+
+.cr-home-status-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cr-home-version {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Name dialog ---- */
+
+.cr-name-dialog {
+  max-width: min(440px, 100%);
+}
+
+.cr-name-form {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.cr-name-form > p {
+  margin: 0;
+}
+
+.cr-name-label {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-name-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+  color: var(--cr-text);
+  font: inherit;
+  font-size: var(--cr-step-1);
+  transition: border-color var(--cr-fast) var(--cr-ease);
+}
+
+.cr-name-input:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-name-input:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-name-input[aria-invalid="true"] {
+  border-color: var(--cr-danger);
+}
+
+.cr-name-input:read-only {
+  color: var(--cr-dim);
+}
+
+.cr-name-hint {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+.cr-name-problem {
+  color: var(--cr-danger);
+  font-size: var(--cr-step--1);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cr-name-state {
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+}
+
+.cr-name-problem:empty,
+.cr-name-state:empty {
+  display: none;
+}
+
+/* ---- Narrow and short screens ---- */
+
+/* Phones: the column spans the width over a full scrim, QUICK FIGHT and
+   Choose fighters stack, and the name box gets 16px text, which also stops
+   phone browsers zooming in on it. */
+@media (max-width: 640px) {
+  .cr-home {
+    padding-left: max(var(--cr-space-3), env(safe-area-inset-left));
+    padding-right: max(var(--cr-space-3), env(safe-area-inset-right));
+    background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.7) 45%, rgba(5, 6, 10, 0.9));
+  }
+
+  .cr-home-column {
+    max-width: none;
+    margin: auto 0;
+  }
+
+  .cr-home-strip {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /* Half-width tiles are too narrow for the label and its tag on one line,
+     so every tile puts the tag underneath. */
+  .cr-home-tile {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .cr-name-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .cr-home-play-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cr-home-choose {
+    min-height: 44px;
+  }
+}
+
+/* Short screens, such as a phone on its side: a tighter column so the play
+   buttons stay on the first screen. */
+@media (max-height: 560px) {
+  .cr-home {
+    padding-top: max(var(--cr-space-3), env(safe-area-inset-top));
+  }
+
+  .cr-home-identity {
+    margin-bottom: var(--cr-space-2);
+  }
+
+  .cr-home-fight,
+  .cr-home-choose,
+  .cr-home-online {
+    min-height: 48px;
+  }
+
+  .cr-home-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (forced-colors: active) {
+  .cr-home-status-kind::before {
+    background: CanvasText;
+  }
+}

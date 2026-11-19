@@ -10,10 +10,39 @@
 //     onLeave: () => leaveFight(),
 //   });
 //   pause.open();
+//
+// In an online match the fight cannot stop for one player, so the same menu
+// is opened in online mode: it says the fight keeps running, has no Restart,
+// and leaving is a forfeit, which the question says before the player agrees.
+//
+//   pause.setMode('online');   // 'offline' (the default) puts it back
 
 import { createDialog, confirmDialog, topDialog } from './overlay.js';
 
 const LOST_MESSAGE = 'The current fight will be lost.';
+const FORFEIT_MESSAGE = 'Leaving counts as a forfeit. Your opponent wins.';
+
+// The words that change between a fight on this device and an online match.
+const COPY = {
+  offline: {
+    title: 'Paused',
+    note: 'The fight is paused.',
+    resume: 'Resume',
+    leave: 'Leave fight',
+    leaveTitle: 'Leave this fight?',
+    leaveConfirm: 'Leave',
+    leaveMessage: LOST_MESSAGE,
+  },
+  online: {
+    title: 'Menu',
+    note: 'The fight keeps running while this menu is open.',
+    resume: 'Back to the fight',
+    leave: 'Leave match',
+    leaveTitle: 'Leave this match?',
+    leaveConfirm: 'Leave match',
+    leaveMessage: FORFEIT_MESSAGE,
+  },
+};
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -44,6 +73,9 @@ export function createPauseMenu(parent, { onResume, onRestart, onSettings, onCon
   stack.append(resumeButton, restartButton, settingsButton, controlsButton, leaveButton);
   dialog.body.append(note, stack);
 
+  let mode = 'offline';
+  let canRestart = true;
+
   // True while a 'Restart?' or 'Leave?' question is up, so a second click on
   // the menu underneath can never stack two questions or fire twice.
   let asking = false;
@@ -52,12 +84,12 @@ export function createPauseMenu(parent, { onResume, onRestart, onSettings, onCon
   // menu is still open: the page may have closed it while the question was up
   // (the fight ended, the tab was hidden), and acting on a stale menu would
   // restart or leave a fight the player no longer sees.
-  async function confirmThen(title, confirmLabel, callback) {
+  async function confirmThen(title, confirmLabel, callback, message = LOST_MESSAGE) {
     if (asking) return;
     asking = true;
     let confirmed = false;
     try {
-      confirmed = await confirmDialog(parent, { title, message: LOST_MESSAGE, confirmLabel, danger: true });
+      confirmed = await confirmDialog(parent, { title, message, confirmLabel, danger: true });
     } finally {
       asking = false;
     }
@@ -77,8 +109,18 @@ export function createPauseMenu(parent, { onResume, onRestart, onSettings, onCon
     if (onControls) onControls(controlsButton);
   });
   leaveButton.addEventListener('click', () => {
-    confirmThen('Leave this fight?', 'Leave', onLeave);
+    const copy = COPY[mode];
+    confirmThen(copy.leaveTitle, copy.leaveConfirm, onLeave, copy.leaveMessage);
   });
+
+  // Restart shows only offline, and only when the page said it can work.
+  function paintRestart() {
+    const show = mode === 'offline' && canRestart;
+    // Hiding the focused button would drop focus out of the dialog.
+    if (!show && document.activeElement === restartButton) resumeButton.focus();
+    restartButton.hidden = !show;
+    restartButton.style.display = show ? '' : 'none';
+  }
 
   return {
     element: dialog.element,
@@ -106,12 +148,25 @@ export function createPauseMenu(parent, { onResume, onRestart, onSettings, onCon
     // Some fights cannot be restarted in place; the button goes away rather
     // than sitting there disabled with no reason given. The inline display
     // is needed because .cr-btn sets its own display, which beats [hidden].
-    setCanRestart(canRestart) {
-      const show = Boolean(canRestart);
-      // Hiding the focused button would drop focus out of the dialog.
-      if (!show && document.activeElement === restartButton) resumeButton.focus();
-      restartButton.hidden = !show;
-      restartButton.style.display = show ? '' : 'none';
+    setCanRestart(value) {
+      canRestart = Boolean(value);
+      paintRestart();
+    },
+
+    // 'offline' or 'online'; anything else is read as 'offline'. Set it
+    // before open(): a question already up keeps the words it was asked with.
+    setMode(next) {
+      mode = next === 'online' ? 'online' : 'offline';
+      const copy = COPY[mode];
+      dialog.setTitle(copy.title);
+      note.textContent = copy.note;
+      resumeButton.textContent = copy.resume;
+      leaveButton.textContent = copy.leave;
+      paintRestart();
+    },
+
+    get mode() {
+      return mode;
     },
   };
 }
