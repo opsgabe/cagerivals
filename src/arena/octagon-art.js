@@ -535,29 +535,31 @@ export function matArt(brand, layout) {
     // above it, the way a title sponsor's product sits under the league logo.
     // Canvas top is -Z, so both read upright from the main camera side (+Z).
     g.save();
-    g.translate(mid, mid - 1.55 * u);
+    g.translate(mid, mid - 1.62 * u);
     drawMark(g, 'wordmark', u * 0.75, colours);
     g.restore();
     g.save();
-    g.translate(mid, mid + 0.4 * u);
-    if (images.losi) placeImage(g, images.losi, 1.2 * u, 2.2 * u);
-    else drawLosiCan(g, 0.92 * u, 2.2 * u);
+    g.translate(mid, mid + 0.42 * u);
+    if (images.losi) placeImage(g, images.losi, 1.6 * u, 3.2 * u);
+    else drawLosiCan(g, 1.33 * u, 3.2 * u);
     g.restore();
 
     // Sponsor marks in the band between the inner line and the fence, one per
     // side, each sponsor twice. The corner flats keep their red and blue zones.
     // The operator's artwork is used when it has loaded, sized to the band
-    // (up to 2.7 m along the fence and 0.9 m deep); the drawn version stands in until then.
+    // (up to 2.5 m along the fence and 0.85 m deep); the drawn version stands in until then.
     const band = [['xtal', drawXtal], ['prism', drawPrism], ['brawl', drawBrawl]];
     let next = 0;
     for (let flat = 0; flat < 8; flat++) {
       if (flat === layout.redFlat || flat === layout.blueFlat) continue;
       const [key, draw] = band[next++ % band.length];
       // XTAL is square, so it gets the band's full depth (about 1.05 m) to read as large as the wide marks.
-      const deep = key === 'xtal' ? 1.05 : 0.9;
-      onFlat(flat, 3.98, () => (images[key] ? placeImage(g, images[key], 2.7 * u, deep * u) : draw(g, u)));
+      // Centred 3.55 m out, so even the tallest mark stays clear of the fence pads (which cover from about 4.35 m).
+      const deep = key === 'xtal' ? 0.95 : 0.85;
+      onFlat(flat, 3.55, () => (images[key] ? placeImage(g, images[key], 2.5 * u, deep * u) : draw(g, u)));
     }
-    for (const flat of [0, 4]) onFlat(flat, INNER + 0.55, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
+    // RIVALS TV sits inside the line, either side of the can.
+    for (const flat of [0, 4]) onFlat(flat, INNER - 0.62, () => drawMark(g, 'rivalsTv', u * 0.8, colours));
 
   };
 
