@@ -38,6 +38,7 @@
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
 //   ?aa=on|off                  edge smoothing; the quality tier picks by default
 //   ?fps=1                      starts with the frame counter showing
+//   ?roundSeconds=15&breakSeconds=3   shorter rounds and breaks, for tests (offline and online)
 //   ?room=CODE                  an invite: opens the online hub and joins once the page is ready
 
 import * as THREE from 'three';

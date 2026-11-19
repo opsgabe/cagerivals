@@ -36,8 +36,16 @@ export const NAME_MAX = 16;
 // Round timing, the same for every fight on this device and in every room:
 // rounds of ROUND_SECONDS with BREAK_SECONDS of rest between them. Only the
 // number of rounds is a choice (ROUND_COUNTS in src/shell/fight-contract.js).
-export const ROUND_SECONDS = 60;
-export const BREAK_SECONDS = 15;
+//
+// For tests only, the page link can shorten them: ?roundSeconds=15&breakSeconds=3
+// (whole seconds, 5 to 300 for a round, 1 to 60 for a break; anything else is ignored).
+function testSeconds(name, fallback, min, max) {
+  const query = typeof location === 'undefined' ? '' : location.search;
+  const value = Number(new URLSearchParams(query).get(name));
+  return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+}
+export const ROUND_SECONDS = testSeconds('roundSeconds', 60, 5, 300);
+export const BREAK_SECONDS = testSeconds('breakSeconds', 15, 1, 60);
 
 // The settings a host may choose. The first entry of each list is the default.
 // Only rules the game can really enforce are offered. Custom-fighter
