@@ -780,9 +780,7 @@ function resolveHit(att, def, contact) {
   }
   // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
   if (def.check && contact.zone === 'leg' && mv.target === 'leg') {
-    const hp0 = def.hp;
-    def.hp = Math.max(0, def.hp - mv.dmg * 0.1);
-    tally('damage', att, hp0 - def.hp);
+    def.hp = Math.max(0, def.hp - mv.dmg * 0.1); // chip only: a checked kick is not landed, it scores nothing
     att.legDamage += mv.dmg * 0.6;
     setMove(att, HITS.leg);
     sfx.hit('leg', 0.4, true); spark(contact.point, true);
@@ -805,9 +803,9 @@ function resolveHit(att, def, contact) {
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   const hp0 = def.hp;
   def.hp = Math.max(0, def.hp - dmg);
-  // Round stats: landed = past the guard (grazes too), significant = clean. Shots on the guard or arms land nothing.
-  if (!guarded && contact.zone !== 'arm') { tally('strikes', att); if (clean) { tally('significant', att); if (contact.zone === 'head') tally('head', att); } }
-  tally('damage', att, hp0 - def.hp);
+  // Round stats: landed = past the guard (grazes too), significant = clean. Shots on the guard or arms land nothing,
+  // and their chip damage doesn't score either.
+  if (!guarded && contact.zone !== 'arm') { tally('strikes', att); tally('damage', att, hp0 - def.hp); if (clean) { tally('significant', att); if (contact.zone === 'head') tally('head', att); } }
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
