@@ -492,13 +492,19 @@ const sparks = [];
 // off, both back off toward their corners, and each gets BREAK.hp health back (to 100), a full stamina tank (a cap
 // lost to exhaustion stays lost) and half the leg damage healed. The next round snaps them to their spawn spots.
 // After the last round the judges (scoring.js) score the rounds' stats and the fight is over on the cards.
-const BREAK = { hp: 10, legs: 0.5 };
+// The next round's bell waits a frame after the last one ended (so a 0 s break still shows 'break' and roundEnd
+// listeners see the round that ended), and waits for anyone still getting up (up to BREAK.hold s); the clock
+// is held meanwhile, so the round still gets its full time.
+const BREAK = { hp: 10, legs: 0.5, hold: 3 };
 const JUDGE_SEED = 7; // every fight the same three judges, so the same work gets the same cards
 let clock = createRoundClock(null), roundStats = null, history = [], result = null, decided = false;
+let bells = [], heldFor = 0; // bells the clock rang that aren't played yet; how long the next round's bell has waited
 const emptyStats = () => Object.fromEntries(STAT_KINDS.map(k => [k, [0, 0]]));
-const resting = () => clock.phase === 'break';
+const held = () => bells[0]?.type === 'roundStart'; // the clock is on the next round, the fight is still in the break
+const resting = () => clock.phase === 'break' || held();
+const roundNow = () => (held() ? bells[0].round - 1 : clock.round);
 // Work counts only while a round is on (not in the break, not once the fight is decided).
-const tally = (kind, f, n = 1) => { if (roundStats && clock.phase === 'round' && !over) roundStats[kind][fighters.indexOf(f)] += n; };
+const tally = (kind, f, n = 1) => { if (roundStats && clock.phase === 'round' && !held() && !over) roundStats[kind][fighters.indexOf(f)] += n; };
 
 let flashTimer;
 function flash(text) {
@@ -524,7 +530,7 @@ function resetFight() {
     toSpawn(f, i);
   });
   over = false; lastOutcome = null; slowMo = 0; flash('FIGHT!');
-  clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false;
+  clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
   sfx.bell(1);
@@ -539,6 +545,8 @@ function endRound({ round, last }) {
   fighters.forEach((f, i) => {
     Object.assign(f, { counter: null, defense: null, dodge: null, check: null, blocking: false, sprinting: false, intent: 'stay', parryUntil: 0 });
     if (f.move?.slam) f.hitDone = true; // the bell beats a takedown's slam: no damage after it
+    // A takedown still playing is cut at the bell: both start getting up now, not after the whole clip.
+    if ((f.move?.slam || f.move?.control) && f.move.onEnd) { f.whiff = 0; f.move.onEnd(f); }
     if (f.down) { // saved by the bell: up and recovering, as if the meter had filled
       saved = i; f.down = null; f.exhausted = false;
       f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
@@ -711,7 +719,7 @@ function spark(pos, blocked) {
 // method: 'ko' (a clean shot), 'tko' (worn down: a graze, a blocked shot or a slam finished it), 'countout'.
 function knockOut(att, def, alreadyDown, impact, method = 'ko') {
   def.ko = true; att.won = true; over = true; overAt = simTime; def.down = null;
-  const winner = fighters.indexOf(att), round = clock.round, time = Math.round(clock.elapsed * 1000) / 1000;
+  const winner = fighters.indexOf(att), round = roundNow(), time = Math.round((held() ? clock.roundSeconds : clock.elapsed) * 1000) / 1000;
   result = { winner, method, round, time };
   emit('ko', { winner, method, round, time });
   if (!alreadyDown) {
@@ -1936,7 +1944,15 @@ function simulate(dt) {
     const [you, cpu] = fighters;
     const walking = !!you.intro;
     // The bell rings before anything else this frame, so a count still running at 0:00 is saved.
-    if (started && !over && !walking) for (const bell of clock.step(dt)) bell.type === 'roundEnd' ? endRound(bell) : startRound(bell.round);
+    if (started && !over && !walking) {
+      if (!bells.length) bells = clock.step(dt); // held while a bell waits, so the next round starts with its full time
+      let rang = false;
+      while (bells.length && !over) {
+        if (held() && (rang || (fighters.some(f => f.move?.locked) && heldFor < BREAK.hold))) { if (!rang) heldFor += dt; break; }
+        const bell = bells.shift();
+        if (bell.type === 'roundEnd') { rang = true; endRound(bell); } else { heldFor = 0; startRound(bell.round); }
+      }
+    }
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
     if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
@@ -2097,8 +2113,8 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const winner = fighters.find(f => f.won);
       return {
         walkIn: !!fighters[0]?.intro,
-        phase, round: clock.round, rounds: clock.rounds, timeLeft: clock.timeLeft, winner: winner ? fighters.indexOf(winner) : null,
-        ...(phase === 'break' ? { breakLeft: clock.breakLeft } : {}),
+        phase, round: roundNow(), rounds: clock.rounds, timeLeft: held() ? 0 : clock.timeLeft, winner: winner ? fighters.indexOf(winner) : null,
+        ...(phase === 'break' ? { breakLeft: held() ? 0 : clock.breakLeft } : {}),
         result: phase === 'over' || phase === 'ko' ? result : null,
         knockdown: downed ? { fighter: fighters.indexOf(downed), secondsLeft: Math.max(0, KNOCKDOWN.count - downed.down.t), progress: downed.down.progress } : null,
         fighters: fighters.map((f, i) => ({
