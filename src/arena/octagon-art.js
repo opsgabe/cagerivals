@@ -412,6 +412,35 @@ function drawLosiCan(g, w, h) {
   g.restore();
 }
 
+// The operator's sponsor artwork (assets/textures/arena/sponsors), loaded
+// once and shared. Each file that fails to load is left out with a warning,
+// and the mat keeps the drawn version of that mark.
+const SPONSOR_FILES = { losi: 'losi-can.png', xtal: 'xtal.png', prism: 'prism-chat.png', brawl: 'brawl-ultra.png' };
+let sponsorArt = null;
+function loadSponsorArt() {
+  if (sponsorArt) return sponsorArt;
+  if (typeof Image === 'undefined') return (sponsorArt = Promise.resolve({}));
+  sponsorArt = Promise.all(Object.entries(SPONSOR_FILES).map(([key, file]) => new Promise((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => resolve([key, image]);
+    image.onerror = () => {
+      console.warn(`[arena] sponsor artwork ${file} did not load; the drawn mark stays`);
+      resolve([key, null]);
+    };
+    image.src = new URL(`../../assets/textures/arena/sponsors/${file}`, import.meta.url).href;
+  }))).then(Object.fromEntries);
+  return sponsorArt;
+}
+
+// Draws an image centred on the origin, as large as fits `maxW` by `maxH`.
+function placeImage(g, image, maxW, maxH) {
+  const scale = Math.min(maxW / image.naturalWidth, maxH / image.naturalHeight);
+  const w = image.naturalWidth * scale;
+  const h = image.naturalHeight * scale;
+  g.drawImage(image, -w / 2, -h / 2, w, h);
+}
+
 // ---------------------------------------------------------------------------
 // Mat
 
@@ -427,99 +456,117 @@ export function matArt(brand, layout) {
     main: hex(brand.ink), reverse: '#f1efe8', left: hex(brand.red), right: hex(brand.blue), accent: hex(brand.gold),
   };
 
-  g.fillStyle = '#dcd9cf';
-  g.fillRect(0, 0, size, size);
+  // Draws the whole mat; `images` holds the sponsor artwork that has loaded.
+  const paint = (images) => {
+    g.fillStyle = '#dcd9cf';
+    g.fillRect(0, 0, size, size);
 
-  // Faint scuffs, so the canvas does not look like a flat fill.
-  const rand = seeded(5);
-  for (let i = 0; i < 110; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = (0.2 + rand() * 0.7) * u;
-    const tone = rand() < 0.7 ? '74,70,60' : '255,254,248';
-    const shade = g.createRadialGradient(x, y, 0, x, y, r);
-    shade.addColorStop(0, `rgba(${tone},0.055)`);
-    shade.addColorStop(1, `rgba(${tone},0)`);
-    g.fillStyle = shade;
-    g.fillRect(x - r, y - r, 2 * r, 2 * r);
-  }
+    // Faint scuffs, so the canvas does not look like a flat fill.
+    const rand = seeded(5);
+    for (let i = 0; i < 110; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = (0.2 + rand() * 0.7) * u;
+      const tone = rand() < 0.7 ? '74,70,60' : '255,254,248';
+      const shade = g.createRadialGradient(x, y, 0, x, y, r);
+      shade.addColorStop(0, `rgba(${tone},0.055)`);
+      shade.addColorStop(1, `rgba(${tone},0)`);
+      g.fillStyle = shade;
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
 
-  // Runs `draw` at a point `radius` metres out on a flat. The artwork lies
-  // along the fence with its top toward the centre of the mat, except on the
-  // far side from the main cameras (-Z), where it is turned round so that the
-  // whole mat reads the right way up on a broadcast shot.
-  const onFlat = (flat, radius, draw) => {
-    const angle = (flat * Math.PI) / 4;
+    // Runs `draw` at a point `radius` metres out on a flat. The artwork lies
+    // along the fence with its top toward the centre of the mat, except on the
+    // far side from the main cameras (-Z), where it is turned round so that the
+    // whole mat reads the right way up on a broadcast shot.
+    const onFlat = (flat, radius, draw) => {
+      const angle = (flat * Math.PI) / 4;
+      g.save();
+      g.translate(mid, mid);
+      g.rotate(angle);
+      g.translate(radius * u, 0);
+      g.rotate(Math.sin(angle) < -0.1 ? Math.PI / 2 : -Math.PI / 2);
+      draw();
+      g.restore();
+    };
+
+    // Coloured zone in front of each corner, from the inner line to the fence.
+    const zoneInner = 3.5;
+    const zone = (flat, colour, text) => {
+      g.save();
+      g.translate(mid, mid);
+      g.rotate((flat * Math.PI) / 4);
+      const half = (r) => r * Math.tan(Math.PI / 8) - 0.16;
+      const r0 = zoneInner;
+      const r1 = layout.span / 2 + 0.1;
+      g.fillStyle = colour;
+      g.beginPath();
+      g.moveTo(r0 * u, -half(r0) * u);
+      g.lineTo(r1 * u, -half(r1) * u);
+      g.lineTo(r1 * u, half(r1) * u);
+      g.lineTo(r0 * u, half(r0) * u);
+      g.closePath();
+      g.fill();
+      g.restore();
+      onFlat(flat, 3.98, () => {
+        g.fillStyle = colours.reverse;
+        label(g, text, 0, 0, 0.3 * u, { maxWidth: 2.3 * u });
+        g.fillRect(-1.15 * u, 0.24 * u, 2.3 * u, 0.03 * u);
+      });
+    };
+    zone(layout.redFlat, colours.left, 'RED CORNER');
+    zone(layout.blueFlat, colours.right, 'BLUE CORNER');
+
+    // Inner octagon: a heavy line with a fine one outside it.
+    g.strokeStyle = colours.main;
+    g.lineJoin = 'miter';
+    g.lineWidth = 0.075 * u;
+    octagonPath(g, mid, mid, 3.25 * u);
+    g.stroke();
+    g.lineWidth = 0.02 * u;
+    octagonPath(g, mid, mid, 3.4 * u);
+    g.stroke();
+
+    // Centre: the LOSI can standing upright, with the Cage Rivals wordmark
+    // above it, the way a title sponsor's product sits under the league logo.
+    // Canvas top is -Z, so both read upright from the main camera side (+Z).
     g.save();
-    g.translate(mid, mid);
-    g.rotate(angle);
-    g.translate(radius * u, 0);
-    g.rotate(Math.sin(angle) < -0.1 ? Math.PI / 2 : -Math.PI / 2);
-    draw();
+    g.translate(mid, mid - 1.8 * u);
+    drawMark(g, 'wordmark', u * 0.75, colours);
     g.restore();
+    g.save();
+    g.translate(mid, mid + 0.35 * u);
+    if (images.losi) placeImage(g, images.losi, 1.6 * u, 3.0 * u);
+    else drawLosiCan(g, 1.2 * u, 2.5 * u);
+    g.restore();
+
+    // Sponsor marks in the band between the inner line and the fence, one per
+    // side, each sponsor twice. The corner flats keep their red and blue zones.
+    // The operator's artwork is used when it has loaded, sized to the band
+    // (up to 2.7 m along the fence and 0.9 m deep); the drawn version stands in until then.
+    const band = [['xtal', drawXtal], ['prism', drawPrism], ['brawl', drawBrawl]];
+    let next = 0;
+    for (let flat = 0; flat < 8; flat++) {
+      if (flat === layout.redFlat || flat === layout.blueFlat) continue;
+      const [key, draw] = band[next++ % band.length];
+      // XTAL is square, so it gets the band's full depth (about 1.05 m) to read as large as the wide marks.
+      const deep = key === 'xtal' ? 1.05 : 0.9;
+      onFlat(flat, 3.98, () => (images[key] ? placeImage(g, images[key], 2.7 * u, deep * u) : draw(g, u)));
+    }
+    for (const flat of [0, 4]) onFlat(flat, 2.66, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
+
   };
 
-  // Coloured zone in front of each corner, from the inner line to the fence.
-  const zoneInner = 3.5;
-  const zone = (flat, colour, text) => {
-    g.save();
-    g.translate(mid, mid);
-    g.rotate((flat * Math.PI) / 4);
-    const half = (r) => r * Math.tan(Math.PI / 8) - 0.16;
-    const r0 = zoneInner;
-    const r1 = layout.span / 2 + 0.1;
-    g.fillStyle = colour;
-    g.beginPath();
-    g.moveTo(r0 * u, -half(r0) * u);
-    g.lineTo(r1 * u, -half(r1) * u);
-    g.lineTo(r1 * u, half(r1) * u);
-    g.lineTo(r0 * u, half(r0) * u);
-    g.closePath();
-    g.fill();
-    g.restore();
-    onFlat(flat, 3.98, () => {
-      g.fillStyle = colours.reverse;
-      label(g, text, 0, 0, 0.3 * u, { maxWidth: 2.3 * u });
-      g.fillRect(-1.15 * u, 0.24 * u, 2.3 * u, 0.03 * u);
-    });
-  };
-  zone(layout.redFlat, colours.left, 'RED CORNER');
-  zone(layout.blueFlat, colours.right, 'BLUE CORNER');
-
-  // Inner octagon: a heavy line with a fine one outside it.
-  g.strokeStyle = colours.main;
-  g.lineJoin = 'miter';
-  g.lineWidth = 0.075 * u;
-  octagonPath(g, mid, mid, 3.25 * u);
-  g.stroke();
-  g.lineWidth = 0.02 * u;
-  octagonPath(g, mid, mid, 3.4 * u);
-  g.stroke();
-
-  // Centre: the LOSI can standing upright, with the Cage Rivals wordmark
-  // above it, the way a title sponsor's product sits under the league logo.
-  // Canvas top is -Z, so both read upright from the main camera side (+Z).
-  g.save();
-  g.translate(mid, mid - 1.62 * u);
-  drawMark(g, 'wordmark', u * 0.75, colours);
-  g.restore();
-  g.save();
-  g.translate(mid, mid + 0.3 * u);
-  drawLosiCan(g, 1.2 * u, 2.5 * u);
-  g.restore();
-
-  // Sponsor marks in the band between the inner line and the fence, one per
-  // side, each sponsor twice. The corner flats keep their red and blue zones.
-  const band = [drawXtal, drawPrism, drawBrawl];
-  let next = 0;
-  for (let flat = 0; flat < 8; flat++) {
-    if (flat === layout.redFlat || flat === layout.blueFlat) continue;
-    const draw = band[next++ % band.length];
-    onFlat(flat, 3.98, () => draw(g, u));
-  }
-  for (const flat of [0, 4]) onFlat(flat, 2.66, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
-
-  return toTexture(canvas);
+  paint({});
+  const texture = toTexture(canvas);
+  // The sponsor artwork arrives a moment later; the mat is drawn again with it.
+  loadSponsorArt().then((images) => {
+    if (Object.values(images).some(Boolean)) {
+      paint(images);
+      texture.needsUpdate = true;
+    }
+  });
+  return texture;
 }
 
 // ---------------------------------------------------------------------------
