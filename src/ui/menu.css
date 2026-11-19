@@ -306,6 +306,25 @@
   color: var(--cr-text);
 }
 
+.cr-menu-rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--cr-space-2) var(--cr-space-4);
+  margin-bottom: var(--cr-space-4);
+}
+
+.cr-menu-rounds {
+  width: min(100%, 240px);
+}
+
+.cr-menu-rules-note {
+  margin: 0 0 var(--cr-space-3);
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
 .cr-menu-setup-actions {
   display: flex;
   flex-wrap: wrap;

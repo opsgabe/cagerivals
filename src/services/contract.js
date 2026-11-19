@@ -38,6 +38,7 @@ import {
  * @typedef {object} RoomRules
  * @property {string} arena        an id from RULE_OPTIONS.arena
  * @property {string} ruleset      an id from RULE_OPTIONS.ruleset
+ * @property {1|3|5} rounds         rounds of ROUND_SECONDS, from RULE_OPTIONS.rounds
  * @property {'open'|'matched'} weightClass
  * @property {boolean} walkouts
  */
@@ -68,8 +69,19 @@ import {
  * @property {string} method              'ko' | 'tko' | 'countout' | 'submission' | 'decision' | 'forfeit' | 'no-contest'
  * @property {number} round
  * @property {number} timeSeconds         fight time when it ended
+ * @property {number} [roundTimeSeconds]  seconds into `round` when it ended, for a fight with rounds
  * @property {object} [stats]             whatever the fight tracked, by corner: { red: {...}, blue: {...} }
+ * @property {MatchDecision} [decision]    the judges' cards, only when method is 'decision'
  * @property {string} reportedBy          member id
+ */
+
+/**
+ * The judges' verdict as the room keeps it: by corner, not by fight index.
+ * A decision with winner null is a draw.
+ * @typedef {object} MatchDecision
+ * @property {'red'|'blue'|null} winner
+ * @property {'unanimous'|'split'|'majority'|'draw'} kind
+ * @property {[number, number][]} cards   three judges' totals, each [red, blue]
  */
 
 /**
@@ -205,6 +217,7 @@ export function defaultRules() {
   return {
     arena: RULE_OPTIONS.arena[0].id,
     ruleset: RULE_OPTIONS.ruleset[0].id,
+    rounds: RULE_OPTIONS.rounds[0],
     weightClass: RULE_OPTIONS.weightClass[0].id,
     walkouts: RULE_OPTIONS.walkouts[0],
   };

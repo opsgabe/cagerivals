@@ -7,9 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ROOM_CODE_TTL_MINUTES, RECONNECT_GRACE_SECONDS, REQUEST_TIMEOUT_MS, STALE_AFTER_MS,
+  ROOM_CODE_TTL_MINUTES, RECONNECT_GRACE_SECONDS, REQUEST_TIMEOUT_MS, RULE_OPTIONS, STALE_AFTER_MS,
 } from '../../src/services/config.js';
-import { checkDisplayName, inviteLink, parseRoomCode } from '../../src/services/contract.js';
+import {
+  applyRules, checkDisplayName, defaultRules, inviteLink, parseRoomCode,
+} from '../../src/services/contract.js';
 import {
   BLUE, RED, corruptStorage, createEnv, memoryStorage, throwingStorage,
 } from './fake-env.mjs';
@@ -283,6 +285,54 @@ test('the match turns active only after both report loaded', async () => {
   const stale = await guest.service.rooms.reportLoaded('m-old');
   assert.equal(stale.error.code, 'STALE');
   env.disposeAll();
+});
+
+test('rounds are a room rule: 3 by default, 1 or 5 by the host, frozen into the match', async () => {
+  assert.deepEqual(RULE_OPTIONS.rounds, [3, 1, 5]);
+  assert.equal(defaultRules().rounds, 3);
+  assert.equal(applyRules(defaultRules(), { rounds: 5 }).rounds, 5);
+  for (const bad of [2, '3', 0, null]) assert.equal(applyRules(defaultRules(), { rounds: bad }), null, `rounds ${bad}`);
+
+  const env = createEnv();
+  const { host, guest } = await pair(env);
+  assert.equal(room(guest).rules.rounds, 3);
+  await readyBoth(env, host, guest);
+  assert.equal((await guest.service.rooms.updateRules({ rounds: 1 })).error.code, 'NOT_HOST');
+  assert.equal((await host.service.rooms.updateRules({ rounds: 4 })).error.code, 'INVALID_RULES');
+  assert.equal((await host.service.rooms.updateRules({ rounds: 5 })).ok, true);
+  await env.flush();
+  for (const tab of [host, guest]) {
+    assert.equal(room(tab).rules.rounds, 5);
+    assert.ok(room(tab).members.every((m) => !m.ready), `${tab.name} sees ready cleared`);
+  }
+  const matchId = await activeMatch(env, host, guest);
+  assert.equal(room(guest).match.rules.rounds, 5);
+  // The lobby rules can no longer change the match that is on.
+  assert.equal(room(guest).match.id, matchId);
+  env.disposeAll();
+});
+
+test('a decision keeps the judges cards by corner, and bad cards are dropped', async () => {
+  const env = createEnv();
+  const { host, guest } = await pair(env);
+  const matchId = await activeMatch(env, host, guest);
+  const decision = { winner: 'blue', kind: 'split', cards: [[29, 28], [28, 29], [27, 30]] };
+  const sent = await host.service.rooms.reportResult(matchId, { winner: 'blue', method: 'decision', round: 3, timeSeconds: 180, decision });
+  assert.equal(sent.ok, true);
+  await env.flush();
+  assert.deepEqual(room(guest).match.result.decision, decision);
+
+  const env2 = createEnv();
+  const two = await pair(env2);
+  const id2 = await activeMatch(env2, two.host, two.guest);
+  await two.host.service.rooms.reportResult(id2, {
+    winner: null, method: 'decision', round: 3, timeSeconds: 180, decision: { winner: null, kind: 'draw', cards: [[29, 28]] },
+  });
+  await env2.flush();
+  assert.equal(room(two.guest).match.result.winner, null);
+  assert.equal(room(two.guest).match.result.decision, undefined, 'two cards short is not a decision');
+  env.disposeAll();
+  env2.disposeAll();
 });
 
 test('reportResult is host only, accepted once and STALE for old matches', async () => {

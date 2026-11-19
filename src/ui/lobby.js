@@ -28,11 +28,11 @@
 //
 // Styles live in lobby.css, shared with the online hub.
 
-import { RECONNECT_GRACE_SECONDS, RULE_OPTIONS } from '../services/config.js';
+import { RECONNECT_GRACE_SECONDS, ROUND_SECONDS, RULE_OPTIONS } from '../services/config.js';
 import { checkFighter, inviteLink } from '../services/contract.js';
 
 // Said wherever a player might think the opponent on screen is a real person.
-export const HONESTY_LINE = "Preview: no netcode yet. Your opponent is played by the CPU on your screen, and the host's result counts.";
+export const HONESTY_LINE = "Preview: no netcode yet. Your opponent is played by the CPU on your screen, and the host's result, judges' cards included, counts.";
 
 const CORNERS = ['red', 'blue'];
 const CORNER_NAMES = { red: 'Red', blue: 'Blue' };
@@ -53,6 +53,7 @@ const PICKERS = [
 const RULES = [
   { key: 'arena', label: 'Arena' },
   { key: 'ruleset', label: 'Ruleset' },
+  { key: 'rounds', label: 'Rounds', sorted: true },
   { key: 'weightClass', label: 'Weight class' },
   { key: 'walkouts', label: 'Walkouts', toggle: true },
 ];
@@ -127,10 +128,14 @@ function pickersFor(roster) {
 }
 
 // A rule option's id and the words for it. Rule lists hold { id, label }
-// objects, except walkouts, which holds plain true and false.
+// objects, except walkouts, which holds plain true and false, and rounds,
+// which holds plain numbers.
 const optionId = (option) => (typeof option === 'object' ? option.id : option);
 function optionLabel(key, value, rulesOptions) {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (key === 'rounds' && Number.isInteger(value)) {
+    return `${value} round${value === 1 ? '' : 's'} of ${ROUND_SECONDS} s`;
+  }
   const found = (rulesOptions[key] ?? []).find((option) => optionId(option) === value);
   return found && typeof found === 'object' ? found.label : String(value ?? '');
 }
@@ -376,7 +381,10 @@ export function createLobby(parent, {
       control.setAttribute('aria-checked', 'false');
     } else {
       control = el('select', 'cr-select cr-lobby-select');
-      for (const option of rulesOptions[rule.key] ?? []) {
+      // Rounds read 1, 3, 5 in the list, whichever is the default.
+      const list = [...(rulesOptions[rule.key] ?? [])];
+      if (rule.sorted) list.sort((a, b) => optionId(a) - optionId(b));
+      for (const option of list) {
         control.add(new Option(optionLabel(rule.key, optionId(option), rulesOptions), String(optionId(option))));
       }
     }
@@ -483,7 +491,11 @@ export function createLobby(parent, {
     if (rule.toggle) {
       control.addEventListener('click', () => send(control.getAttribute('aria-checked') !== 'true'));
     } else {
-      control.addEventListener('change', () => send(control.value));
+      // The option's own id, so a number stays a number.
+      control.addEventListener('change', () => {
+        const picked = (rulesOptions[rule.key] ?? []).find((option) => String(optionId(option)) === control.value);
+        send(picked === undefined ? control.value : optionId(picked));
+      });
     }
   }
 

@@ -9,6 +9,9 @@
 //   menu.onTour(() => showTour());
 //   menu.onSettings((button) => settings.open(button));
 //   menu.show();                                       // opens on HOME
+//   menu.getRounds();                                  // 1, 3 or 5, from SETUP's Rounds picker
+
+import { ROUND_SECONDS, RULE_OPTIONS } from '../services/config.js';
 
 const CORNERS = [
   { key: 'red', tag: 'Red', title: 'Red corner', who: 'You' },
@@ -25,6 +28,10 @@ const PICKERS = [
   { key: 'shorts', label: 'Shorts / outfit', options: (r) => Object.entries(r.colors ?? {}), swatch: true },
   { key: 'gloves', label: 'Gloves', options: (r) => Object.entries(r.colors ?? {}), swatch: true },
 ];
+
+// The Rounds picker in SETUP, under the corners: the same choices and
+// default as a private room's rules.
+const ROUND_CHOICES = RULE_OPTIONS.rounds;
 
 const FIGHT_LABEL = 'Fight';
 const TOUR_LABEL = 'Arena tour';
@@ -213,13 +220,28 @@ export function createMenu(parent, roster) {
     }
   });
 
+  // How long the fight is: the same for both corners, so it sits under them.
+  const rules = el('div', 'cr-menu-rules');
+  const roundsField = el('div', 'cr-field cr-menu-rounds');
+  const roundsLabel = el('label', 'cr-field-label', 'Rounds');
+  const roundsSelect = el('select', 'cr-field-select');
+  roundsSelect.id = `${uid}-rounds`;
+  roundsSelect.name = 'rounds';
+  roundsLabel.htmlFor = roundsSelect.id;
+  for (const n of [...ROUND_CHOICES].sort((a, b) => a - b)) {
+    roundsSelect.add(new Option(`${n} round${n === 1 ? '' : 's'} of ${ROUND_SECONDS} s`, String(n), false, n === ROUND_CHOICES[0]));
+  }
+  roundsField.append(roundsLabel, roundsSelect);
+  rules.append(roundsField, el('p', 'cr-menu-rules-note', 'No finish by the last bell: the judges decide.'));
+  allSelects.push(roundsSelect);
+
   const setupActions = el('div', 'cr-menu-setup-actions');
   const setupFight = button('cr-btn-primary cr-menu-fight', FIGHT_LABEL);
   const backButton = button('cr-menu-back', 'Back');
   setupActions.append(setupFight, backButton);
   errors.setup = errorBlock();
 
-  setup.append(setupHead, corners, setupActions, errors.setup.box);
+  setup.append(setupHead, corners, rules, setupActions, errors.setup.box);
 
   element.append(home, setup);
   parent.append(element);
@@ -353,6 +375,12 @@ export function createMenu(parent, roster) {
 
     // Returns [red, blue], each { model, height, weight, skin, shorts, gloves }.
     getChoices,
+
+    // The rounds picked in SETUP: 1, 3 or 5. Kept like the other pickers.
+    getRounds() {
+      const n = Number(roundsSelect.value);
+      return ROUND_CHOICES.includes(n) ? n : ROUND_CHOICES[0];
+    },
 
     // While busy every action button and picker is locked and both FIGHT
     // buttons show `text` (for example 'LOADING...') with a spinner. Buttons

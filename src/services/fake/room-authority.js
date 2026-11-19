@@ -193,7 +193,24 @@ function cleanResult(raw, reportedBy) {
       // Stats are extra; a result without them is still a result.
     }
   }
+  if (typeof raw.roundTimeSeconds === 'number' && Number.isFinite(raw.roundTimeSeconds) && raw.roundTimeSeconds >= 0) {
+    result.roundTimeSeconds = raw.roundTimeSeconds;
+  }
+  const decision = cleanDecision(raw.decision);
+  if (raw.method === 'decision' && decision) result.decision = decision;
   return result;
+}
+
+// The judges' cards by corner, or null when they are missing or not usable.
+// Like stats they are extra: the winner and method above are the result.
+const DECISION_KINDS = ['unanimous', 'split', 'majority', 'draw'];
+function cleanDecision(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!(raw.winner === null || CORNERS.includes(raw.winner))) return null;
+  if (!DECISION_KINDS.includes(raw.kind)) return null;
+  const card = (pair) => Array.isArray(pair) && pair.length === 2 && pair.every((n) => Number.isInteger(n) && n >= 0);
+  if (!Array.isArray(raw.cards) || raw.cards.length !== 3 || !raw.cards.every(card)) return null;
+  return { winner: raw.winner, kind: raw.kind, cards: raw.cards.map(([red, blue]) => [red, blue]) };
 }
 
 // --- leaving, going quiet, coming back ----------------------------------

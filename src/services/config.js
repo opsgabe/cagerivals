@@ -33,17 +33,24 @@ export const REQUEST_TIMEOUT_MS = 6000;
 export const NAME_MIN = 3;
 export const NAME_MAX = 16;
 
+// Round timing, the same for every fight on this device and in every room:
+// rounds of ROUND_SECONDS with BREAK_SECONDS of rest between them. Only the
+// number of rounds is a choice (ROUND_COUNTS in src/shell/fight-contract.js).
+export const ROUND_SECONDS = 60;
+export const BREAK_SECONDS = 15;
+
 // The settings a host may choose. The first entry of each list is the default.
-// Only rules the game can really enforce are offered: the fight has no rounds
-// or clock yet (round is always 1, timeLeft is null), so there is no round
-// setting until gameplay adds one. Custom-fighter eligibility and spectators
-// arrive with saved fighters and spectating.
+// Only rules the game can really enforce are offered. Custom-fighter
+// eligibility and spectators arrive with saved fighters and spectating.
+//   rounds       how many rounds of ROUND_SECONDS; the judges decide a fight
+//                nobody finished
 //   weightClass  'open': any two weight classes; 'matched': both fighters
 //                must pick the same one (checked by the service)
 //   walkouts     false skips the walkout and starts at the cage
 export const RULE_OPTIONS = {
   arena: [{ id: 'main-octagon', label: 'Main Event Octagon' }],
-  ruleset: [{ id: 'standard', label: 'Standard: fight to a finish' }],
+  ruleset: [{ id: 'standard', label: 'Standard: finish or judges' }],
+  rounds: [3, 1, 5],
   weightClass: [{ id: 'open', label: 'Open weight' }, { id: 'matched', label: 'Same weight class' }],
   walkouts: [true, false],
 };
