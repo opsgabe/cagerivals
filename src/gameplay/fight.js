@@ -1028,7 +1028,7 @@ function bodyMotion(f, opp, dt, forward) {
     const shift = standing.sub(hips).setY(0), len = shift.length();
     if (len > 1e-3) hips.addScaledVector(shift, (Math.min(0.035, len) / len) * s);
     hips.y += 0.018 * s;
-    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
     B.Hips.updateMatrixWorld(true);
     rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, (stepping === f.feet.left ? 1 : -1) * 0.07 * s));
   }
@@ -1080,7 +1080,7 @@ function dodgeMotion(f, forward) {
     rotateWorld(B.Spine, qTmp.setFromAxisAngle(left, DUCK.lean * d));
     const hips = B.Hips.getWorldPosition(V());
     hips.y -= DUCK.drop * d;
-    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
     B.Hips.updateMatrixWorld(true);
     return;
   }
@@ -1097,7 +1097,7 @@ function dodgeMotion(f, forward) {
   const moved = B.Head.getWorldPosition(V()).sub(headBefore).setY(0);
   const hips = B.Hips.getWorldPosition(V()).add(wanted.sub(moved).clampLength(0, 0.2));
   hips.y -= DODGE.drop * s;
-  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
   B.Hips.updateMatrixWorld(true);
 }
 
@@ -1339,8 +1339,8 @@ function mocapPose(f, t) {
     aim(B[`${s}Foot`], B[`${s}ToeBase`], fwd.clone().addScaledVector(UP, -0.55).normalize());
   }
   const low = Math.min(B.LeftFoot.getWorldPosition(V()).y, B.RightFoot.getWorldPosition(V()).y);
-  const hips = B.Hips.getWorldPosition(V()).add(V(0, f.root.position.y + f.footGround - GAIT.ankleDrop - low, 0));
-  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+  const hips = B.Hips.getWorldPosition(V()).add(V(0, f.root.position.y + f.footGround - 0.05 - low, 0));
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
   f.root.updateMatrixWorld(true);
 }
 function startWalkIn(f) {
@@ -1376,79 +1376,213 @@ function reachArm(f, side, dir, w) {
     rotateWorld(f.bones[a], new THREE.Quaternion().slerp(q, w));
   }
 }
-// ---- A walk cycle of our own (no clip), built on the rig's rest pose every frame ----
-// Planted feet move back at exactly the body's speed, so they never slide; the swinging foot lifts in an arc,
-// heel first. Hips bob twice per cycle and sway over the standing leg, the pelvis turns with the forward leg
-// and the chest turns against it, and the arms swing opposite the legs with a soft elbow.
-// Tuned to the walk in the reference footage (relaxed: ~0.45 m steps every ~0.6 s, knees soft through the
-// stance, arms swinging ~20-30 degrees with elbows bent ~30, chest nearly square, slight forward lean).
-const GAIT = { ankleDrop: 0.05, step: 0.44, stance: 0.62, lift: 0.08, width: 0.08, reach: 0.1, bob: 0.02, sink: 0.07,
-  sway: 0.02, pelvis: 0.07, chest: 0.09, arm: 0.4, armBack: 0.14, elbow: 0.38, lean: 0.06, toe: 0.35 };
+// ---- The walk-in walk: human gait data on the rig ----
+// Joint angles follow normative clinical gait curves (sagittal hip, knee and ankle over one stride, heel
+// strike at 0%), scaled to the stride measured in the reference footage. Around them: pelvic list and
+// rotation, counter-rotating chest, arms swinging a beat behind the legs, a head that stays level, and a
+// little per-step variation. The body isn't pushed along a line: each frame it moves by exactly what the
+// standing foot gives it, so planted feet can't slide and the speed rises and falls through the stride.
+const GAIT_CURVES = { // degrees at 0, 10, ... 100% of the stride; + is hip flexion, knee flexion, ankle dorsiflexion
+  hip:   [30, 27, 20, 12, 4, -5, -6, 12, 24, 29, 30],
+  knee:  [5, 18, 15, 8, 5, 10, 35, 60, 55, 25, 5],
+  ankle: [0, -5, 2, 6, 9, 6, -14, -5, 2, 2, 0],
+};
+const STAND = { hip: 2, knee: 6, ankle: 1 };
+const GAIT = { soft: 0.012, hipRate: 0.006, cycle: 1.2, scale: 0.9, toeSlope: 28, pelvisTurn: 4, pelvisList: 2, chest: 5, lean: 3,
+  shoulder: 16, shoulderBack: 5, elbow: 22, elbowSwing: 14, armLag: 0.04, armOut: 7, vary: 0.06 };
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+const D2R = Math.PI / 180;
 function restPose(f) {
   if (!f.restMesh) f.obj.traverse(o => { if (o.isSkinnedMesh && !f.restMesh) f.restMesh = o; });
   f.restMesh.skeleton.pose();
   f.root.updateMatrixWorld(true);
 }
-// One foot's place along the cycle: stance slides it back under the body, swing carries it forward and up.
-function footAt(p) {
-  if (p < GAIT.stance) return { along: 0.5 - p / GAIT.stance, lift: 0, pitch: 0 };
-  const s = (p - GAIT.stance) / (1 - GAIT.stance), e = s * s * (3 - 2 * s);
-  return { along: -0.5 + e, lift: Math.sin(Math.PI * s), pitch: Math.sin(Math.PI * s * 1.2) * (1 - s) };
+// Smooth periodic (Catmull-Rom) lookup of a gait curve at p in 0..1.
+function curve(c, p) {
+  const n = c.length - 1, x = (((p % 1) + 1) % 1) * n, i = Math.floor(x), t = x - i;
+  const at = j => c[((j % n) + n) % n];
+  const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 }
 function aim(bone, child, dir) {
   const a = bone.getWorldPosition(V()), b = child.getWorldPosition(V());
   rotateWorld(bone, _qa.setFromUnitVectors(b.sub(a).normalize(), dir));
 }
-// Poses the whole body. `phase` runs 0..1 per stride cycle; `moving` 0 = standing still, 1 = full walk.
-function walkPose(f, phase, moving) {
+// A direction swung `deg` forward from straight down, in the plane of `fwd`, tipped `outDeg` to the side.
+const swingDir = (fwd, side, deg, outDeg = 0) => V().addScaledVector(UP, -Math.cos(deg * D2R)).addScaledVector(fwd, Math.sin(deg * D2R))
+  .addScaledVector(side, Math.sin(outDeg * D2R)).normalize();
+// Poses the whole body for stride phase `phase` (0..1, left heel strike at 0); `moving` blends from a relaxed
+// stand (0) to the full walk (1); `vary` scales this stride a touch for life.
+function walkPose(f, phase, moving, vary = 1, raw = false) {
+  if (!raw && !f.pelvis) pelvisCurve(f); // bake first: it poses the rig itself
   restPose(f);
   const B = f.bones, yaw = f.root.rotation.y;
   const fwd = V(Math.sin(yaw), 0, Math.cos(yaw)), left = V(fwd.z, 0, -fwd.x);
-  // The rig's rest pose doesn't face the fighter's travel direction: turn the whole body to face it.
   const hipLine = B.LeftUpLeg.getWorldPosition(V()).sub(B.RightUpLeg.getWorldPosition(V())).setY(0).normalize();
   rotateWorld(B.Hips, _qa.setFromUnitVectors(V().crossVectors(hipLine, UP).normalize(), fwd));
-  const ground = f.root.position.y;
-  const c = Math.cos(phase * Math.PI * 2), s2 = Math.sin(phase * Math.PI * 4);
-  // Hips: down a little (soft knees), bob, sway toward the standing leg, pelvis turn.
-  const sway = left.clone().multiplyScalar(GAIT.sway * moving * c);
-  const hipsAt = B.Hips.getWorldPosition(V());
-  const hipsTo = hipsAt.clone().add(sway).add(V(0, -GAIT.sink + GAIT.bob * moving * (Math.abs(s2) - 0.5), 0));
-  B.Hips.position.copy(B.Hips.parent.worldToLocal(hipsTo.clone()));
-  B.Hips.updateMatrixWorld(true);
-  rotateWorld(B.Hips, _qb.setFromAxisAngle(UP, GAIT.pelvis * moving * -c));
-  rotateWorld(B.Spine1, _qb.setFromAxisAngle(left, -GAIT.lean * moving)); // about the left axis, negative tips the chest forward
-  rotateWorld(B.Spine1, _qb.setFromAxisAngle(UP, GAIT.chest * moving * c));
-  rotateWorld(B.Neck, _qb.setFromAxisAngle(UP, -0.6 * (GAIT.chest - GAIT.pelvis) * moving * c));
-  // Legs: each foot on its own phase, half a cycle apart.
-  for (const [side, sign, off] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
-    const st = footAt((phase + off) % 1);
-    const target = V(hipsAt.x, ground + f.footGround - GAIT.ankleDrop + GAIT.lift * st.lift * moving, hipsAt.z)
-      // A planted foot moves back at exactly the body's speed; feet land a little ahead of the hips, hip-width apart.
-      .addScaledVector(fwd, (st.along * 2 * GAIT.step * GAIT.stance + GAIT.reach) * moving).addScaledVector(left, sign * GAIT.width);
-    twoBoneIK(B[`${side}UpLeg`], B[`${side}Leg`], B[`${side}Foot`], target, 1, fwd);
-    // Foot level with the toes forward (the rest pose points them down), toes dipping as it pushes off.
-    aim(B[`${side}Foot`], B[`${side}ToeBase`], fwd.clone().addScaledVector(UP, -0.55 - GAIT.toe * st.pitch * moving).normalize());
+  const amt = moving * GAIT.scale * vary;
+  // The knee keeps its full swing bend (that's what clears the foot); the rest scale to the measured stride.
+  const joint = (k, p) => STAND[k] + (curve(GAIT_CURVES[k], p) - STAND[k]) * (k === 'knee' ? moving * vary : amt);
+  const c = Math.cos(phase * Math.PI * 2);
+  // Pelvis: turns forward with the swinging leg, drops on the swing side; chest turns the other way.
+  rotateWorld(B.Hips, _qb.setFromAxisAngle(UP, -GAIT.pelvisTurn * D2R * amt * c));
+  rotateWorld(B.Hips, _qb.setFromAxisAngle(fwd, GAIT.pelvisList * D2R * amt * Math.sin(phase * Math.PI * 2)));
+  rotateWorld(B.Spine, _qb.setFromAxisAngle(fwd, -GAIT.pelvisList * D2R * amt * Math.sin(phase * Math.PI * 2)));
+  rotateWorld(B.Spine1, _qb.setFromAxisAngle(left, -GAIT.lean * D2R * moving));
+  rotateWorld(B.Spine1, _qb.setFromAxisAngle(UP, GAIT.chest * D2R * amt * c));
+  // Legs: hip, knee and ankle angles straight from the curves (right leg half a stride later).
+  for (const [side, sgn, off] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
+    const p = phase + off, hip = joint('hip', p), knee = joint('knee', p), ankle = joint('ankle', p);
+    const out = left.clone().multiplyScalar(sgn);
+    aim(B[`${side}UpLeg`], B[`${side}Leg`], swingDir(fwd, out, hip, 2));
+    aim(B[`${side}Leg`], B[`${side}Foot`], swingDir(fwd, out, hip - knee, 2));
+    aim(B[`${side}Foot`], B[`${side}ToeBase`], swingDir(fwd, out, hip - knee + 90 - GAIT.toeSlope + ankle));
   }
-  // Arms down at the sides, swinging opposite the legs, elbows soft.
-  for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
-    const swing = GAIT.arm * moving * (side === 'Left' ? -c : c) - GAIT.armBack;
-    const upper = V(0, -1, 0).addScaledVector(fwd, Math.sin(swing)).addScaledVector(left, sign * 0.08).normalize();
-    aim(B[`${side}Arm`], B[`${side}ForeArm`], upper);
-    aim(B[`${side}ForeArm`], B[`${side}Hand`], upper.clone().addScaledVector(fwd, GAIT.elbow + Math.max(0, swing) * 0.5).normalize());
+  // Arms: swing with the opposite leg, a beat late; elbows bend more on the way forward.
+  for (const [side, sgn, off] of [['Left', 1, 0.5], ['Right', -1, 0]]) {
+    const s = Math.sin((phase + off - GAIT.armLag) * Math.PI * 2 + Math.PI / 2);
+    const sh = GAIT.shoulder * amt * s - GAIT.shoulderBack * moving;
+    const out = left.clone().multiplyScalar(sgn);
+    aim(B[`${side}Arm`], B[`${side}ForeArm`], swingDir(fwd, out, sh, GAIT.armOut));
+    aim(B[`${side}ForeArm`], B[`${side}Hand`], swingDir(fwd, out, sh + GAIT.elbow + GAIT.elbowSwing * amt * Math.max(0, s), GAIT.armOut - 3));
+  }
+  // Breathing: the chest lifts and the shoulders rise a touch, about once every 3.5 s (faster when walking).
+  const br = Math.sin((f.breath ?? 0) * Math.PI * 2);
+  rotateWorld(B.Spine2, _qb.setFromAxisAngle(left, -0.012 * br));
+  for (const s of ['LeftShoulder', 'RightShoulder']) rotateWorld(B[s], _qb.setFromAxisAngle(fwd, (s[0] === 'L' ? -1 : 1) * 0.015 * br));
+  // Head stays level and looks where the body is going, whatever the chest does.
+  const face = V().crossVectors(B.LeftArm.getWorldPosition(V()).sub(B.RightArm.getWorldPosition(V())), UP).setY(0).normalize();
+  rotateWorld(B.Head, _qa.setFromUnitVectors(face, fwd));
+  // Stand on the ground: whichever part of either foot (heel or toes) is lowest touches the floor.
+  // The weight is on the leg in the first half of its stride; the other foot is placed by foot IK.
+  const ph = ((phase % 1) + 1) % 1, stance = ph < 0.5 ? 'Left' : 'Right';
+  plantOnGround(f, stance);
+  if (raw) return;
+  const free = stance === 'Left' ? 'Right' : 'Left', fp = stance === 'Left' ? ph + 0.5 : ph;
+  // Body height from the pre-baked pelvis curve (see pelvisCurve), blended in from the stand.
+  const hips = B.Hips.getWorldPosition(V());
+  const baked = f.root.position.y + curve(pelvisCurve(f), ph);
+  hips.y = THREE.MathUtils.lerp(hips.y, Math.min(hips.y, baked), moving);
+  // Weight shifts never snap: the hips move at most a few millimetres a frame (feet re-solved below).
+  const rel = hips.y - f.root.position.y;
+  if (f.lastHip !== undefined) hips.y = f.root.position.y + f.lastHip + THREE.MathUtils.clamp(rel - f.lastHip, -GAIT.hipRate, GAIT.hipRate);
+  f.lastHip = hips.y - f.root.position.y;
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone())); f.root.updateMatrixWorld(true);
+  placeFoot(f, stance, -lowestOf(f, stance), fwd);
+  placeFreeFoot(f, free, fp, fwd, moving);
+}
+// The hip height through one stride, worked out once per fighter: at every moment the highest the hips can be
+// with the standing foot on the floor and the other foot able to reach its mark (toes down until push-off, heel
+// down to land), smoothed round the cycle, then lowered so it never asks for more than the legs can give.
+// The result rises and falls smoothly twice per stride, lowest at heel strike, like a real walk.
+function pelvisCurve(f) {
+  if (f.pelvis) return f.pelvis;
+  const N = 40, need = [];
+  for (let k = 0; k < N; k++) {
+    const ph = k / N;
+    walkPose(f, ph, 1, 1, true); // FK pose standing on its weight-bearing foot
+    const stance = ph < 0.5 ? 'Left' : 'Right', free = stance === 'Left' ? 'Right' : 'Left', fp = (stance === 'Left' ? ph + 0.5 : ph) % 1;
+    let h = f.bones.Hips.getWorldPosition(V()).y - f.root.position.y;
+    const want = fp < 0.62 ? 0 : fp >= 0.9 ? 0 : null;
+    if (want !== null) h = Math.min(h, h - (lowestOf(f, free) - want)); // low enough for that foot to reach
+    need.push(h);
+  }
+  // Smooth round the loop, then drop it so it stays at or under what's needed everywhere, minus soft knees.
+  const W = 4, smooth = need.map((_, k) => { let t = 0; for (let j = -W; j <= W; j++) t += need[(k + j + N) % N]; return t / (2 * W + 1); });
+  const excess = Math.max(...smooth.map((v, k) => v - need[k]));
+  f.pelvis = [...smooth.map(v => v - excess - GAIT.soft), smooth[0] - excess - GAIT.soft];
+  return f.pelvis;
+}
+// Raise a foot by `lift` metres with leg IK, keeping the foot's angle.
+function placeFoot(f, side, lift, fwd) {
+  const B = f.bones, foot = B[`${side}Foot`], toe = B[`${side}ToeBase`];
+  const footDir = toe.getWorldPosition(V()).sub(foot.getWorldPosition(V())).normalize();
+  legIK(f, side, foot.getWorldPosition(V()).add(V(0, lift, 0)), fwd);
+  aim(foot, toe, footDir);
+}
+// Two-bone leg IK that always bends the knee forward (a general solver can't tell which way a straight
+// knee should bend and may kick the foot sideways): solve the triangle, bend toward `fwd`.
+function legIK(f, side, target, fwd) {
+  const B = f.bones, up = B[`${side}UpLeg`], knee = B[`${side}Leg`], ankle = B[`${side}Foot`];
+  const H = up.getWorldPosition(V()), K = knee.getWorldPosition(V()), A = ankle.getWorldPosition(V());
+  const l1 = H.distanceTo(K), l2 = K.distanceTo(A);
+  const D = V().subVectors(target, H), d = THREE.MathUtils.clamp(D.length(), Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-4);
+  D.normalize();
+  const a = Math.acos(THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+  const axis = V().crossVectors(D, fwd);
+  if (axis.lengthSq() < 1e-8) axis.crossVectors(D, UP);
+  axis.normalize();
+  let thigh = D.clone().applyAxisAngle(axis, a);
+  if (thigh.dot(fwd) < D.clone().applyAxisAngle(axis, -a).dot(fwd)) thigh = D.clone().applyAxisAngle(axis, -a);
+  const kneeAt = H.clone().addScaledVector(thigh, l1);
+  aim(up, knee, thigh);
+  aim(knee, ankle, V().subVectors(H.clone().addScaledVector(D, d), kneeAt).normalize());
+}
+const lowestOf = (f, side) => {
+  let low = Infinity;
+  for (const c of f.contacts) if (c.bone.startsWith(side)) low = Math.min(low, f.bones[c.bone].localToWorld(c.local.clone()).y - f.root.position.y);
+  return low;
+};
+// Foot IK for the leg that isn't carrying the weight (its stride phase p, 0.5..1): toes stay on the floor
+// until push-off, the foot clears the floor through the swing, and the heel comes down onto the floor to land.
+const CLEAR = 0.015;
+function placeFreeFoot(f, side, p, fwd, moving) {
+  p = ((p % 1) + 1) % 1;
+  const low = lowestOf(f, side);
+  let want;
+  if (p < 0.62) want = 0;                                                   // pre-swing: toes still on the floor
+  else if (p < 0.9) want = Math.max(low, CLEAR * smoothstep(p, 0.62, 0.7));  // swing: never scuff
+  else want = THREE.MathUtils.lerp(Math.max(low, CLEAR), 0, smoothstep(p, 0.9, 1)); // reach down to land
+  const lift = (want - low) * moving;
+  if (Math.abs(lift) > 1e-4) placeFoot(f, side, lift, fwd);
+  // How far it still falls short of where it should be (the leg was fully stretched).
+  return Math.max(0, lowestOf(f, side) - want);
+}
+// Sets the body height so the lowest point of either sole (heel or toe tip) sits on the floor, and records
+// which point carries the weight. The points ride on the foot and toe bones, so the foot rolls over them.
+function plantOnGround(f, side = null) {
+  const B = f.bones;
+  if (!f.contacts) measureContacts(f);
+  let low = Infinity, at = null;
+  for (const c of f.contacts) {
+    if (side && !c.bone.startsWith(side)) continue;
+    const p = B[c.bone].localToWorld(c.local.clone());
+    if (p.y < low - 1e-4) { low = p.y; at = c; }
+  }
+  const hips = B.Hips.getWorldPosition(V()); hips.y += f.root.position.y - low;
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
+  f.root.updateMatrixWorld(true);
+  f.stanceFoot = at; // { bone, local }: the heel or toe point carrying the weight
+}
+// Heel and toe-tip points of each sole, found once with the feet set flat on a floor at ankle height below.
+function measureContacts(f) {
+  restPose(f);
+  const B = f.bones, fwd = V(Math.sin(f.root.rotation.y), 0, Math.cos(f.root.rotation.y));
+  f.contacts = [];
+  for (const s of ['Left', 'Right']) {
+    aim(B[`${s}Foot`], B[`${s}ToeBase`], swingDir(fwd, V(), 90 - GAIT.toeSlope));
+    const ankle = B[`${s}Foot`].getWorldPosition(V()), toe = B[`${s}ToeBase`].getWorldPosition(V());
+    const floor = ankle.y - (f.footGround - 0.05);
+    const heel = ankle.clone().setY(floor).addScaledVector(fwd, -0.05);
+    const tip = toe.clone().setY(floor).addScaledVector(fwd, 0.06);
+    f.contacts.push({ bone: `${s}Foot`, local: B[`${s}Foot`].worldToLocal(heel) }, { bone: `${s}ToeBase`, local: B[`${s}ToeBase`].worldToLocal(tip) });
   }
 }
 function walkIn(f, opp, dt) {
   const w = f.intro, step = w.plan[w.i];
   w.t += dt;
+  f.breath = (f.breath ?? 0) + dt * (0.28 + 0.12 * (w.moving ?? 0));
   const fwd = V(Math.sin(f.root.rotation.y), 0, Math.cos(f.root.rotation.y));
   if (step.hold) {
     // Ease out of the stride into a stand, finishing the step that's under way.
-    w.moving = Math.max(0, (w.moving ?? 0) - dt * 3);
-    walkPose(f, w.phase ?? 0, w.moving);
+    // Finish the step under way and settle into a stand.
+    w.moving = Math.max(0, (w.moving ?? 0) - dt * 2);
+    w.phase = (w.phase ?? 0) + dt / GAIT.cycle * w.moving;
+    walkPose(f, w.phase, w.moving, w.vary);
+    w.stancePos = null;
     if (step.mocap) {
       // Ease from the walk into the tracked motion and back out of it.
-      const blend = Math.min(1, w.t / 0.4, (step.hold - w.t) / 0.4);
+      const blend = Math.min(1, w.t / 0.8, (step.hold - w.t) / 0.8);
       const stand = snapshot(f);
       mocapPose(f, w.t);
       blendPoses(f, stand, snapshot(f), smoothstep(Math.max(0, blend), 0, 1));
@@ -1468,19 +1602,27 @@ function walkIn(f, opp, dt) {
   } else {
     const flat = V().subVectors(step.to, f.root.position).setY(0);
     turnTowards(f, Math.atan2(flat.x, flat.z), dt * 2);
-    w.moving = Math.min(1, (w.moving ?? 0) + dt * 2.5);
-    const speed = WALKIN.speed * w.moving;
-    const dist = Math.min(flat.length(), speed * dt);
-    // One cycle is two steps, so the phase advances by distance over two step lengths: feet stay planted.
-    w.phase = ((w.phase ?? 0) + dist / (2 * GAIT.step)) % 1;
-    f.root.position.addScaledVector(fwd, dist);
+    w.moving = Math.min(1, (w.moving ?? 0) + dt * 1.6);
+    const before = w.phase ?? 0;
+    w.phase = before + dt / GAIT.cycle;
+    if (Math.floor(w.phase) !== Math.floor(before)) w.vary = 1 + (Math.random() - 0.5) * 2 * GAIT.vary; // each stride a little different
     if (step.climb) { // up the steps: height follows the share of the run covered
       const from = w.plan[w.i - 1].to, run = from.clone().setY(0).distanceTo(step.to.clone().setY(0));
-      f.root.position.y = THREE.MathUtils.lerp(from.y, step.to.y, 1 - flat.length() / run);
+      f.root.position.y = THREE.MathUtils.lerp(from.y, step.to.y, THREE.MathUtils.clamp(1 - flat.length() / run, 0, 1));
     }
     f.root.updateMatrixWorld(true);
-    walkPose(f, w.phase, w.moving);
-    if (flat.length() < 0.05) { f.root.position.y = step.to.y; w.i++; w.t = 0; }
+    walkPose(f, w.phase, w.moving, w.vary);
+    // Foot-driven travel: move the body so the standing foot stays exactly where it was last frame.
+    const st = f.stanceFoot, foot = f.bones[st.bone].localToWorld(st.local.clone());
+    if (w.stancePos && w.stanceSide === st) {
+      // Along the walking line only (turning pivots the body; following the foot sideways would orbit the target).
+      const d = Math.min(Math.max(0, w.stancePos.clone().sub(foot).dot(fwd)), flat.length());
+      f.root.position.addScaledVector(fwd, d);
+      f.root.updateMatrixWorld(true);
+      foot.addScaledVector(fwd, d);
+    }
+    w.stancePos = foot; w.stanceSide = st;
+    if (flat.length() < 0.06) { f.root.position.y = step.to.y; w.i++; w.t = 0; }
   }
   if (w.i >= w.plan.length) endWalkIn(f, opp);
 }
