@@ -49,6 +49,7 @@ const CLIPS = {
   hitBody: 'hit/Hit_To_Body', hitStomach: 'hit/Stomach_Hit', blockHit: 'block/Standing_Block_React_Large',
   ko: 'ko/Knocked_Out', win: 'stance/Victory',
   knockdown: 'ko/Falling_Back_Death', // ends on the back, which is the pose getUp starts from
+  koFront: 'ko/Falling_Forward_Death', // knocked out by a body shot: folds and falls forward (KO_FALL)
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
 };
@@ -160,6 +161,22 @@ const dodgeDuration = d => (d.dir === 'down' ? DUCK.dur : DODGE.dur);
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
+// A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
+// drop, the head snaps away from the shot), then the body goes to the ragdoll, which carries on from the clip's
+// pose and motion and goes from stiff to limp as it falls. Head shots fall back (the `knockdown` clip), turned
+// with the blow so the fall follows the shot; body shots fold forward (`koFront`).
+// speed: clip playback; push: metres the shot carries the body; snap: radians the head and neck are rocked.
+// fling: m/s the shot still carries at head height when the ragdoll takes over (less toward the feet), so the body
+// keeps going the way it was hit. twist: share of the angle between straight back and the shot's line the body
+// turns through (in the first `twistTime` s). spin: share of the clip's own turn while falling that is kept.
+const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, twist: 0.7, twistTime: 0.3, spin: 0.5 };
+// Every landed strike rocks the target on top of its hit clip: the head and neck snap along the shot, body shots
+// fold the torso, leg kicks buckle the leg. A quick out and a ~0.25 s spring back with a little overshoot.
+// head, body: radians at full size (a clean heavy shot); leg: metres the hips drop (the pelvis tips 2.5 rad per
+// metre). Clean light head shots, grazes and guarded shots scale it down.
+const ROCK = { head: 0.42, body: 0.3, leg: 0.05, light: 0.55, graze: 0.25, guard: 0.12, period: 0.3, decay: 11 };
+// Hit-stop: the whole fight freezes for an instant on contact (seconds), longest on clean heavy shots.
+const HIT_STOP = { heavy: 0.065, clean: 0.045, light: 0.025, ko: 0.09 };
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
 const FENCE_ZONE = 1.2, ANGLE_OUT = 0.6; // cornered footwork: how near the fence it kicks in, how hard it angles out
 const TURN_RATE = 4;         // max rad/s when turning to face the opponent
@@ -528,7 +545,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
-let practice = null, lastOutcome = null, inputOn = true, slowMo = 0;
+let practice = null, lastOutcome = null, inputOn = true, slowMo = 0, hitStop = 0;
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
@@ -569,7 +586,7 @@ function flash(text) {
 
 // Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
 const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-  sprinting: false, down: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high' });
+  sprinting: false, down: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
 const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
 function toSpawn(f, i) {
   const spawn = spawnOf(i);
@@ -580,10 +597,10 @@ function toSpawn(f, i) {
 }
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, cooldowns: {}, legDamage: 0, fenceSide: 0 });
+    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0 });
     toSpawn(f, i);
   });
-  over = false; lastOutcome = null; slowMo = 0; queued = null; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; queued = null; flash('FIGHT!');
   clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
@@ -778,7 +795,7 @@ function spark(pos, blocked) {
   m.position.copy(pos); scene.add(m); sparks.push({ m, t: 0 });
 }
 
-// A standing knockout goes limp: the body is handed to the ragdoll, thrown away from the punch.
+// A standing knockout: the knockout clip plays for KO_FALL.handoff, then the ragdoll takes the body (handToRagdoll).
 // method: 'ko' (a clean shot), 'tko' (worn down: a graze, a blocked shot or a slam finished it), 'countout'.
 function knockOut(att, def, alreadyDown, impact, method = 'ko') {
   def.ko = true; att.won = true; over = true; overAt = simTime; def.down = null;
@@ -786,18 +803,49 @@ function knockOut(att, def, alreadyDown, impact, method = 'ko') {
   result = { winner, method, round, time };
   emit('ko', { winner, method, round, time });
   if (!alreadyDown) {
-    def.move = null; def.dodge = null;
+    def.dodge = null; def.blocking = false; def.locomotion = null; def.check = null;
     const away = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
-    const push = impact ?? 2.5;
-    def.root.updateMatrixWorld(true);
-    def.ragdoll = new Ragdoll(def.bones, away.multiplyScalar(push).setY(0.4), FENCE - 0.1, FLOOR,
-      (part, speed) => { if (part === 'Hips' || part === 'Head' || part === 'Spine2') sfx.fall(speed); });
+    const shot = (def.rock?.dir ?? away).clone().setY(0);
+    if (shot.lengthSq() < 1e-6) shot.copy(away);
+    shot.normalize();
+    const front = att.lastHit?.zone === 'body';
+    setMove(def, { anim: front ? 'koFront' : 'knockdown', speed: KO_FALL.speed, dur: Infinity, locked: true, immune: true }, 0.06);
+    const back = V(0, 0, -1).applyQuaternion(def.root.quaternion);
+    const twist = front ? 0 : KO_FALL.twist * Math.atan2(back.z * shot.x - back.x * shot.z, back.dot(shot));
+    // The shot carries the body a little way (harder shots and heavier hitters further): the legs go, it doesn't fly.
+    const hard = THREE.MathUtils.clamp((impact ?? 1.4) / 1.4, 0.7, 1.3), push = KO_FALL.push * hard;
+    def.koFall = {
+      prev: null, last: null, dt: 1 / 60, yaw: lineYaw(def.bones.LeftUpLeg, def.bones.RightUpLeg), twist,
+      fling: shot.clone().multiplyScalar(front ? 0 : KO_FALL.fling * hard), // a body shot folds them where they stand
+    };
+    (def.knock ??= V()).addScaledVector(shot.clone().lerp(away, 0.5).normalize(), push * KNOCK_DECAY);
+    if (def.rock) Object.assign(def.rock, { ko: true, amp: KO_FALL.snap * (def.rock.zone === 'head' ? 1 : 0.6) });
+    hitStop = Math.max(hitStop, HIT_STOP.ko);
   }
   sfx.crowdSwell(1.4, 2.5);
   setTimeout(() => sfx.bell(3), 700);
   const you = att === fighters[0];
   clearTimeout(flashTimer);
   say(you ? 'KO! YOU WIN' : 'KO! YOU LOSE', 'Enter rematch');
+}
+// The clip's part of the knockout is over: the ragdoll starts from the pose the body is in, moving as it was moving.
+function handToRagdoll(f) {
+  const k = f.koFall;
+  f.root.updateMatrixWorld(true);
+  const headY = f.bones.Head.getWorldPosition(V()).y - FLOOR;
+  f.ragdoll = new Ragdoll(f.bones, {
+    velocity: (n, p) => (k.prev?.[n] && k.last?.[n] ? k.last[n].clone().sub(k.prev[n]).divideScalar(k.dt) : V())
+      .addScaledVector(k.fling, THREE.MathUtils.clamp((p.y - FLOOR) / headY, 0, 1) ** 2),
+    fence: FENCE - 0.05, floor: FLOOR,
+    onImpact: (part, speed) => { if (part === 'Hips' || part === 'Head' || part === 'Spine2') sfx.fall(speed); },
+  });
+  f.rock = null;
+}
+// Remember where each joint was this frame and the last, for the ragdoll's starting speeds.
+function trackFall(f, dt) {
+  const k = f.koFall;
+  k.prev = k.last; k.dt = Math.max(dt, 1e-3);
+  k.last = Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())]));
 }
 
 // Sweep the active strike's sphere along this frame's path; the first hurtbox it touches takes the hit.
@@ -821,7 +869,7 @@ function checkStrike(att, def) {
   if (isLegStrike(mv) && contact.zone !== mv.target && contact.zone !== 'arm' && att.t < mv.hit) return;
   // Keep sweeping until full extension and judge the deepest contact: a glove that only skims the
   // target (too far, off-line, or the target moving away) is a graze, one that drives through is clean.
-  if (!att.contact || contact.depth < att.contact.depth) { contact.t = att.t; att.contact = contact; }
+  if (!att.contact || contact.depth < att.contact.depth) { contact.t = att.t; contact.dir = now.clone().sub(from); att.contact = contact; }
   if (!isLegStrike(mv) && att.t < mv.hit) return;
   resolveContact(att, def);
 }
@@ -887,6 +935,9 @@ function resolveHit(att, def, contact) {
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
+  // Every shot that gets through (and, much less, one on the guard) visibly rocks the target.
+  if (guarded || contact.zone !== 'arm') rock(def, att, contact, guarded ? ROCK.guard : graze ? ROCK.graze : mv.heavy || countered ? 1 : ROCK.light);
+  if (!guarded && contact.zone !== 'arm') hitStop = Math.max(hitStop, !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
   if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
@@ -897,6 +948,15 @@ function resolveHit(att, def, contact) {
   else if (contact.zone === 'body') setMove(def, HITS.body);
   else if (contact.zone === 'leg') setMove(def, HITS.leg);
   // An unguarded arm hit is absorbed without a flinch.
+}
+
+// Start the procedural reaction to a landed shot (played by rockMotion). scale: share of the full rock.
+function rock(def, att, contact, scale) {
+  const zone = contact.zone === 'arm' ? (att.move.target === 'head' ? 'head' : 'body') : contact.zone;
+  const dir = contact.dir?.lengthSq() > 1e-8 ? contact.dir.clone().normalize() : V().subVectors(def.root.position, att.root.position).setY(0).normalize();
+  const size = zone !== 'head' && scale === ROCK.light ? 1 : scale; // light vs heavy only matters for head shots
+  const amp = ROCK[zone] * size * THREE.MathUtils.clamp(att.move.dmg / 12, 0.6, 1.3);
+  def.rock = { zone, dir, point: contact.point.clone(), amp, t: 0, side: contact.box.name.endsWith('R') ? 'Right' : 'Left' };
 }
 
 // ---------- Knockdowns ----------
@@ -1174,6 +1234,7 @@ function turnTowards(f, yaw, dt) {
 }
 
 function updateFighter(f, opp, dt, input) {
+  if (f.koFall && !f.ragdoll && f.t >= KO_FALL.handoff) handToRagdoll(f);
   if (f.ragdoll) { f.ragdoll.step(dt); return; }
   if (!f.move && !f.down && !f.intro) f.standHips = Math.max(f.standHips ?? 0, f.bones.Hips.getWorldPosition(V()).y - f.root.position.y); // stance hip height
   const toOpp = V().subVectors(opp.root.position, f.root.position).setY(0);
@@ -1281,7 +1342,7 @@ function updateFighter(f, opp, dt, input) {
   const r = Math.hypot(f.root.position.x, f.root.position.z);
   if (r > LIMIT) { f.root.position.x *= LIMIT / r; f.root.position.z *= LIMIT / r; }
   // The feet reach past the root (a back step plants ~0.4 m behind): push the whole fighter in if one crosses.
-  if (!f.move?.locked) {
+  if (!f.move?.locked || f.koFall) {
     f.root.updateMatrixWorld(true);
     let over = 0;
     for (const b of ['LeftFoot', 'RightFoot', 'Head']) {
@@ -1329,10 +1390,20 @@ function bodyMotion(f, opp, dt, forward) {
   // Strikes and grappling keep the clip's own rotation (the body turns into the punch).
   const fade = (value, on) => THREE.MathUtils.clamp(value + (on ? dt : -dt) * 5, 0, 1);
   const free = !mv?.locked && !f.ko;
-  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : 0;
+  // A knockout eases out of the stance instead of popping (the knockout clip fades in over the same time).
+  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : f.koFall ? fade(f.squareWeight, false) : 0;
   // Footwork clips step along the clip's own forward, so the hips stay in the clip's stance while stepping.
   f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion) : 0;
-  f.obj.rotation.y = -f.stanceYaw * SQUARE_HIPS * f.hipSquare;
+  if (f.koFall) {
+    // The knockout clips start squarer than the fight stance and turn as they fall (a long way): start the clip
+    // from the hips' facing at the knockout, keep only part of its turn, and turn with the blow.
+    const k = f.koFall;
+    f.obj.updateMatrixWorld(true);
+    const raw = lineYaw(B.LeftUpLeg, B.RightUpLeg) - f.obj.rotation.y; // the clip's own facing
+    if (k.raw0 === undefined && f.t >= 0.08) k.raw0 = raw; // once the clip has faded in
+    const spin = k.raw0 === undefined ? 0 : KO_FALL.spin * wrapAngle(raw - k.raw0);
+    f.obj.rotation.y += wrapAngle(k.yaw + spin + k.twist * smoothstep(f.t, 0, KO_FALL.twistTime) - raw - f.obj.rotation.y);
+  } else f.obj.rotation.y = -f.stanceYaw * SQUARE_HIPS * f.hipSquare;
   f.obj.updateMatrixWorld(true);
   const w = f.squareWeight;
   if (w <= 0.001) return;
@@ -1446,6 +1517,53 @@ function dodgeMotion(f, forward) {
   B.Hips.updateMatrixWorld(true);
 }
 
+// Rocked by a shot (see rock): the head and neck snap along the punch, body shots fold the torso toward the
+// attacker and twist it, leg kicks buckle the leg. Layered on this frame's pose (the clip, restored every frame),
+// so nothing piles up. 'body' runs before the foot IK (planted feet turn a hip drop into bent knees), 'head'
+// after the look-at, so the look-at doesn't cancel the snap.
+// Share of the head snap each bone takes, from the upper back up: big shots move the spine too.
+const ROCK_HEAD = [['Spine1', 0.1], ['Spine2', 0.15], ['Neck', 0.35], ['Head', 0.5]];
+// Out quickly (peak ~0.05 s), back by ROCK.period / 2 with a small overshoot. A knockout snaps and stays rocked.
+const rockCurve = r => (r.ko ? (1 - Math.exp(-r.t / 0.04)) * (0.55 + 0.45 * Math.exp(-r.t / 0.3))
+  : Math.exp(-ROCK.decay * r.t) * Math.sin((2 * Math.PI * r.t) / ROCK.period) / 0.5);
+function rockMotion(f, part, dt, forward) {
+  const r = f.rock;
+  if (!r) return;
+  const B = f.bones, s = r.amp * rockCurve(r);
+  if (part === 'head') {
+    if (r.zone === 'head') {
+      // Turn about the axis the blow's torque gives: lever from the neck to the contact, along the punch.
+      const axis = V().crossVectors(r.point.clone().sub(B.Neck.getWorldPosition(V())), r.dir);
+      if (axis.lengthSq() < 1e-8) axis.crossVectors(UP, r.dir);
+      axis.normalize();
+      for (const [b, share] of ROCK_HEAD) rotateWorld(B[b], qTmp.setFromAxisAngle(axis, s * share));
+    }
+    r.t += dt;
+    if (!r.ko && r.t > ROCK.period * 1.4) f.rock = null;
+    return;
+  }
+  if (r.zone === 'body') {
+    // Fold over the shot (chest toward the attacker) and twist with it.
+    const flat = r.dir.clone().setY(0);
+    if (flat.lengthSq() < 1e-8) flat.copy(forward).negate();
+    flat.normalize();
+    const fold = V().crossVectors(UP, flat).negate().normalize();
+    const lever = r.point.clone().sub(B.Hips.getWorldPosition(V())).setY(0);
+    const twist = lever.lengthSq() > 1e-8 ? V().crossVectors(lever.normalize(), flat).y : 0;
+    for (const [b, share] of [['Spine', 0.3], ['Spine1', 0.35], ['Spine2', 0.35]]) {
+      rotateWorld(B[b], qTmp.setFromAxisAngle(fold, s * share));
+      if (b !== 'Spine') rotateWorld(B[b], qTmp.setFromAxisAngle(UP, s * twist * 0.4));
+    }
+  } else if (r.zone === 'leg' && !r.ko) {
+    // The kicked leg gives: the hips drop toward that side and the planted foot bends the knee.
+    const hips = B.Hips.getWorldPosition(V());
+    hips.y -= s;
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
+    B.Hips.updateMatrixWorld(true);
+    rotateWorld(B.Hips, qTmp.setFromAxisAngle(forward, (r.side === 'Left' ? -1 : 1) * s * 2.5));
+  }
+}
+
 // 0 when fresh, rising below 40% stamina, 1 when gassed out.
 const TIRED_GUARD_DROP = 0.22; // metres the gloves sink when fully gassed
 const tiredness = f => (f.exhausted ? 1 : THREE.MathUtils.clamp((40 - f.stamina) / 40, 0, 1));
@@ -1512,6 +1630,7 @@ function applyIK(f, opp, dt) {
   stancePosture(f, forward);
   dodgeMotion(f, forward);
   tiredMotion(f, forward, dt);
+  rockMotion(f, 'body', dt, forward);
 
   // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
   const planted = !f.ko && !mv?.locked && !isLegStrike(mv) && !f.locomotion;
@@ -1534,11 +1653,12 @@ function applyIK(f, opp, dt) {
   }
 
   // Look at the opponent's head (neck takes some of the turn, head the rest).
-  f.lookWeight = THREE.MathUtils.clamp(f.lookWeight + (f.ko || mv?.locked ? -dt : dt) * 4, 0, 1);
+  f.lookWeight = THREE.MathUtils.clamp(f.lookWeight + (f.ko || mv?.locked || f.rock?.zone === 'head' ? -dt : dt) * 4, 0, 1);
   const oppHead = opp.bones.Head.getWorldPosition(V());
   lookAt(B.Neck, oppHead, f.forwardLocal.Neck, 0.6, 0.4 * f.lookWeight);
   lookAt(B.Head, oppHead, f.forwardLocal.Head, 0.8, 0.6 * f.lookWeight);
   rotateWorld(B.Head, qTmp.setFromAxisAngle(V().crossVectors(UP, forward), POSTURE.chin * f.squareWeight)); // chin down
+  rockMotion(f, 'head', dt, forward);
 
   // Strikes: pull the fist/foot onto the target around the moment of impact.
   if (mv?.limb && !opp.ko) {
@@ -2067,6 +2187,7 @@ function simulate(dt) {
     makeFists(you); makeFists(cpu);
     poseBody(you);
     poseBody(cpu);
+    for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     placeGloves(you); placeGloves(cpu);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);
@@ -2223,6 +2344,8 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     update(dt) {
       if (fighters.length !== 2) return;
       if (!started) { started = true; emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
+      // Hit-stop: hold the frame for an instant on contact.
+      if (hitStop > 0) { hitStop -= dt; return; }
       // A landed counter plays a beat in slow motion.
       const k = slowMo > 0 ? COUNTER.slowMo : 1;
       slowMo = Math.max(0, slowMo - dt);
