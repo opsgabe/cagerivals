@@ -7,6 +7,8 @@ import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
 import * as sfx from '../audio/audio.js';
+import { createRoundClock } from '../shell/round-clock.js';
+import { STAT_KINDS, decide, scoreFight } from './scoring.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -482,6 +484,22 @@ const emit = (type, fields = {}) => { for (const cb of listeners) cb({ type, ...
 const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
 const sparks = [];
 
+// ---------- Rounds ----------
+// rules { rounds, roundSeconds, breakSeconds } from createFight drive the round clock (src/shell/round-clock.js);
+// without them it is one endless round with timeLeft null, as before. The clock runs in game time (slow-mo
+// included) from the first update, held while the walk-in plays, through knockdown counts, and stops on a finish.
+// The bell beats the count: a fighter down at 0:00 is saved and gets up. In the break fight keys and the CPU are
+// off, both back off toward their corners, and each gets BREAK.hp health back (to 100), a full stamina tank (a cap
+// lost to exhaustion stays lost) and half the leg damage healed. The next round snaps them to their spawn spots.
+// After the last round the judges (scoring.js) score the rounds' stats and the fight is over on the cards.
+const BREAK = { hp: 10, legs: 0.5 };
+const JUDGE_SEED = 7; // every fight the same three judges, so the same work gets the same cards
+let clock = createRoundClock(null), roundStats = null, history = [], result = null, decided = false;
+const emptyStats = () => Object.fromEntries(STAT_KINDS.map(k => [k, [0, 0]]));
+const resting = () => clock.phase === 'break';
+// Work counts only while a round is on (not in the break, not once the fight is decided).
+const tally = (kind, f, n = 1) => { if (roundStats && clock.phase === 'round' && !over) roundStats[kind][fighters.indexOf(f)] += n; };
+
 let flashTimer;
 function flash(text) {
   if (over) return;
@@ -489,22 +507,72 @@ function flash(text) {
   flashTimer = setTimeout(() => !over && say(''), 800);
 }
 
+// Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
+const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+  sprinting: false, down: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high' });
+const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
+function toSpawn(f, i) {
+  const spawn = spawnOf(i);
+  f.root.position.set(spawn.x, FLOOR, spawn.z);
+  f.root.rotation.y = Math.atan2(-spawn.x, -spawn.z); // face the centre
+  for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
+  play(f, 'idle', true, 1, 0);
+}
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-      stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
-      blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
-      check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
-    const spawn = SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
-    f.root.position.set(spawn.x, FLOOR, spawn.z);
-    f.root.rotation.y = Math.atan2(-spawn.x, -spawn.z); // face the centre
-    for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; }
-    play(f, 'idle', true, 1, 0);
+    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, cooldowns: {}, legDamage: 0 });
+    toSpawn(f, i);
   });
   over = false; lastOutcome = null; slowMo = 0; flash('FIGHT!');
-  if (started) emit('start');
+  clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false;
+  if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
   sfx.bell(1);
+}
+
+// The bell at 0:00. Settles the phase before telling anyone, so a listener reading getState() sees it.
+function endRound({ round, last }) {
+  const stats = Object.fromEntries(Object.entries(roundStats).map(([k, v]) => [k, v.map(n => Math.round(n * 10) / 10)]));
+  history.push(stats); roundStats = emptyStats();
+  keys.clear();
+  let saved = null;
+  fighters.forEach((f, i) => {
+    Object.assign(f, { counter: null, defense: null, dodge: null, check: null, blocking: false, sprinting: false, intent: 'stay', parryUntil: 0 });
+    if (f.move?.slam) f.hitDone = true; // the bell beats a takedown's slam: no damage after it
+    if (f.down) { // saved by the bell: up and recovering, as if the meter had filled
+      saved = i; f.down = null; f.exhausted = false;
+      f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
+      setMove(f, GET_UP, 0.3);
+    }
+  });
+  let verdict = null;
+  if (last) {
+    verdict = decide(scoreFight(history, JUDGE_SEED));
+    const w = verdict.winner;
+    if (w !== null) fighters[w].won = true;
+    over = true; overAt = simTime; decided = true;
+    result = { winner: w, method: w === null ? 'draw' : 'decision', round, time: clock.roundSeconds, decision: verdict };
+    clearTimeout(flashTimer);
+    say(w === null ? 'DRAW' : w === 0 ? 'DECISION! YOU WIN' : 'DECISION! YOU LOSE', `${verdict.cards.map(c => c.join('-')).join('  ')}  Enter rematch`);
+    sfx.crowdSwell(1.2, 2); sfx.bell(3);
+  } else {
+    for (const f of fighters) {
+      f.hp = Math.min(100, f.hp + BREAK.hp);
+      f.stamina = f.staminaCap; f.exhausted = false;
+      f.legDamage *= BREAK.legs;
+    }
+    flash(`END OF ROUND ${round}`); sfx.bell(2);
+  }
+  emit('roundEnd', { round, stats });
+  if (saved !== null) emit('getUp', { fighter: saved, saved: true });
+  if (verdict) emit('decision', verdict);
+}
+// The bell after the break: back on their spawn spots, mid-action cleared, health and stamina kept.
+function startRound(round) {
+  keys.clear();
+  fighters.forEach((f, i) => { Object.assign(f, midAction(), { whiff: 0, intent: 'stay' }); toSpawn(f, i); });
+  snapCamera(); flash('FIGHT!'); sfx.bell(1);
+  emit('roundStart', { round });
 }
 function exhaust(f) {
   if (f.exhausted) return;
@@ -640,9 +708,12 @@ function spark(pos, blocked) {
 }
 
 // A standing knockout goes limp: the body is handed to the ragdoll, thrown away from the punch.
-function knockOut(att, def, alreadyDown, impact) {
+// method: 'ko' (a clean shot), 'tko' (worn down: a graze, a blocked shot or a slam finished it), 'countout'.
+function knockOut(att, def, alreadyDown, impact, method = 'ko') {
   def.ko = true; att.won = true; over = true; overAt = simTime; def.down = null;
-  emit('ko', { winner: fighters.indexOf(att) });
+  const winner = fighters.indexOf(att), round = clock.round, time = Math.round(clock.elapsed * 1000) / 1000;
+  result = { winner, method, round, time };
+  emit('ko', { winner, method, round, time });
   if (!alreadyDown) {
     def.move = null; def.dodge = null;
     const away = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
@@ -709,7 +780,9 @@ function resolveHit(att, def, contact) {
   }
   // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
   if (def.check && contact.zone === 'leg' && mv.target === 'leg') {
+    const hp0 = def.hp;
     def.hp = Math.max(0, def.hp - mv.dmg * 0.1);
+    tally('damage', att, hp0 - def.hp);
     att.legDamage += mv.dmg * 0.6;
     setMove(att, HITS.leg);
     sfx.hit('leg', 0.4, true); spark(contact.point, true);
@@ -730,7 +803,11 @@ function resolveHit(att, def, contact) {
   if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!'); }
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
+  const hp0 = def.hp;
   def.hp = Math.max(0, def.hp - dmg);
+  // Round stats: landed = past the guard (grazes too), significant = clean. Shots on the guard or arms land nothing.
+  if (!guarded && contact.zone !== 'arm') { tally('strikes', att); if (clean) { tally('significant', att); if (contact.zone === 'head') tally('head', att); } }
+  tally('damage', att, hp0 - def.hp);
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
@@ -741,7 +818,7 @@ function resolveHit(att, def, contact) {
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
-  if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
+  if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
@@ -758,6 +835,7 @@ const opponentOf = f => (f === fighters[0] ? fighters[1] : fighters[0]);
 function knockDown(f, by) {
   f.blocking = false; f.locomotion = null; f.sprinting = false;
   setMove(f, KNOCKED_DOWN);
+  tally('knockdowns', by);
   emit('knockdown');
   // The CPU mashes at a random human-ish rate, so it doesn't always make it up.
   f.down = { t: 0, progress: 0, by, cpuRate: 1.8 + Math.random() * 2.4 };
@@ -786,7 +864,7 @@ function updateDown(f, dt) {
     if (!over) say('');
   } else if (left <= 0) {
     f.down = null;
-    knockOut(d.by, f, true);
+    knockOut(d.by, f, true, undefined, 'countout');
   } else if (!over) {
     const bar = '■'.repeat(Math.round(d.progress * 10)).padEnd(10, '□');
     const who = f === fighters[0] ? 'MASH SPACE TO GET UP!' : 'CPU IS DOWN!';
@@ -837,11 +915,12 @@ function attemptTakedown(att, def) {
   def.blocking = false; def.dodge = null; def.check = null;
   const length = att.td.settle / TD_SPEED;
   if (finishes) {
-    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 1.3) });
+    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, control: true, onEnd: f => standFrom(f, STAND_UP, 1.3) });
     setMove(def, {
       anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
       dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
+    tally('takedowns', att);
     emit('takedown');
     flash('TAKEDOWN!');
   } else {
@@ -1035,6 +1114,8 @@ function updateFighter(f, opp, dt, input) {
   if (f.check && (f.check.t += dt) >= CHECK.dur) f.check = null;
   // Opponent knocked down: back away to a neutral distance and wait (no attacking a downed fighter).
   if (opp.down && !f.ko) { mz = dist < KNOCKDOWN.backOff ? -1 : 0; mx = 0; f.blocking = false; }
+  // The break: both back off toward their corners (the next round snaps them onto their spots).
+  if (resting()) { mz = !locked && dist < spawnOf(0).distanceTo(spawnOf(1)) - 0.4 ? -1 : 0; mx = 0; f.blocking = false; }
   const agility = (84 / f.mass) ** 0.25;
   if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
   f.locomotion = !f.move && !f.dodge && !f.check && !f.blocking && !f.ko && !locked && (mz || mx)
@@ -1055,9 +1136,11 @@ function updateFighter(f, opp, dt, input) {
     f.t += dt;
     if (mv.slam && !f.hitDone && f.t >= mv.slam) {
       f.hitDone = true;
+      const hp0 = f.hp;
       f.hp = Math.max(0, f.hp - mv.dmg);
+      tally('damage', mv.attacker, hp0 - f.hp);
       spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
-      if (f.hp <= 0) knockOut(mv.attacker, f, true);
+      if (f.hp <= 0) knockOut(mv.attacker, f, true, undefined, 'tko');
     }
     const hipsUp = f.bones.Hips.getWorldPosition(V()).y - f.root.position.y;
     if (mv.upright && f.t > 0.4 && f.standHips && hipsUp >= UPRIGHT * f.standHips && f.move === mv) {
@@ -1854,7 +1937,10 @@ function simulate(dt) {
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
     const walking = !!you.intro;
-    if (!over && !walking && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    // The bell rings before anything else this frame, so a count still running at 0:00 is saved.
+    if (started && !over && !walking) for (const bell of clock.step(dt)) bell.type === 'roundEnd' ? endRound(bell) : startRound(bell.round);
+    for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
+    if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
@@ -1864,8 +1950,7 @@ function simulate(dt) {
     poseBody(you);
     poseBody(cpu);
     placeGloves(you); placeGloves(cpu);
-    checkStrike(you, cpu);
-    checkStrike(cpu, you);
+    if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
@@ -1905,6 +1990,7 @@ function strikeFor(code) {
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
   if (!inputOn) return; // the page has the fight paused or covered
+  if (resting() && e.code !== 'KeyB' && e.code !== 'KeyM') return; // the break: fight keys do nothing
   keys.add(e.code);
   sfx.unlock();
   if (!started) return; // keys before the first update are ignored
@@ -1943,9 +2029,11 @@ const onKeyUp = e => keys.delete(e.code);
 const onBlur = () => keys.clear();
 
 // ---------- The fight contract ----------
-// createFight({ scene, arena, fighters, camera? }) puts two fighters in the arena's cage and returns
+// createFight({ scene, arena, fighters, camera?, rules? }) puts two fighters in the arena's cage and returns
 //   update(dt)    advance the fight; call once per frame (dt in seconds)
-//   getState()    { phase, round, timeLeft, fighters: [{ name, health, stamina, maxStamina }], winner }
+//   getState()    { phase, round, rounds, timeLeft, breakLeft?, result, winner, knockdown,
+//                   fighters: [{ name, label, health, stamina, maxStamina, exhausted, x, z, down }] }
+//   rules         { rounds: 1|3|5, roundSeconds, breakSeconds } (see Rounds above); bad rules throw
 //   onEvent(cb)   cb({ type: 'message', text, sub }) for on-screen messages; text '' clears; returns an unsubscribe
 //   camera        the broadcast camera to render with during the fight (the page keeps its aspect up to date)
 //   dispose()     remove the fighters and the keyboard listeners
@@ -1964,9 +2052,11 @@ export const DEFAULT_FIGHTERS = [
 ];
 
 // shell: true when the arena's page hosts the fight (it owns Enter and P; practice moves to O).
-export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam, shell = false } = {}) {
+export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam, shell = false, rules = null } = {}) {
   if (scene) throw new Error('createFight: dispose the current fight first');
+  const roundClock = createRoundClock(rules); // throws on bad rules, before anything is set up
   scene = target;
+  clock = roundClock;
   camera = cam ?? new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
   const bounds = arena?.bounds;
   FENCE = bounds ? bounds.inradius + 0.2 : 6.47; // arena bounds already sit 0.2 m inside the fence
@@ -1994,23 +2084,29 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     camera,
     update(dt) {
       if (fighters.length !== 2) return;
-      if (!started) { started = true; emit('start'); if (shellMode) startWalkIn(fighters[0]); }
+      if (!started) { started = true; emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
       // A landed counter plays a beat in slow motion.
       const k = slowMo > 0 ? COUNTER.slowMo : 1;
       slowMo = Math.max(0, slowMo - dt);
       simulate(Math.min(dt, 0.05) * k);
     },
     getState() {
-      if (fighters.length === 2) phase = fighters.some(f => f.ko) ? (simTime - overAt > KO_HOLD ? 'over' : 'ko') : fighters.some(f => f.down) ? 'knockdown' : 'fight';
+      if (fighters.length === 2) {
+        phase = decided ? 'over' : fighters.some(f => f.ko) ? (simTime - overAt > KO_HOLD ? 'over' : 'ko')
+          : resting() ? 'break' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
+      }
       const downed = fighters.find(f => f.down);
       const winner = fighters.find(f => f.won);
       return {
         walkIn: !!fighters[0]?.intro,
-        phase, round: 1, timeLeft: null, winner: winner ? fighters.indexOf(winner) : null,
+        phase, round: clock.round, rounds: clock.rounds, timeLeft: clock.timeLeft, winner: winner ? fighters.indexOf(winner) : null,
+        ...(phase === 'break' ? { breakLeft: clock.breakLeft } : {}),
+        result: phase === 'over' || phase === 'ko' ? result : null,
         knockdown: downed ? { fighter: fighters.indexOf(downed), secondsLeft: Math.max(0, KNOCKDOWN.count - downed.down.t), progress: downed.down.progress } : null,
         fighters: fighters.map((f, i) => ({
-          name: picks[i].name ?? (i ? 'CPU' : 'You'), height: f.height, mass: f.mass,
+          name: picks[i].name ?? (i ? 'CPU' : 'You'), label: picks[i].body ?? 'Fighter', height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
+          x: f.root.position.x, z: f.root.position.z, down: !!f.down || f.ko, // mat position (m) and on the canvas, for the referee
         })),
       };
     },
