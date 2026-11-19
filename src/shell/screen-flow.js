@@ -19,6 +19,9 @@
 //   callbacks in `online` instead of the result panel and the menu's error.
 // - endOnline() goes to the result screen at once and stops the fight, for a
 //   match the room decided without it (the opponent forfeited).
+// - showOnlineResult() opens the result screen with no fight at all, for a
+//   page that reloaded during a match: its fight went with the old page, but
+//   the room's match (and its result) did not.
 // src/shell/online-match.js drives all of this from the game service.
 //
 // Everything this file needs is handed to createScreenFlow, so it never looks
@@ -460,6 +463,25 @@ export function createScreenFlow({
     return true;
   }
 
+  // Online: the result screen for a match this page has no fight for (it
+  // reloaded mid-match). The panel waits for, or shows, the room's result;
+  // the camera keeps circling the cage behind it.
+  function showOnlineResult({ opponentName = '' } = {}) {
+    rememberTour();
+    setPaused(false);
+    dropFight();
+    online = { opponentName, released: true, ended: true };
+    holding = false;
+    hud.hide();
+    menu.setBusy(false, '');
+    menu.hide();
+    setMode('walkout');
+    setLights('fight');
+    menuStart = null;
+    go('result');
+    return true;
+  }
+
   // Lets go of every held key without pausing: switching input off and on
   // again makes the fight forget them. For an online fight when the window
   // loses focus, since it cannot pause.
@@ -570,7 +592,7 @@ export function createScreenFlow({
   // moves the same length whatever the frame rate.
   function update(dtSeconds, pageMs) {
     nowMs = pageMs;
-    if (screen === 'menu') {
+    if (screen === 'menu' || (screen === 'result' && !fight)) {
       if (menuStart === null) menuStart = nowMs;
       placeMenuOrbit(camera, (nowMs - menuStart) / 1000);
     } else if (screen === 'tour') {
@@ -636,7 +658,11 @@ export function createScreenFlow({
     get screen() { return screen; },
     // The running fight, or null while there is none or it is still loading.
     get fight() { return fight; },
-    get paused() { return paused; },
+    // True while the fight is stopped for the pause menu. An online fight
+    // never stops (its menu opens over a running fight), so it reads false;
+    // menuOpen says whether the pause menu is up either way.
+    get paused() { return paused && !online; },
+    get menuOpen() { return paused; },
     // [red, blue] as the latest fight was asked for, or null before the first.
     get lastChoices() { return lastChoices; },
     // True while the current fight is an online one (until the menu or the tour).
@@ -656,6 +682,7 @@ export function createScreenFlow({
     retry,
     releaseOnlineStart,
     endOnline,
+    showOnlineResult,
     releaseHeldKeys,
     // false while a page dialog covers the fight, so the fight ignores keys.
     setInputAllowed(allowed) {

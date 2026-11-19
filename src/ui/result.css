@@ -327,9 +327,24 @@
   }
 }
 
-/* A phone turned sideways is wide enough for the headline beside the stats
-   but too short to stack them, so it keeps the desktop rows. */
-@media (max-height: 480px) and (min-width: 561px) {
+/* Short windows (an 800x600 laptop window, a phone turned sideways) are
+   wide enough for the headline beside the stats but too short to stack them,
+   so they keep the desktop rows and tighter spacing. That keeps the buttons,
+   and the focused Rematch, inside the panel without scrolling. */
+@media (max-height: 640px) and (min-width: 561px) {
+  .cr-result {
+    max-height: 55vh;
+    max-height: 55dvh;
+    padding-top: var(--cr-space-3);
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
+  }
+
+  .cr-result-fighter {
+    padding: var(--cr-space-2);
+  }
+}
+
+@media (max-height: 640px) and (min-width: 561px) {
   .cr-result-inner {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
     grid-template-areas:

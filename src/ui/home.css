@@ -19,8 +19,8 @@
     max(var(--cr-space-3), env(safe-area-inset-bottom)) max(var(--cr-space-4), env(safe-area-inset-left));
   /* Darkens only the side the column sits on, so the cage stays in view.
      The stops never come closer than the column's own width. */
-  background: linear-gradient(90deg, rgba(5, 6, 10, 0.88), rgba(5, 6, 10, 0.68) max(34%, 500px),
-    rgba(5, 6, 10, 0) max(62%, 760px));
+  background: linear-gradient(90deg, rgba(var(--cr-shade-rgb), 0.88), rgba(var(--cr-shade-rgb), 0.68) max(34%, 500px),
+    rgba(var(--cr-shade-rgb), 0) max(62%, 760px));
   color: var(--cr-text);
   font-family: var(--cr-font-text);
 }
@@ -542,7 +542,7 @@
   .cr-home {
     padding-left: max(var(--cr-space-3), env(safe-area-inset-left));
     padding-right: max(var(--cr-space-3), env(safe-area-inset-right));
-    background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.7) 45%, rgba(5, 6, 10, 0.9));
+    background: linear-gradient(rgba(var(--cr-shade-rgb), 0.86), rgba(var(--cr-shade-rgb), 0.7) 45%, rgba(var(--cr-shade-rgb), 0.9));
   }
 
   .cr-home-column {

@@ -193,6 +193,8 @@ export function createLobby(parent, {
   const kicker = el('p', 'cr-lobby-kicker', 'Private match');
   const title = el('h2', 'cr-lobby-title');
   title.id = `${uid}-title`;
+  // Focus can land here when the lobby opens on a small screen (see show()).
+  title.tabIndex = -1;
   title.append(el('span', 'cr-lobby-title-label', 'Room code'));
   // Big and spaced for the eye; read one character at a time to a screen
   // reader, which would otherwise try to say 'ABC234' as a word.
@@ -409,8 +411,10 @@ export function createLobby(parent, {
   const leaveButton = button('cr-btn-quiet cr-lobby-leave', 'Leave room');
   actions.append(buttons, readyReason, startReason, errorText, leaveButton);
 
+  // Actions first, in the page and on screen, so the Tab order and the
+  // visual order agree at every width (lobby.css puts them on the left).
   const bottom = el('div', 'cr-lobby-bottom');
-  bottom.append(rulesSection, actions);
+  bottom.append(actions, rulesSection);
 
   const footer = el('p', 'cr-lobby-footer', HONESTY_LINE);
 
@@ -420,7 +424,9 @@ export function createLobby(parent, {
   live.setAttribute('aria-live', 'polite');
   live.setAttribute('aria-atomic', 'true');
 
-  panel.append(head, banner, notice, cards, bottom, footer);
+  // The honesty line sits under the code, where it is seen without
+  // scrolling on any screen, rather than at the bottom of the panel.
+  panel.append(head, footer, banner, notice, cards, bottom);
   element.append(panel);
   parent.append(element, live);
 
@@ -565,6 +571,28 @@ export function createLobby(parent, {
     announceTimer = setTimeout(() => { live.textContent = message; }, 60);
   }
 
+  // A room notice is written for every member alike ('Kai joined the blue
+  // corner.'). For the player it names, it reads in the second person.
+  function inMyWords(text, r) {
+    const me = r?.members?.find((m) => m.id === view.selfId);
+    if (!me?.displayName || typeof text !== 'string') return text;
+    const name = me.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const start = '(^|[.!?] )';
+    return text
+      .replace(new RegExp(`${start}${name} is now the host\\.`, 'g'), '$1You are now the host.')
+      .replace(new RegExp(`${start}${name} is back\\.`, 'g'), '$1You are back.')
+      .replace(new RegExp(`${start}${name} wins `, 'g'), '$1You win ')
+      .replace(new RegExp(`${start}${name} (joined|left|lost|took|did) `, 'g'), '$1You $2 ')
+      .replace(new RegExp(`on ${name}'s screen`, 'g'), 'on your screen');
+  }
+
+  // True when the node is inside the lobby's visible scroll area.
+  function isOnScreen(node) {
+    const box = node.getBoundingClientRect();
+    const area = element.getBoundingClientRect();
+    return box.height > 0 && box.top >= area.top && box.bottom <= Math.min(area.bottom, window.innerHeight);
+  }
+
   // What changed between two snapshots of the same room that a player who
   // cannot see the screen needs to hear. Room notices come from the service
   // and already cover leaving, reconnecting and host changes, so those are
@@ -573,15 +601,17 @@ export function createLobby(parent, {
     if (!before || before.code !== after.code) return '';
     const lines = [];
     const hasNotice = Boolean(after.notice) && after.notice !== before.notice;
-    if (hasNotice) lines.push(after.notice);
+    if (hasNotice) lines.push(inMyWords(after.notice, after));
 
     const was = opponentOf(before);
     const is = opponentOf(after);
     const rulesChanged = JSON.stringify(before.rules) !== JSON.stringify(after.rules);
 
-    if (is && (!was || was.id !== is.id)) {
+    // The room's own notice already says who joined or left.
+    const joined = Boolean(is) && (!was || was.id !== is.id);
+    if (joined && !hasNotice) {
       lines.push(`${is.displayName} joined the ${CORNER_NAMES[is.corner] ?? ''} corner.`);
-    } else if (was && !is && !hasNotice) {
+    } else if (!joined && was && !is && !hasNotice) {
       lines.push(`${was.displayName} left.`);
     }
     if (rulesChanged && after.hostId !== view.selfId) {
@@ -732,10 +762,16 @@ export function createLobby(parent, {
   function updateRules(isHost) {
     const rules = { ...(room.rules ?? {}), ...pendingRules };
     for (const rule of RULES) {
-      const { control, text } = ruleRefs[rule.key];
+      const { row, label, control, text } = ruleRefs[rule.key];
       const value = rules[rule.key];
       setHidden(control, !isHost);
       setHidden(text, isHost);
+      // A guest sees text, not a control, so the label cannot point at the
+      // hidden control; the row becomes a named group holding the value.
+      if (isHost && label.htmlFor !== control.id) label.htmlFor = control.id;
+      if (!isHost && label.hasAttribute('for')) label.removeAttribute('for');
+      setAttr(row, 'role', isHost ? null : 'group');
+      setAttr(row, 'aria-labelledby', isHost ? null : label.id);
       setText(text, optionLabel(rule.key, value, rulesOptions));
       if (rule.toggle) {
         setAttr(control, 'aria-checked', value ? 'true' : 'false');
@@ -748,6 +784,14 @@ export function createLobby(parent, {
     setText(rulesWho, isHost ? 'You are the host: you set the rules.' : 'Only the host can change the rules.');
   }
 
+  // True when the only thing wrong is that the two weight classes differ
+  // under 'Same weight class'. Neither player is at fault for that, so it is
+  // worded for both instead of as 'your fighter is not allowed'.
+  function weightsDiffer(me, opponent, fighterProblems) {
+    if (!opponent?.fighter?.weight || fighterProblems.length === 0) return false;
+    return checkFighter(myFighter(), room.rules, roster, null).length === 0;
+  }
+
   function startBlocker(me, opponent, fighterProblems) {
     if (room.status === 'closed') return 'This room is closed';
     if (locked()) return 'The fight is loading';
@@ -755,6 +799,7 @@ export function createLobby(parent, {
     if (opponent.connection !== 'connected') return 'Opponent reconnecting';
     // A fighter the rules do not allow blocks the fight whoever is ready, so
     // it is named first rather than hidden behind 'Ready up first'.
+    if (weightsDiffer(me, opponent, fighterProblems)) return 'Both fighters must be in the same weight class';
     if (fighterProblems.length > 0) return 'Your fighter is not allowed by the rules';
     if (checkFighter(opponent.fighter, room.rules, roster, me.fighter).length > 0) return "Opponent's fighter is not allowed by the rules";
     if (!me.ready && !opponent.ready) return 'Both fighters must be ready';
@@ -774,7 +819,13 @@ export function createLobby(parent, {
       setAttr(readyButton, 'aria-disabled', locked() || blockedByFighter || (busy && busy !== 'ready') ? 'true' : null);
       setAttr(readyButton, 'aria-busy', busy === 'ready' ? 'true' : null);
       setHidden(readyReason, !blockedByFighter);
-      setText(readyReason, blockedByFighter ? 'Change your fighter to ready up: it is not allowed in this room.' : '');
+      let why = '';
+      if (blockedByFighter) {
+        why = weightsDiffer(me, opponent, fighterProblems)
+          ? `Both fighters must pick the same weight class to ready up. ${opponent.displayName} is ${opponent.fighter.weight}.`
+          : 'Change your fighter to ready up: it is not allowed in this room.';
+      }
+      setText(readyReason, why);
     }
 
     setHidden(startButton, !isHost || !me);
@@ -862,7 +913,7 @@ export function createLobby(parent, {
     for (const node of [copyCodeButton, copyLinkButton]) setAttr(node, 'aria-disabled', room.status === 'closed' ? 'true' : null);
 
     updateBanner();
-    if (room.notice) setText(notice, room.notice);
+    if (room.notice) setText(notice, inMyWords(room.notice, room));
     setHidden(notice, !notice.textContent);
 
     const fighterProblems = me ? checkFighter(myFighter(), room.rules, roster, opponent?.fighter ?? null) : [];
@@ -946,8 +997,13 @@ export function createLobby(parent, {
       element.scrollTop = 0;
       update();
       syncTicker();
+      // Ready is the button the player came for, but on a phone it sits
+      // below the code and the cards. There focus starts on the room code
+      // heading instead, so it is on screen and a screen reader starts at
+      // the top.
       const landing = !readyButton.hidden && room ? readyButton : leaveButton;
-      landing.focus({ preventScroll: true });
+      if (isOnScreen(landing)) landing.focus({ preventScroll: true });
+      else title.focus({ preventScroll: true });
     },
 
     hide() {

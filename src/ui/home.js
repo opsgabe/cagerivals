@@ -191,7 +191,8 @@ export function createHome(parent, { gameVersion = '' } = {}) {
   const onlineHint = el('span', 'cr-home-online-hint', 'Private room with a code. Fight a friend.');
   onlineHint.id = `${uid}-online-hint`;
   onlineButton.append(el('span', 'cr-home-online-label', 'Online'), onlineHint);
-  onlineButton.setAttribute('aria-describedby', onlineHint.id);
+  // The hint is inside the button, so it is already part of its name; an
+  // aria-describedby on top would have it read twice.
 
   // ---- More ----
 

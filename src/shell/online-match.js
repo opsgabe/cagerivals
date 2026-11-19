@@ -37,9 +37,20 @@
 //   (room match 'cancelled'/'failed', or the room back in the lobby)
 //                                   back to the lobby
 //   (room gone)                     the online hub, with a message
+//
+// After a reload in the middle of a match the fight is gone with the old
+// page, but the match is not, so nobody can wipe a fight they are losing:
+//   guest, match 'active'           result screen, waiting for the host's result
+//   host, match 'active'            the host's fight was the one that counted,
+//                                   so the match is reported as a forfeit by
+//                                   the host (it goes into both histories)
+//   anyone, match 'completed'       result screen with the room's result and
+//                                   the rematch vote, as if nothing happened
 
 const CORNERS = ['red', 'blue'];
 const KO_METHODS = ['ko', 'countout', 'tko', 'submission', 'decision'];
+// How long the all-clear ('Rook is back') stays on the HUD chip, in ticks.
+const BACK_TICKS = 3;
 const TICK_MS = 1000;
 
 const clock = (seconds) => {
@@ -75,12 +86,18 @@ export function createOnlineMatch({
   let releaseTimer = null;
   let ticker = null;
   let asking = false;        // a leave question is up
+  let reloaded = false;      // the match is shown after this page reloaded, with no fight here
+  let opponentWas = null;    // the opponent's connection at the last check, for 'is back'
+  let backTicks = 0;         // ticks left on the 'is back' chip
   const handledOrphans = new Set(); // match ids found without a fight here, already dealt with
 
   const selfId = () => service.identity.get().id;
   const memberOf = (r, id) => r?.members?.find((m) => m.id === id) ?? null;
   const opponentOf = (r) => r?.members?.find((m) => m.id !== selfId()) ?? null;
   const isHost = () => Boolean(room) && room.hostId === selfId();
+  // Away past the grace time: still listed so the result has both names,
+  // but no longer able to vote or go back to the lobby.
+  const isGone = () => memberOf(room, selfId())?.connection === 'disconnected';
   // The corner of a fight index on this screen: 0 is this player.
   const cornerAt = (index) => (index === 0 ? match.myCorner : otherCorner(match.myCorner));
 
@@ -131,6 +148,9 @@ export function createOnlineMatch({
     match = null;
     local = null;
     officialShown = false;
+    reloaded = false;
+    opponentWas = null;
+    backTicks = 0;
   }
 
   function exitTo(landing, message = '') {
@@ -145,16 +165,8 @@ export function createOnlineMatch({
     const roomMatch = next.match;
     const me = memberOf(next, selfId());
     if (!me) return;
-    const opponent = opponentOf(next);
     endPresentation();
-    match = {
-      id: roomMatch.id,
-      myCorner: me.corner,
-      myName: me.displayName,
-      oppName: opponent?.displayName ?? 'Opponent',
-      loadout: roomMatch.loadout,
-      released: false,
-    };
+    match = matchRecord(next, me);
     presentOnline();
     const mine = cornerIndex(me.corner);
     // Index 0 is always the player on this screen, whatever their corner.
@@ -172,6 +184,18 @@ export function createOnlineMatch({
     });
     startTicker();
     updateConnection();
+  }
+
+  // What this screen keeps about the room's current match.
+  function matchRecord(next, me) {
+    return {
+      id: next.match.id,
+      myCorner: me.corner,
+      myName: me.displayName,
+      oppName: opponentOf(next)?.displayName ?? 'Opponent',
+      loadout: next.match.loadout,
+      released: false,
+    };
   }
 
   async function loaded(id) {
@@ -225,9 +249,24 @@ export function createOnlineMatch({
     if (isHost()) reportResult(id, info);
   }
 
+  // How the fight says it ended, in the room's words. A fight with rounds
+  // gives state.result (a decision, a draw, the round); an older one only
+  // the 'ko' event's method, and always ends in round 1.
+  function outcomeOf(info) {
+    const { state } = info;
+    const told = state.result && typeof state.result === 'object' ? state.result : null;
+    const rawWinner = told && 'winner' in told ? told.winner : state.winner;
+    const winnerIndex = rawWinner === 0 || rawWinner === 1 ? rawWinner : null;
+    const round = Number.isInteger(told?.round) && told.round >= 1 ? told.round : 1;
+    if (told?.method === 'draw') return { winnerIndex: null, method: 'decision', round };
+    const given = typeof told?.method === 'string' ? told.method : info.method;
+    if (winnerIndex === null) return { winnerIndex, method: given === 'decision' ? 'decision' : 'no-contest', round };
+    return { winnerIndex, method: KO_METHODS.includes(given) ? given : 'ko', round };
+  }
+
   async function reportResult(id, info) {
     const { state } = info;
-    const winnerIndex = state.winner === 0 || state.winner === 1 ? state.winner : null;
+    const { winnerIndex, method, round } = outcomeOf(info);
     const stats = {};
     for (const index of [0, 1]) {
       const fighter = state.fighters?.[index];
@@ -238,8 +277,8 @@ export function createOnlineMatch({
     }
     const result = await send(() => service.rooms.reportResult(id, {
       winner: winnerIndex === null ? null : cornerAt(winnerIndex),
-      method: winnerIndex === null ? 'no-contest' : (KO_METHODS.includes(info.method) ? info.method : 'ko'),
-      round: 1,
+      method,
+      round,
       timeSeconds: Math.round(Math.max(0, Number(info.timeSeconds) || 0) * 10) / 10,
       stats,
     }));
@@ -267,16 +306,43 @@ export function createOnlineMatch({
     });
   }
 
+  // The live HUD shows this screen's own copy of the fight, which for a guest
+  // is a CPU stand-in and may end the other way, so it goes while the result
+  // panel is up: the panel alone says how the match ended.
   function showWaiting() {
+    hud.hide();
     resultPanel.show({
       winner: null,
       fighters: fightersFor(),
-      online: { waitingForResult: true, rematch: 'none', opponent: match.oppName },
+      online: { waitingForResult: true, isHost: isHost(), rematch: 'none', opponent: match.oppName },
     });
+  }
+
+  // The line under the result, in this player's words.
+  function noteFor(result, winner) {
+    const opp = match.oppName;
+    if (result.method === 'forfeit') {
+      const them = memberOf(room, opponentOf(room)?.id ?? '');
+      if (winner === 0) {
+        if (!them || them.connection === 'disconnected') {
+          return /did not come back/.test(room?.notice ?? '')
+            ? `${opp} was away too long. You win by forfeit.`
+            : `${opp} left the match. You win by forfeit.`;
+        }
+        return `${opp} could not finish the fight on their screen. You win by forfeit.`;
+      }
+      if (isGone()) return 'You were away too long, so it counts as a forfeit.';
+      if (reloaded) return 'Your fight was lost when this page reloaded, so it counts as a forfeit.';
+      return 'The match counts as a forfeit.';
+    }
+    if (isHost()) return 'Your result is the room result. No netcode yet.';
+    if (reloaded) return "The host's result counts. No netcode yet.";
+    return `The host's result counts. Your screen showed the CPU standing in for ${opp}, so it may have ended differently.`;
   }
 
   function showOfficial(result) {
     if (officialShown) return;
+    if (!match) return;
     const decidedWithoutUs = result.method === 'forfeit' || result.method === 'no-contest';
     if (flow.screen !== 'result') {
       if (!decidedWithoutUs && flow.screen === 'fight') {
@@ -288,16 +354,13 @@ export function createOnlineMatch({
       flow.endOnline();
     }
     officialShown = true;
+    hud.hide();
     const winner = result.winner === null ? null : result.winner === match.myCorner ? 0 : 1;
-    let note;
-    if (result.method === 'forfeit') {
-      note = winner === 0 ? `${match.oppName} left the match. You win by forfeit.` : 'You left the match, so it counts as a forfeit.';
-    } else {
-      note = isHost() ? 'Your result is the room result. No netcode yet.' : "Host's result. No netcode yet.";
-    }
+    const note = noteFor(result, winner);
+    const draw = winner === null && result.method === 'decision';
     resultPanel.show({
       winner,
-      headline: winner === null ? 'NO CONTEST' : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
+      headline: winner === null ? (draw ? 'DRAW' : 'NO CONTEST') : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
       method: result.method,
       time: clock(result.timeSeconds),
       note,
@@ -310,6 +373,14 @@ export function createOnlineMatch({
   function rematchView() {
     const opponent = opponentOf(room);
     const name = opponent?.displayName ?? match?.oppName ?? 'your opponent';
+    if (isGone()) {
+      return {
+        rematch: 'unavailable',
+        canRematch: false,
+        opponent: name,
+        reason: 'You were away too long and lost your place in this room. Back to lobby takes you to the online menu.',
+      };
+    }
     if (!opponent || opponent.connection === 'disconnected') {
       return { rematch: 'unavailable', canRematch: false, opponent: name, reason: 'A rematch needs both players in the room.' };
     }
@@ -328,7 +399,11 @@ export function createOnlineMatch({
       return;
     }
     const opponent = opponentOf(room);
+    const was = opponentWas;
+    opponentWas = opponent?.connection ?? null;
+    if (was === 'reconnecting' && opponent?.connection === 'connected') backTicks = BACK_TICKS;
     if (opponent?.connection === 'reconnecting') {
+      backTicks = 0;
       const left = Number.isFinite(opponent.graceEndsAt) ? Math.max(0, Math.ceil((opponent.graceEndsAt - now()) / 1000)) : null;
       hud.setConnection({
         level: left !== null && left <= 5 ? 'bad' : 'warn',
@@ -337,6 +412,10 @@ export function createOnlineMatch({
       });
     } else if (opponent?.connection === 'disconnected') {
       hud.setConnection({ level: 'bad', text: `${opponent.displayName} disconnected` });
+    } else if (opponent && backTicks > 0) {
+      // A short all-clear, so a screen reader hears the end of the wait too.
+      backTicks -= 1;
+      hud.setConnection({ level: 'good', text: `${opponent.displayName} is back` });
     } else {
       hud.setConnection(null);
     }
@@ -345,17 +424,58 @@ export function createOnlineMatch({
   // ---- The room ----------------------------------------------------------
 
   // A match this screen is not presenting: after a reload the room may still
-  // be in a match whose fight was lost with the page.
+  // be in a match whose fight was lost with the page. The match goes on (see
+  // the top of this file): nothing here calls it off, and the other player
+  // is never told the fight "could not run".
   function handleOrphan(next) {
     const roomMatch = next.match;
     if (next.status !== 'match' || !roomMatch || handledOrphans.has(roomMatch.id)) return;
-    if (roomMatch.status === 'active') {
-      handledOrphans.add(roomMatch.id);
-      service.rooms.reportFailed(roomMatch.id, 'This screen reloaded during the fight.');
-    } else if (roomMatch.status === 'completed') {
-      // The result screen went with the reload; start again from the lobby.
-      handledOrphans.add(roomMatch.id);
-      service.rooms.backToLobby();
+    if (roomMatch.status !== 'active' && roomMatch.status !== 'completed') return;
+    const me = memberOf(next, selfId());
+    if (!me) return;
+    handledOrphans.add(roomMatch.id);
+    match = matchRecord(next, me);
+    match.released = true;
+    reloaded = true;
+    hud.setCorners(match.myCorner === 'blue' ? ['blue', 'red'] : ['red', 'blue']);
+    hud.setFighterNames([match.myName, match.oppName]);
+    hud.setConnection(null);
+    pauseMenu.setMode('online');
+    flow.showOnlineResult({ opponentName: match.oppName });
+    if (roomMatch.status === 'completed' && roomMatch.result) {
+      showOfficial(roomMatch.result);
+      return;
+    }
+    if (isHost()) {
+      // The host's fight is the one that counts and it is gone, so the host
+      // gives the match up. Reloading can never undo a fight that was going
+      // badly, and both histories keep it.
+      resultPanel.show({
+        winner: null,
+        fighters: [],
+        online: { waitingForResult: true, isHost: true, rematch: 'none', opponent: match.oppName },
+      });
+      concede(roomMatch);
+      return;
+    }
+    resultPanel.show({
+      winner: null,
+      fighters: [],
+      note: "This page reloaded, so your fight is gone. The host's fight goes on and its result counts.",
+      online: { waitingForResult: true, rematch: 'none', opponent: match.oppName },
+    });
+  }
+
+  async function concede(roomMatch) {
+    const id = roomMatch.id;
+    const result = await send(() => service.rooms.reportResult(id, {
+      winner: otherCorner(match?.myCorner ?? 'red'),
+      method: 'forfeit',
+      round: 1,
+      timeSeconds: Math.round(Math.max(0, (now() - (roomMatch.startAt ?? now())) / 1000) * 10) / 10,
+    }));
+    if (!result.ok && match?.id === id && !officialShown) {
+      resultPanel.setOnline({ ...rematchView(), rematch: 'unavailable', canRematch: false, reason: result.error?.message });
     }
   }
 
@@ -404,6 +524,15 @@ export function createOnlineMatch({
 
   async function backToLobby() {
     if (!match) return;
+    if (isGone()) {
+      // This player's seat is already gone, so the room has no lobby for
+      // them: leave properly and say why on the online menu.
+      endPresentation();
+      await ui.leaveRoom();
+      ui.exit('online', 'You were away too long and lost your place in that room.');
+      resetPresentation();
+      return;
+    }
     resultPanel.setBusy(true);
     const result = await service.rooms.backToLobby();
     resultPanel.setBusy(false);
@@ -426,12 +555,18 @@ export function createOnlineMatch({
   async function askLeave() {
     if (!match || asking) return;
     asking = true;
-    const fighting = !officialShown && room?.match?.status !== 'completed';
+    const status = room?.match?.id === match.id ? room.match.status : null;
+    const fighting = !officialShown && status !== 'completed';
+    // While the fight is still loading nobody has won yet: the room calls
+    // the match off instead of giving it to the opponent.
+    const question = !fighting
+      ? { title: 'Leave this room?', message: 'You go back to the main menu and your opponent stays in the room.', confirmLabel: 'Leave room' }
+      : status === 'loading'
+        ? { title: 'Leave this match?', message: 'The match has not started, so it is called off. Nobody wins.', confirmLabel: 'Leave match' }
+        : { title: 'Leave this match?', message: 'Leaving counts as a forfeit. Your opponent wins.', confirmLabel: 'Leave match' };
     let yes = false;
     try {
-      yes = await ui.confirm(fighting
-        ? { title: 'Leave this match?', message: 'Leaving counts as a forfeit. Your opponent wins.', confirmLabel: 'Leave match' }
-        : { title: 'Leave this room?', message: 'You go back to the main menu and your opponent stays in the room.', confirmLabel: 'Leave room' });
+      yes = await ui.confirm(question);
     } finally {
       asking = false;
     }

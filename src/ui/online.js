@@ -236,14 +236,14 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
     channels.join.emit(code);
   });
 
+  // Locked while a create or join is in flight, for Escape as for the
+  // button: the request would otherwise land the player in a room after
+  // they backed out of the hub.
   function back() {
-    if (element.hidden) return;
+    if (element.hidden || busy) return;
     channels.back.emit(backButton);
   }
-  backButton.addEventListener('click', () => {
-    if (busy) return;
-    back();
-  });
+  backButton.addEventListener('click', back);
 
   // Typing in the field must not reach the page's own shortcut keys.
   element.addEventListener('keydown', (event) => {
@@ -315,7 +315,8 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
       return !element.hidden;
     },
 
-    // What Escape does on this screen: the same as the Back button.
+    // What Escape does on this screen: the same as the Back button, and
+    // ignored the same way while a request is busy.
     back,
 
     // { displayName }

@@ -29,7 +29,7 @@
 //
 //   hud.setCorners(['blue', 'red']);   // the corner of fight index 0 and 1
 //   hud.setFighterNames(['Kai', 'Rook']);
-//   hud.setConnection({ level: 'warn', text: 'Opponent reconnecting: 14 s' });
+//   hud.setConnection({ level: 'warn', text: 'Opponent reconnecting: 14 s' });   // or 'bad', 'good'
 //
 // - The fight always runs the local player as index 0. A guest is the blue
 //   corner in the lobby and the result, so setCorners(['blue', 'red']) puts
@@ -37,7 +37,7 @@
 //   left. Names, labels, the knockdown line and what the live region says all
 //   follow the fighter, not the bar.
 // - setFighterNames gives display names by fight index; the local player's
-//   bar adds '(You)' so the player can find their own bar either side.
+//   bar gets a 'You' tag so the player can find their own bar either side.
 // - setConnection(null) hides the connection chip. It sits under the clock,
 //   clear of the bars and the fighters, and shows even before the first
 //   render(), like the notice line. hide() and reset() do not clear it: the
@@ -76,9 +76,11 @@ const METHOD_SPOKEN = {
   tko: 'Technical knockout', submission: 'Submission', decision: 'Decision', forfeit: 'Forfeit', 'no-contest': 'No contest',
 };
 
-// Added after the local player's display name, so their bar is easy to find
-// when it is on the right in an online match.
-const YOU_MARK = ' (You)';
+// A tag beside the local player's display name, so their bar is easy to find
+// when it is on the right in an online match. It is its own element next to
+// the corner tag, not part of the name, so a narrow screen shortens the name
+// and never cuts the tag.
+const YOU_MARK = 'You';
 
 const CORNERS = [
   { side: 'red', tag: 'RED' },
@@ -101,6 +103,8 @@ function buildBar({ side, tag }) {
   const root = el('div', `cr-bar cr-bar-${side}`);
   const name = el('div', 'cr-bar-name');
   const corner = el('span', `cr-corner-tag cr-${side} cr-bar-tag`, tag);
+  const you = el('span', 'cr-bar-you', YOU_MARK);
+  you.hidden = true;
   // One text run after the tag, so a narrow screen can cut it with an
   // ellipsis as a whole.
   const text = el('span', 'cr-bar-text');
@@ -108,7 +112,7 @@ function buildBar({ side, tag }) {
   const label = el('span', 'cr-bar-label');
   const stats = el('span', 'cr-bar-stats');
   text.append(who, label, stats);
-  name.append(corner, text);
+  name.append(corner, you, text);
 
   const track = el('div', 'cr-bar-track');
   const ghost = el('div', 'cr-bar-ghost');
@@ -122,9 +126,9 @@ function buildBar({ side, tag }) {
 
   root.append(name, track, stamina);
   return {
-    root, who, label, stats, ghost, fill, stamina, sfill, lost,
+    root, who, you, label, stats, ghost, fill, stamina, sfill, lost,
     // What is on screen now, so render() can skip values that did not change.
-    name: null, labelText: null, statsText: null,
+    name: null, labelText: null, statsText: null, isYou: null,
     health: null, energy: null, lostShare: null, tired: null,
   };
 }
@@ -335,11 +339,15 @@ export function createHud(parent) {
   }
 
   function renderBar(bar, fighter, index) {
-    let name = cleanText(fighter.name);
-    if (names[index]) name = index === 0 ? `${names[index]}${YOU_MARK}` : names[index];
+    const name = names[index] || cleanText(fighter.name);
     if (bar.name !== name) {
       bar.name = name;
       bar.who.textContent = name;
+    }
+    const isYouBar = index === 0 && Boolean(names[0]);
+    if (bar.isYou !== isYouBar) {
+      bar.isYou = isYouBar;
+      bar.you.hidden = !isYouBar;
     }
     // The module's own label names the fighter it actually shows (a pick that
     // failed to load is swapped for a default), so it wins over the menu's.
@@ -564,6 +572,7 @@ export function createHud(parent) {
     // ghost would otherwise slide across from the other fighter's health.
     for (const bar of bars) {
       bar.name = null;
+      bar.isYou = null;
       bar.labelText = null;
       bar.statsText = null;
       bar.health = null;
@@ -573,12 +582,13 @@ export function createHud(parent) {
     }
   }
 
-  // value: null to hide the chip, or { level: 'warn' | 'bad', text, spoken? }.
+  // value: null to hide the chip, or { level: 'warn' | 'bad' | 'good', text, spoken? }.
+  // 'good' is for a short all-clear ('Rook is back') before the chip goes.
   // `spoken` is what a screen reader hears; without it, `text` is used. Give
   // a steady `spoken` ('Opponent reconnecting') when `text` counts down.
   function setConnection(value) {
     const text = value ? cleanText(value.text) : '';
-    const level = text ? (value.level === 'bad' ? 'bad' : 'warn') : '';
+    const level = text ? (['bad', 'good'].includes(value.level) ? value.level : 'warn') : '';
     const spoken = text ? cleanText(value.spoken) || text : '';
     if (shown.connection !== text) {
       shown.connection = text;

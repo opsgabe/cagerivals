@@ -609,3 +609,72 @@ test('dispose sends a leave and stops everything', async () => {
   assert.equal(guest.timers.queue.size, 0);
   env.disposeAll();
 });
+
+const historyOf = async (tab) => (await tab.service.history.list()).value.map((r) => [r.result.winner, r.result.method]);
+
+test('a host tab that froze past the takeover gives the room up instead of splitting it', async () => {
+  const env = createEnv();
+  const { host, guest } = await pair(env);
+  await activeMatch(env, host, guest);
+  host.freeze();
+  await env.advance(STALE_AFTER_MS + GRACE_MS + 2000, 250);
+  assert.equal(room(guest).match.result.winner, 'blue');
+  assert.equal(room(guest).term, 2);
+  host.thaw();
+  await env.advance(30000, 250);
+  // One room, one result, one history entry each: the newer term wins.
+  for (const tab of [host, guest]) {
+    assert.equal(room(tab).hostId, guest.service.identity.get().id);
+    assert.equal(room(tab).match.result.winner, 'blue');
+    assert.equal(room(tab).match.result.method, 'forfeit');
+  }
+  assert.deepEqual(await historyOf(host), [['blue', 'forfeit']]);
+  assert.deepEqual(await historyOf(guest), [['blue', 'forfeit']]);
+  env.disposeAll();
+});
+
+test('a host whose timers are held back but still answers keeps its room', async () => {
+  const env = createEnv();
+  const { host, guest } = await pair(env);
+  // Like a hidden tab: its timers barely run, its channel still answers.
+  host.timers.paused = true;
+  await env.advance(STALE_AFTER_MS + GRACE_MS + 5000, 250);
+  assert.equal(room(guest).hostId, host.service.identity.get().id);
+  assert.equal(member(guest, 'red').connection, 'connected');
+  // Its answers kept the registry fresh, so an invite still finds the room.
+  const third = env.tab('third');
+  const r = await third.service.rooms.join(room(guest).code);
+  assert.equal(r.error.code, 'ROOM_FULL');
+  host.timers.paused = false;
+  env.disposeAll();
+});
+
+test('a full room is reported full even when its registry entry is stale', async () => {
+  const env = createEnv();
+  const { host, guest, code } = await pair(env);
+  host.freeze();
+  guest.freeze();
+  await env.advance(STALE_AFTER_MS + GRACE_MS + 5000, 1000);
+  const third = env.tab('third');
+  const r = await third.service.rooms.join(code);
+  assert.equal(r.error.code, 'ROOM_FULL');
+  env.disposeAll();
+});
+
+test('a stale registry entry still asks the host before giving up', async () => {
+  const env = createEnv();
+  const host = env.tab('host');
+  const { value } = await host.service.rooms.create();
+  host.timers.paused = true;
+  await env.advance(STALE_AFTER_MS + GRACE_MS + 5000, 1000);
+  const guest = env.tab('guest');
+  const r = await guest.service.rooms.join(value.code);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  host.timers.paused = false;
+  host.freeze();
+  const gone = env.tab('late');
+  const late = gone.service.rooms.join(value.code);
+  await env.advance(REQUEST_TIMEOUT_MS + 500, 500);
+  assert.equal((await late).error.code, 'ROOM_FULL');
+  env.disposeAll();
+});

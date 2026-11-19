@@ -105,6 +105,23 @@
   text-shadow: none;
 }
 
+.cr-bar-you {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  color: var(--cr-text);
+  font-size: 0.85em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+
+.cr-bar-you[hidden] {
+  display: none;
+}
+
 .cr-bar-text {
   min-width: 0;
   overflow: hidden;
@@ -253,6 +270,10 @@
 .cr-hud-conn[data-level="bad"] {
   border-left-color: var(--cr-danger);
   color: var(--cr-text);
+}
+
+.cr-hud-conn[data-level="good"] {
+  border-left-color: var(--cr-good);
 }
 
 .cr-hud-conn-text {

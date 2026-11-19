@@ -86,6 +86,10 @@ export function createRoom({ code, host, rules, now, gameVersion }) {
   return {
     code,
     revision: 1,
+    // Which tab's reign this is: a takeover starts a new term. A snapshot
+    // from an older term is ignored whatever its revision, so a host tab that
+    // froze and comes back cannot overrule the tab that took the room over.
+    term: 1,
     status: 'lobby',
     hostId: host.id,
     gameVersion,
@@ -248,6 +252,15 @@ function removeMember(room, records, id, how, ctx) {
   room.notice = line;
 }
 
+// True when `next` is a later version of the room than `room`: a later term,
+// or the same term and a higher revision. Rooms saved before terms existed
+// count as term 1.
+export function isNewer(next, room) {
+  const term = (r) => (Number.isInteger(r?.term) ? r.term : 1);
+  if (term(next) !== term(room)) return term(next) > term(room);
+  return next.revision > room.revision;
+}
+
 export function memberLeft(room, id, ctx) {
   return transact(room, ctx, (draft, records) => removeMember(draft, records, id, 'left', ctx));
 }
@@ -287,6 +300,7 @@ export function takeOver(room, newHostId, ctx) {
     const oldHostId = draft.hostId;
     const me = findMember(draft, newHostId);
     draft.hostId = newHostId;
+    draft.term = (Number.isInteger(draft.term) ? draft.term : 1) + 1;
     removeMember(draft, records, oldHostId, 'timeout', ctx);
     if (me && draft.status !== 'closed') draft.notice = `${draft.notice} ${me.displayName} is now the host.`;
   }, { activity: false });

@@ -47,6 +47,8 @@
 //     canRematch       false acts like 'unavailable'
 //     waitingForResult the official result has not arrived: the headline
 //                      says so and the stats wait; call show() again with it
+//     isHost           this player's result is the room's, so the wait reads
+//                      "Saving your result..." instead of waiting for the host
 //     opponent         the opponent's display name, for the button words
 //     reason           why a rematch is not possible, shown beside the buttons
 //   Without `online` the panel is the offline one, word for word.
@@ -111,6 +113,7 @@ function cleanOnline(online) {
     rematch: REMATCH_STATES.includes(online.rematch) ? online.rematch : 'none',
     canRematch: online.canRematch !== false,
     waitingForResult: Boolean(online.waitingForResult),
+    isHost: Boolean(online.isHost),
     opponent: text(online.opponent, 'your opponent'),
     reason: text(online.reason),
   };
@@ -264,6 +267,7 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
   let announceTimer = 0;
   let online = null;   // cleanOnline(result.online); null offline
   let headWaiting = false;   // the headline says the host's result is not in yet
+  let headHost = false;      // ...and this player is the host, whose result it is
 
   // The page has a "tap anywhere" handler; a tap on the panel must not reach it.
   element.addEventListener('pointerdown', (event) => event.stopPropagation());
@@ -296,7 +300,9 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     if (!online) return { label: 'Rematch', line: '', waiting: false };
     const { rematch, opponent } = online;
     if (online.waitingForResult) {
-      return { label: 'Rematch', line: "Rematch opens when the host's result is in.", waiting: false };
+      // A reason (the result could not be saved) wins over the wait.
+      const line = online.reason || (online.isHost ? 'Rematch opens once your result is saved.' : "Rematch opens when the host's result is in.");
+      return { label: 'Rematch', line, waiting: false };
     }
     if (rematch === 'starting') return { label: 'Starting rematch...', line: 'Rematch agreed. Starting...', waiting: true };
     if (rematch === 'unavailable' || !online.canRematch) {
@@ -344,12 +350,16 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     paintButtons();
   }
 
-  function focusRematch() {
+  // `reveal` scrolls the panel just enough to show the button, for a short
+  // window where the buttons sit below the panel's fold: a keyboard player
+  // must see what Enter will press.
+  function focusRematch({ reveal = false } = {}) {
     try {
       rematchButton.focus({ preventScroll: true });
     } catch {
       rematchButton.focus();
     }
+    if (reveal && typeof rematchButton.scrollIntoView === 'function') rematchButton.scrollIntoView({ block: 'nearest' });
   }
 
   function render(result) {
@@ -363,11 +373,16 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     // the fight, which may not be the one that counts, so nothing from it is
     // shown as the outcome.
     const headlineText = waiting ? 'FIGHT OVER' : text(result?.headline, winner === null ? 'NO CONTEST' : 'FIGHT OVER');
-    let methodText = waiting ? "Waiting for the host's result..." : methodWords(result?.method);
+    // The host's own result is the one that counts, so the host is not told
+    // to wait for "the host".
+    const waitingText = online?.isHost ? 'Saving your result...' : "Waiting for the host's result...";
+    let methodText = waiting ? waitingText : methodWords(result?.method);
     if (methodText.toLowerCase() === headlineText.toLowerCase()) methodText = '';
     const timeText = waiting ? '' : text(result?.time);
-    const noteText = waiting ? '' : text(result?.note);
+    // A note may still explain the wait (a page that reloaded mid-match).
+    const noteText = text(result?.note);
     headWaiting = waiting;
+    headHost = Boolean(online?.isHost);
     if (waiting) element.setAttribute('aria-busy', 'true');
     else element.removeAttribute('aria-busy');
 
@@ -399,7 +414,7 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     fighters.hidden = list.length === 0 || waiting;
 
     const said = announcement(headlineText, waiting ? '' : methodText, timeText);
-    if (waiting) return `${said}. Waiting for the host's result`;
+    if (waiting) return [`${said}. ${waitingText.replace(/\.+$/, '')}`, noteText].filter(Boolean).join('. ');
     return noteText ? `${said}. ${noteText}` : said;
   }
 
@@ -423,7 +438,7 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
       // A panel scrolled down last time would open on the buttons, not the result.
       element.scrollTop = 0;
       announce(message);
-      focusRematch();
+      focusRematch({ reveal: true });
     },
 
     // Online only: new rematch state without saying the result again. The
@@ -434,7 +449,10 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
       // The headline and stats belong to show(): while they wait for the
       // host, only show() with the official result ends the wait, so the
       // buttons never offer a rematch of a result nobody has seen.
-      if (online) online.waitingForResult = headWaiting;
+      if (online) {
+        online.waitingForResult = headWaiting;
+        online.isHost = headHost;
+      }
       paintButtons();
     },
 

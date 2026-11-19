@@ -397,6 +397,13 @@
   margin: 0;
 }
 
+/* Focus starts on the code heading on small screens (lobby.js show()). */
+.cr-lobby-title:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 3px;
+  border-radius: var(--cr-radius);
+}
+
 .cr-lobby-title-label {
   color: var(--cr-dim);
   font-family: var(--cr-font-display);
@@ -790,7 +797,9 @@
 
 .cr-lobby-bottom {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  /* The actions come first in the page and sit on the left, so the Tab
+     order and the visual order are the same at every width. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: var(--cr-space-3);
 }
 
@@ -882,10 +891,10 @@
   color: var(--cr-text);
 }
 
+/* The honesty line, just under the room code so it is seen without
+   scrolling. */
 .cr-lobby-footer {
   margin: 0;
-  padding: var(--cr-space-2) 0 0;
-  border-top: 1px solid var(--cr-line);
   color: var(--cr-dim);
   font-size: var(--cr-step--1);
   line-height: 1.4;
@@ -911,11 +920,6 @@
 
   .cr-lobby-bottom {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* On a phone the buttons the player came for come before the rules. */
-  .cr-lobby-actions {
-    order: -1;
   }
 }
 

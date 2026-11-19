@@ -411,31 +411,52 @@ const modelLabels = new Map((roster.models ?? []).map((m) => (typeof m === 'stri
 const labelOf = (choice) => modelLabels.get(choice?.model) ?? choice?.model ?? '';
 
 // Every binding the page and the fight module have, for the Controls dialog.
+// Online the player on this screen is always fight index 0, the fighter the
+// module calls red, but a guest stands in the blue corner. So the module's
+// corner words in its key list become "your fighter", and a guest is never
+// told to move the red fighter. Offline the words stay as the module wrote
+// them, since the player there is red.
+const CORNER_WORDS = /\b(?:red|blue) (fighter|corner)\b/gi;
+const asYours = (rows) => rows.map((row) => ({
+  ...row,
+  action: typeof row.action === 'string' ? row.action.replace(CORNER_WORDS, 'your $1') : row.action,
+}));
+const onlineFightControls = asYours(fightControls);
+
 const controlsPanel = createControlsPanel(ui);
-controlsPanel.setBindings([
-  { title: 'Fight', rows: fightControls },
-  {
-    title: 'Game',
-    rows: [
-      { keys: ['Esc'], action: 'Pause or resume the fight; close a dialog; go back' },
-      { keys: ['Enter'], action: 'Skip the walkout; rematch when the fight is over' },
-      { keys: ['G'], action: 'Glow on or off' },
-      { keys: ['P'], action: 'Frame counter' },
-    ],
-  },
-  {
-    title: 'Arena tour',
-    rows: [
-      { keys: ['1', '2', '3', '4', '5', '6'], action: 'Camera viewpoints' },
-      { keys: ['L'], action: 'House or fight lights' },
-      { keys: ['T'], action: 'Walkout or fight mode' },
-      { keys: ['Drag'], action: 'Orbit the camera' },
-    ],
-  },
-]);
+function controlsBindings(online) {
+  return [
+    { title: 'Fight', rows: online ? onlineFightControls : fightControls },
+    {
+      title: 'Game',
+      rows: [
+        { keys: ['Esc'], action: 'Pause or resume the fight; close a dialog; go back' },
+        { keys: ['Enter'], action: 'Skip the walkout; rematch when the fight is over' },
+        { keys: ['G'], action: 'Glow on or off' },
+        { keys: ['P'], action: 'Frame counter' },
+      ],
+    },
+    {
+      title: 'Arena tour',
+      rows: [
+        { keys: ['1', '2', '3', '4', '5', '6'], action: 'Camera viewpoints' },
+        { keys: ['L'], action: 'House or fight lights' },
+        { keys: ['T'], action: 'Walkout or fight mode' },
+        { keys: ['Drag'], action: 'Orbit the camera' },
+      ],
+    },
+  ];
+}
+controlsPanel.setBindings(controlsBindings(false));
+// The Controls dialog in the words for the fight that is on: during an
+// online match the key list names "your fighter", not a corner.
+function openControls(button) {
+  controlsPanel.setBindings(controlsBindings(Boolean(flow?.online)));
+  controlsPanel.open(button);
+}
 // The fight screen's own reminder line: pause, plus the module's first few keys.
 const prompts = [{ keys: ['Esc'], action: 'Pause' }, ...fightControls.slice(0, 3)];
-const onlinePrompts = [{ keys: ['Esc'], action: 'Menu' }, ...fightControls.slice(0, 3)];
+const onlinePrompts = [{ keys: ['Esc'], action: 'Menu' }, ...onlineFightControls.slice(0, 3)];
 
 // Pause and its dialogs. The pause menu closes on its own only through
 // Resume, Restart or Leave; Settings and Controls open on top of it.
@@ -443,7 +464,7 @@ const pauseMenu = createPauseMenu(ui, {
   onResume: () => flow.resume(),
   onRestart: () => flow.rematch(),
   onSettings: (button) => settings.open(button),
-  onControls: (button) => controlsPanel.open(button),
+  onControls: (button) => openControls(button),
   // The pause menu has already asked; online, leaving is a forfeit.
   onLeave: () => (onlineMatch.active ? onlineMatch.leaveMatch('online') : flow.toMenu()),
 });
@@ -522,7 +543,7 @@ function startOfflineFight(choices) {
 menu.onFight((choices) => startOfflineFight(choices ?? menu.getChoices()));
 menu.onTour(() => flow.toTour());
 menu.onSettings((button) => settings.open(button));
-menu.onControls((button) => controlsPanel.open(button));
+menu.onControls((button) => openControls(button));
 menu.onRetry(() => {
   onlineMatch.resetPresentation();
   flow.retry();
@@ -552,7 +573,7 @@ home.onOnline((button) => {
 });
 home.onTour(() => flow.toTour());
 home.onSettings((button) => settings.open(button));
-home.onControls((button) => controlsPanel.open(button));
+home.onControls((button) => openControls(button));
 home.onRetry(() => {
   onlineMatch.resetPresentation();
   flow.retry();
@@ -590,6 +611,15 @@ async function leaveRoom() {
   }
 }
 
+// A create or join came back with a room. The lobby opens only if the player
+// is still on the online hub; one who went somewhere else meanwhile (a fight,
+// or home) did not ask for this room any more, so it is left again rather
+// than kept as a room nobody is looking at.
+function openRequestedRoom() {
+  if (flow.screen === 'menu' && landing === 'online') showLanding('lobby');
+  else leaveRoom();
+}
+
 async function createRoom() {
   onlineHub.setBusy('create', 'Creating room...');
   roomRequest = true;
@@ -600,7 +630,7 @@ async function createRoom() {
     onlineHub.setError(result.error.message);
     return;
   }
-  if (flow.screen === 'menu') showLanding('lobby');
+  openRequestedRoom();
 }
 
 async function joinRoom(code) {
@@ -616,7 +646,7 @@ async function joinRoom(code) {
     onlineHub.setError(result.error.message);
     return;
   }
-  if (flow.screen === 'menu') showLanding('lobby');
+  openRequestedRoom();
 }
 
 onlineHub.onCreate(createRoom);
@@ -751,7 +781,10 @@ function joinInvite() {
 // One router sees every key first (capture phase on window):
 // - With a dialog open, Escape closes it (the pause menu resumes the fight)
 //   and every other key belongs to the dialog's own controls.
-// - Escape in the fighter setup goes back to the menu's home view.
+// - Escape on a landing panel goes back one step: setup and the online hub
+//   to home (not while a create or join is on its way), the lobby asks
+//   before leaving the room.
+// - Online, Escape on the walkout or result asks before leaving the match.
 // - Otherwise the screen flow takes the page's own keys.
 // Keys aimed at the page's controls (buttons, pickers, dialogs) also stop at
 // the #ui layer, so a fight module listening on window never hears them.
@@ -829,6 +862,7 @@ window.cageRivalsShell = {
   get screen() { return flow.screen; },
   get fight() { return flow.fight; },
   get paused() { return flow.paused; },
+  get menuOpen() { return flow.menuOpen; },
   startFight: (choices = menu.getChoices(), options) => flow.startFight(choices, options),
   toMenu: () => flow.toMenu(),
   toTour: () => flow.toTour(),

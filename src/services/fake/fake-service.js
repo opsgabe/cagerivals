@@ -34,7 +34,7 @@ import {
 import { KEYS, createStore } from './store.js';
 import { createIdentity, makeId } from './identity.js';
 import {
-  applyCommand, createRoom, markConnected, markReconnecting, memberTimedOut, practiceReady,
+  applyCommand, createRoom, isNewer, markConnected, markReconnecting, memberTimedOut, practiceReady,
   practiceWantsReady, takeOver,
 } from './room-authority.js';
 
@@ -79,6 +79,7 @@ export function createFakeService({
   let channel = null;
   let joiningCode = null;     // set while a join waits for its reply
   let tickTimer = null;
+  let lastTickAt = null;      // when tick() last ran, to notice this tab was frozen
   let practiceTimer = null;
   let disposed = false;
 
@@ -198,7 +199,10 @@ export function createFakeService({
   }
 
   function startTicking() {
-    if (tickTimer === null) tickTimer = setTimer(tick, HEARTBEAT_MS);
+    if (tickTimer === null) {
+      if (lastTickAt === null) lastTickAt = now();
+      tickTimer = setTimer(tick, HEARTBEAT_MS);
+    }
   }
 
   function stopTimers() {
@@ -206,6 +210,7 @@ export function createFakeService({
     if (practiceTimer !== null) clearTimer(practiceTimer);
     tickTimer = null;
     practiceTimer = null;
+    lastTickAt = null;
   }
 
   // This tab is out of the room: forget it and tell the screens.
@@ -310,7 +315,7 @@ export function createFakeService({
         const next = message.room;
         if (next && typeof next === 'object') {
           if (!room && joiningCode === next.code && message.result?.ok) adopt(next);
-          else if (room && next.code === room.code && next.revision > room.revision) adopt(next);
+          else if (room && next.code === room.code && isNewer(next, room)) adopt(next);
         }
         request.resolve(message.result ?? fail('TIMEOUT'));
         break;
@@ -318,7 +323,7 @@ export function createFakeService({
       case 'snapshot': {
         const next = message.room;
         if (!room || !next || next.code !== room.code) return;
-        if (next.revision > room.revision) {
+        if (isNewer(next, room)) {
           adopt(next);
         } else if (!isAuthority && message.from === room.hostId) {
           lastAuthorityAt = now();
@@ -333,11 +338,25 @@ export function createFakeService({
         if (!isAuthority || !room || message.from === me) return;
         heard(message.from);
         if (typeof message.pingMs === 'number') reportedPing.set(message.from, message.pingMs);
-        post({ type: 'hbAck', to: message.from, sentAt: message.sentAt });
+        post({ type: 'hbAck', from: me, to: message.from, sentAt: message.sentAt });
+        // Answering is proof of life too: a hidden tab's timers can be slowed
+        // to once a minute, but its channel still answers, so the registry
+        // stays fresh for invite links.
+        writeRegistry();
         break;
       }
       case 'hbAck': {
-        if (message.to === me && typeof message.sentAt === 'number') setPing(now() - message.sentAt);
+        if (message.to !== me) return;
+        if (typeof message.sentAt === 'number') setPing(now() - message.sentAt);
+        // The host answered, so it is still there even if its own timers
+        // (and with them its snapshots) are being held back.
+        if (room && !isAuthority && message.from === room.hostId) {
+          lastAuthorityAt = now();
+          if (hostAway) {
+            hostAway = null;
+            notify();
+          }
+        }
         break;
       }
       case 'leave': {
@@ -378,6 +397,16 @@ export function createFakeService({
     if (disposed || !room) return;
     const t = now();
     const me = myId();
+    // A long gap since the last tick means this tab itself was frozen (a busy
+    // machine, a closed lid). Its silence was not the others' fault, so they
+    // get a fresh start instead of being marked reconnecting; and if another
+    // tab took the room over meanwhile, its newer term arrives within a beat.
+    const frozen = lastTickAt !== null && t - lastTickAt > STALE_AFTER_MS;
+    lastTickAt = t;
+    if (frozen) {
+      for (const id of lastHeard.keys()) lastHeard.set(id, t);
+      lastAuthorityAt = Math.max(lastAuthorityAt, t);
+    }
     if (isAuthority) {
       for (const member of [...room.members]) {
         if (!room) return;
@@ -502,9 +531,14 @@ export function createFakeService({
       if (entry.gameVersion !== gameVersion) return fail('VERSION_MISMATCH');
       const returning = Array.isArray(entry.memberIds) && entry.memberIds.includes(myId());
       if (!returning && now() > entry.expiresAt) return fail('ROOM_EXPIRED');
-      if (isAbandoned(entry)) return fail('ROOM_NOT_FOUND', 'That room is no longer open.');
+      // A full room is full whether or not its host is answering right now.
       if (!returning && entry.memberCount >= ROOM_SIZE) return fail('ROOM_FULL');
-      return askToJoin(code);
+      if (!isAbandoned(entry)) return askToJoin(code);
+      // Nobody refreshed the entry for a while. That can be a closed host tab,
+      // or only one whose timers a busy machine held back, so the host is
+      // asked anyway and the room only counts as gone when it does not answer.
+      const result = await askToJoin(code);
+      return !result.ok && result.error?.code === 'TIMEOUT' ? fail('ROOM_NOT_FOUND', 'That room is no longer open.') : result;
     });
   }
 
