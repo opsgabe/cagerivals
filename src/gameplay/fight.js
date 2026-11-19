@@ -121,6 +121,8 @@ const WHIFF_RECOVERY = 0.25;
 // Practice mode (P cycles): what the CPU does. null = normal fight.
 const PRACTICE = [null, 'still', 'block', 'slip', 'back'];
 const PARRIED = { anim: 'blockHit', dur: 0.6 }; // knocked off balance: a window to counter
+// Taking a shot: these moves are reactions, not your own work, so stamina still comes back during them.
+const REACTIONS = new Set([...Object.values(HITS), GRAZED, PARRIED]);
 // Space + A/D/S: slip left/right or pull back. Procedural, so the head hurtbox really moves off the line.
 // Real slips move the head only as far as needed (coaching: "a few inches"); a glove plus a head is
 // ~0.19 m wide, so the head travels `head` metres: quick out (`peak` share of dur), slower recovery.
@@ -131,7 +133,9 @@ const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 // Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
 const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 // Stamina per second / per action. Hitting 0 exhausts you and permanently trims your max stamina.
-const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recoverAt: 30 };
+// recover: share of the (trimmed) max you need back before you can fight again, so the bar looks the same
+// when it comes back at any max (a fixed 30 was 75% of a 40 bar).
+const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recover: 0.2 };
 // Seconds before the same move can be thrown again, so big committed moves can't be spammed.
 const COOLDOWN = {
   takedown: 4, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
@@ -579,7 +583,7 @@ function resetFight() {
     Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, cooldowns: {}, legDamage: 0, fenceSide: 0 });
     toSpawn(f, i);
   });
-  over = false; lastOutcome = null; slowMo = 0; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; queued = null; flash('FIGHT!');
   clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
@@ -590,7 +594,7 @@ function resetFight() {
 function endRound({ round, last }) {
   const stats = Object.fromEntries(Object.entries(roundStats).map(([k, v]) => [k, v.map(n => Math.round(n * 10) / 10)]));
   history.push(stats); roundStats = emptyStats();
-  keys.clear();
+  keys.clear(); queued = null;
   let saved = null;
   fighters.forEach((f, i) => {
     Object.assign(f, { counter: null, defense: null, dodge: null, check: null, blocking: false, sprinting: false, intent: 'stay', parryUntil: 0 });
@@ -627,7 +631,7 @@ function endRound({ round, last }) {
 }
 // The bell after the break: back on their spawn spots, mid-action cleared, health and stamina kept.
 function startRound(round) {
-  keys.clear();
+  keys.clear(); queued = null;
   fighters.forEach((f, i) => { Object.assign(f, midAction(), { whiff: 0, intent: 'stay' }); toSpawn(f, i); });
   snapCamera(); flash('FIGHT!'); sfx.bell(1);
   emit('roundStart', { round });
@@ -637,7 +641,7 @@ function exhaust(f) {
   f.exhausted = true; f.stamina = 0;
   f.staminaCap = Math.max(STAMINA.minCap, f.staminaCap - STAMINA.exhaustCut);
   emit('exhausted', { fighter: fighters.indexOf(f) });
-  if (f === fighters[0]) flash('GASSED OUT!');
+  if (f === fighters[0]) { gassedAt = simTime; flash('GASSED OUT!'); }
 }
 // Spend stamina on an action; too tired (less than half the cost left) means it doesn't happen.
 function spend(f, cost) {
@@ -649,13 +653,13 @@ function spend(f, cost) {
 function updateStamina(f, dt) {
   if (f.ko) return;
   const rate = f.sprinting ? -STAMINA.sprintDrain
-    : f.move ? 0
+    : f.move ? (REACTIONS.has(f.move) ? STAMINA.regenBlock : 0)
     : f.blocking ? STAMINA.regenBlock
     : f.locomotion ? STAMINA.regenWalk
     : STAMINA.regenRest;
   f.stamina = THREE.MathUtils.clamp(f.stamina + rate * dt, 0, f.staminaCap);
   if (f.stamina <= 0 && f.sprinting) exhaust(f);
-  if (f.exhausted && f.stamina >= STAMINA.recoverAt) f.exhausted = false;
+  if (f.exhausted && f.stamina >= STAMINA.recover * f.staminaCap) f.exhausted = false;
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
@@ -690,11 +694,20 @@ function strikePoint(mv, opp) {
 const busy = f => f.ko || f.move || f.dodge || f.check || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
-  if (busy(f) || opponentOf(f).down || !ready(f, name) || !spend(f, COST[name])) return;
+  if (busy(f) || opponentOf(f).down || !ready(f, name) || !spend(f, COST[name])) return false;
   useCooldown(f, name);
   setMove(f, MOVES[name]);
   const mv = MOVES[name];
   setTimeout(() => sfx.swing(isLegStrike(mv) ? 'kick' : 'punch'), Math.max(0, mv.hit - 0.12) * 1000);
+  return true;
+}
+// A strike knocked out of its wind-up by a hit never landed: its stamina and cooldown come back.
+// (Counter shots paid for the dodge, not the strike, so they get nothing back.)
+function refundStrike(f) {
+  const name = f.move && !f.hitDone && !f.counterStrike && Object.keys(MOVES).find(k => MOVES[k] === f.move);
+  if (!name) return;
+  f.stamina = Math.min(f.staminaCap, f.stamina + COST[name]);
+  if (f.cooldowns) delete f.cooldowns[name];
 }
 // dir: left / right (slip), back (pull back), down (duck).
 function startDodge(f, dir) {
@@ -876,6 +889,7 @@ function resolveHit(att, def, contact) {
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
+  if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
   else if (graze) setMove(def, GRAZED);
@@ -2043,6 +2057,7 @@ function simulate(dt) {
       }
     }
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
+    if (!walking) updateQueued(you);
     if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
@@ -2077,7 +2092,8 @@ function simulate(dt) {
 //   R  uppercut   · Shift overhand   · V knee       · S held: liver hook
 //   F  body kick  · W front kick · D head kick · A thigh kick · S calf kick · Shift spinning back kick · V lead knee
 //   C  takedown
-//   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick
+//   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick;
+//          Q/E/R still throw with Space held (the guard drops for the strike and comes back after)
 //   P  practice mode: the CPU stands still, blocks, slips or backs up (cycles; off again after "back")
 function strikeFor(code) {
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
@@ -2089,6 +2105,25 @@ function strikeFor(code) {
       : keys.has('KeyD') ? 'headKick' : keys.has('KeyA') ? 'thighKick' : low ? 'calfKick' : 'bodyKick';
   }
   return null;
+}
+// A strike key pressed while still busy (the last strike, a dodge, a check or a hit taken) waits up to
+// BUFFER seconds and goes the moment the fighter is free, so a quick 1-2 throws both; the newest press wins.
+// Gassed out, the press says so (at most every GASSED_NOTICE seconds) instead of doing nothing.
+const BUFFER = 0.25, GASSED_NOTICE = 1.5;
+let queued = null, gassedAt = -Infinity; // queued: { name, at } in sim time
+function pressStrike(f, name) {
+  if (startMove(f, name) || f.ko || f.down || over || opponentOf(f).down) return;
+  if (f.exhausted) {
+    if (simTime - gassedAt >= GASSED_NOTICE) { gassedAt = simTime; emit('exhausted', { fighter: fighters.indexOf(f) }); flash('GASSED OUT!'); }
+  } else if (busy(f)) queued = { name, at: simTime };
+}
+function updateQueued(you) {
+  if (!queued) return;
+  if (simTime - queued.at > BUFFER || over || resting() || you.ko || you.down) { queued = null; return; }
+  if (busy(you)) return;
+  const { name } = queued;
+  queued = null;
+  pressStrike(you, name);
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
@@ -2111,14 +2146,14 @@ function onKeyDown(e) {
   }
   const you = fighters[0];
   if (e.code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
-  if (keys.has('Space')) {
-    if (DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
-    if (e.code === 'KeyF') startCheck(you);
-  } else {
+  // Space + a direction dodges and Space + F checks; Space + Q/E/R drops the guard to throw.
+  if (keys.has('Space') && DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
+  else if (keys.has('Space') && e.code === 'KeyF') startCheck(you);
+  else {
     const strike = strikeFor(e.code);
     // A punch key during the opponent's wind-up reads it: defend and counter instead of throwing blind.
     const read = COUNTER.keys.includes(e.code) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
-    if (strike && !read) startMove(you, strike);
+    if (strike && !read) pressStrike(you, strike);
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter' && !shellMode) resetFight();
@@ -2216,7 +2251,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     reset: () => fighters.length === 2 && resetFight(),
     restart: () => fighters.length === 2 && resetFight(),
-    setInputEnabled(on) { inputOn = !!on; if (!inputOn) keys.clear(); },
+    setInputEnabled(on) { inputOn = !!on; if (!inputOn) { keys.clear(); queued = null; } },
     dispose() {
       disposed = true;
       removeEventListener('keydown', onKeyDown);
