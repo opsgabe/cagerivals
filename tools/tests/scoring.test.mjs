@@ -142,3 +142,21 @@ test('odd input counts as no work', () => {
   const s = { strikes: [NaN, -3], significant: ['x', null], damage: [Infinity, 2] };
   for (const card of allJudges(s)) assert.deepEqual(card, [10, 10]);
 });
+
+test('two knockdowns in a round the other fighter out-worked are not 10-8', () => {
+  const s = stats({ strikes: [4, 10], significant: [4, 10], head: [2, 5], knockdowns: [2, 0], damage: [34, 42] });
+  for (const [r, b] of allJudges(s)) assert.ok(r - b < 2 && b - r < 2, `${r}-${b}`);
+  const more = stats({ strikes: [4, 12], significant: [4, 12], head: [2, 5], knockdowns: [2, 0], damage: [34, 45] });
+  for (const [r, b] of allJudges(more)) assert.ok(r >= 9 && b >= 9, `${r}-${b}`);
+});
+
+test('a one-sided beating with nothing back is 10-8 even short of the work count', () => {
+  const s = stats({ strikes: [7, 0], significant: [7, 0], head: [7, 0], damage: [70, 0] });
+  for (const card of allJudges(s)) assert.deepEqual(card, [10, 8]);
+});
+
+test('a knockdown outweighs a few more clean head shots for every judge', () => {
+  for (const j of [0, 1, 2]) assert.ok(judgeWeights(j, SEED).knockdowns >= 9);
+  const s = stats({ strikes: [2, 5], significant: [2, 5], head: [2, 5], knockdowns: [1, 0], damage: [30, 40] });
+  for (const card of allJudges(s)) assert.deepEqual(card, [10, 9]);
+});

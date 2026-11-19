@@ -8,21 +8,23 @@
 // A judge turns the work into points: head shots weigh most, then body/leg significant, then any landed strike;
 // knockdowns, damage and takedowns on top. The winner of the round gets 10, the loser:
 //   9  the usual round
-//   8  dominance: two knockdowns more, or impact (a knockdown, or heavy damage well beyond the other's) plus
-//      duration (out-working him on the scale of the whole round, not one shot) and a wide margin
+//   8  two knockdowns more while also ahead on the rest of the work (knockdowns are impact, not dominance), or
+//      impact (a knockdown, or heavy damage well beyond the other's) plus duration (out-working him on the scale
+//      of the whole round, not one shot, or heavy damage against nothing significant back) and a wide margin
 //   7  three knockdowns more while the loser landed nothing significant
 // 10-10 only when the points are genuinely level (inside EVEN) and neither fighter scored a knockdown more.
 // Three judges with their own taste: each weight strays up to SPREAD from the average, drawn from a seeded
 // generator (never Math.random), so the same fight always gives the same cards and close rounds can split.
+// Knockdowns stray less (KD_SPREAD): every judge rates one above a few clean shots.
 import { readCards } from '../shell/fight-contract.js';
 
 export const JUDGES = 3;
 export const STAT_KINDS = ['strikes', 'significant', 'head', 'knockdowns', 'takedowns', 'controlSeconds', 'damage'];
 // What one of each is worth to an average judge. head is on top of significant (a clean head shot counts both).
-const WEIGHTS = { strikes: 0.5, significant: 1, head: 0.6, knockdowns: 8, takedowns: 3, controlSeconds: 0.15, damage: 0.12 };
-const SPREAD = 0.3;
+const WEIGHTS = { strikes: 0.5, significant: 1, head: 0.6, knockdowns: 10, takedowns: 3, controlSeconds: 0.15, damage: 0.12 };
+const SPREAD = 0.3, KD_SPREAD = 0.1;
 const EVEN = 0.5; // points apart that still count as a level round
-const DOMINANT = { knockdowns: 2, ratio: 2.5, margin: 12, damage: 35, damageRatio: 3, work: 8 };
+const DOMINANT = { knockdowns: 2, ratio: 2.5, margin: 12, damage: 35, damageRatio: 3, work: 8, onesided: 1.5 };
 const CRUSHING = { knockdowns: 3 };
 
 // Repeatable random numbers in 0..1 (mulberry32).
@@ -40,7 +42,7 @@ function seeded(seed) {
 export function judgeWeights(judgeIndex, seed) {
   const rng = seeded((seed >>> 0) ^ Math.imul(judgeIndex + 1, 0x9e3779b1));
   const w = {};
-  for (const [kind, base] of Object.entries(WEIGHTS)) w[kind] = base * (1 + (rng() * 2 - 1) * SPREAD);
+  for (const [kind, base] of Object.entries(WEIGHTS)) w[kind] = base * (1 + (rng() * 2 - 1) * (kind === 'knockdowns' ? KD_SPREAD : SPREAD));
   return w;
 }
 
@@ -70,11 +72,16 @@ export function scoreRound(stats, judgeIndex, seed) {
   const kdLead = kd[won] - kd[lost];
   const dmg = [count(stats, 'damage', won), count(stats, 'damage', lost)];
   const impact = kdLead >= 1 || (dmg[0] >= DOMINANT.damage && dmg[0] >= DOMINANT.damageRatio * dmg[1]);
-  const duration = count(stats, 'significant', won) + count(stats, 'takedowns', won) * 2 >= DOMINANT.work
+  const sig = [count(stats, 'significant', won), count(stats, 'significant', lost)];
+  // Duration: steady work, or a beating with nothing significant back (short rounds rarely reach the work count).
+  const onesided = sig[1] === 0 && sig[0] >= DOMINANT.work / 2 && dmg[0] >= DOMINANT.damage * DOMINANT.onesided;
+  const duration = (sig[0] + count(stats, 'takedowns', won) * 2 >= DOMINANT.work || onesided)
     && pts[won] >= DOMINANT.ratio * pts[lost] && pts[won] - pts[lost] >= DOMINANT.margin;
+  // Two knockdowns are impact; the 10-8 also wants the rest of the round, so the loser can't have out-worked him.
+  const rest = [won, lost].map(f => pts[f] - kd[f] * w.knockdowns);
   let loser = 9;
-  if (kdLead >= CRUSHING.knockdowns && count(stats, 'significant', lost) === 0) loser = 7;
-  else if (kdLead >= DOMINANT.knockdowns || (impact && duration)) loser = 8;
+  if (kdLead >= CRUSHING.knockdowns && sig[1] === 0) loser = 7;
+  else if ((kdLead >= DOMINANT.knockdowns && rest[0] >= rest[1]) || (impact && duration)) loser = 8;
   return won === 0 ? [10, loser] : [loser, 10];
 }
 
