@@ -159,8 +159,11 @@ const TURN_RATE = 4;         // max rad/s when turning to face the opponent
 const SQUARE_HIPS = 0.6;     // share of the bladed stance the whole body turns back toward the opponent
 const LOCOMOTION_FADE = 0.25;
 const STUFFED = { anim: 'hitBody', dur: 0.7, locked: true };
-const GET_UP = { anim: 'getUp', speed: 1.4, locked: true, immune: true };
-const STAND_UP = { anim: 'standUp', speed: 2.2, locked: true, immune: true };
+// Get-ups end as soon as the body is standing (upright: hips back at stance height) and turn to face the
+// opponent on the way up, instead of playing out the clips' long upright tails facing the wrong way.
+const GET_UP = { anim: 'getUp', speed: 1.4, locked: true, immune: true, turn: true, upright: true };
+const STAND_UP = { anim: 'standUp', speed: 2.2, locked: true, immune: true, turn: true, upright: true };
+const UPRIGHT = 0.86; // share of the highest stance hip height that counts as standing (the clips plateau ~0.88)
 
 // ---------- Scene and cage (set by createFight from the arena) ----------
 // FENCE: distance from the centre to the flat fence panels. LIMIT: how far a fighter's root may go
@@ -237,6 +240,76 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
 
+// ---------- Gloves ----------
+// 4 oz MMA gloves, modelled to each fighter's hand: a padded knuckle section over the back of the hand that
+// stops at the knuckles (fingers stay open), a thinner palm, and a wrist cuff with a contrasting strap.
+// Built in the bind pose from where the wrist, knuckles and fingers really are, then attached to the hand.
+function roundedBox(w, h, d, r, seg = 6) {
+  const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg), p = g.attributes.position, v = V(), inner = V();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    inner.set(THREE.MathUtils.clamp(v.x, -w / 2 + r, w / 2 - r), THREE.MathUtils.clamp(v.y, -h / 2 + r, h / 2 - r), THREE.MathUtils.clamp(v.z, -d / 2 + r, d / 2 - r));
+    v.sub(inner).setLength(r).add(inner);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+// The hand frame from where the wrist, middle knuckle and the index and little-finger knuckles are right now.
+function handFrame(bones, side, out = {}) {
+  const at = n => bones[`${side}Hand${n}`]?.getWorldPosition(V());
+  const wrist = bones[`${side}Hand`].getWorldPosition(V()), mid = at('Middle1'), index = at('Index1'), pinky = at('Pinky1') ?? at('Ring1');
+  const fwd = mid.clone().sub(wrist).normalize(), across = index.clone().sub(pinky);
+  const back = V().crossVectors(across, fwd).normalize();
+  if (side === 'Right') back.negate();                                  // mirror hand: keep "back" on the back of the hand
+  across.crossVectors(fwd, back).normalize();
+  return Object.assign(out, { wrist, fwd, back, across, len: mid.distanceTo(wrist) });
+}
+function buildGlove(bones, side, color, parent) {
+  const s = handFrame(bones, side).len / 0.1; // sized to this hand (knuckles ~10 cm from the wrist)
+  const leather = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.5 });
+  const light = new THREE.Color(color).getHSL({}).l > 0.5;
+  const strapMat = new THREE.MeshPhysicalMaterial({ color: light ? 0x161616 : 0xf2f2f2, roughness: 0.6, clearcoat: 0.2 });
+  const g = new THREE.Group();
+  const knuckles = new THREE.Mesh(roundedBox(0.1 * s, 0.05 * s, 0.098 * s, 0.022 * s), leather);
+  knuckles.position.set(0, 0.014 * s, 0.072 * s);                     // padding on the back of the hand, ending past the knuckles
+  const palm = new THREE.Mesh(roundedBox(0.088 * s, 0.028 * s, 0.07 * s, 0.012 * s), leather);
+  palm.position.set(0, -0.016 * s, 0.045 * s);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 28, 1), leather);
+  cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.12, 1, 0.8); cuff.position.set(0, 0, -0.006 * s);
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.049 * s, 0.049 * s, 0.036 * s, 28, 1), strapMat);
+  strap.rotation.x = Math.PI / 2; strap.scale.set(1.12, 1, 0.8); strap.position.set(0, 0, -0.01 * s);
+  g.add(knuckles, palm, cuff, strap);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  const fist = new THREE.Object3D(); fist.position.set(0, 0.008 * s, 0.075 * s); g.add(fist); // centre of the striking surface
+  parent.add(g);
+  return { group: g, fist, side };
+}
+// Fists: the fingers curl into the palm (the clips leave them half open, which reads as pointing in gloves).
+const FIST = { finger: 1.25, thumb: 0.5 }; // radians per finger joint
+function makeFists(f) {
+  if (f.ragdoll) return;
+  for (const side of ['Left', 'Right']) {
+    const h = handFrame(f.bones, side, _hf);
+    for (const n of ['Index', 'Middle', 'Ring', 'Pinky']) for (const k of [1, 2, 3]) {
+      const b = f.bones[`${side}Hand${n}${k}`];
+      if (b) rotateWorld(b, qTmp.setFromAxisAngle(h.across, -FIST.finger * (k === 1 ? 0.8 : 1)));
+    }
+    for (const k of [2, 3]) { const b = f.bones[`${side}HandThumb${k}`]; if (b) rotateWorld(b, qTmp.setFromAxisAngle(h.fwd, (side === 'Left' ? -1 : 1) * FIST.thumb)); }
+  }
+}
+// Gloves ride the hands: placed from the live hand frame each frame (after posing), so they always sit square.
+const _hf = {}, _gm = new THREE.Matrix4();
+function placeGloves(f) {
+  for (const gl of Object.values(f.gloveRigs)) {
+    const h = handFrame(f.bones, gl.side, _hf);
+    _gm.makeBasis(h.across, h.back, h.fwd).setPosition(h.wrist);
+    gl.group.matrixAutoUpdate = false;
+    gl.group.matrix.copy(gl.group.parent.matrixWorld).invert().multiply(_gm);
+    gl.group.updateMatrixWorld(true);
+  }
+}
+
 async function buildFighter(cfg) {
   // The Mixamo model is only the driver rig (animation, IK, hitboxes); the kit body is what you see.
   const driver = 'Character_Male_34'; // has every bone the hitboxes need; it's scaled to the fighter's height
@@ -283,16 +356,9 @@ async function buildFighter(cfg) {
   const forwardLocal = {};
   for (const k of ['Neck', 'Head']) forwardLocal[k] = V(0, 0, 1).applyQuaternion(bones[k].getWorldQuaternion(new THREE.Quaternion()).invert());
 
-  const gloveMat = new THREE.MeshStandardMaterial({ color: cfg.gloves, roughness: 0.5 });
-  const gloves = {};
-  for (const side of ['Left', 'Right']) {
-    const hand = bones[`${side}Hand`], tip = bones[`${side}HandMiddle1`]; // driver wrist = visible wrist (retarget)
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), gloveMat);
-    glove.scale.set(1, 1.15, 1).divideScalar(hand.getWorldScale(V()).x);
-    if (tip) glove.position.copy(tip.position).multiplyScalar(0.7);
-    hand.add(glove);
-    gloves[side] = glove;
-  }
+  const gloves = {}, gloveRigs = {};
+  root.updateMatrixWorld(true);
+  for (const side of ['Left', 'Right']) { gloveRigs[side] = buildGlove(bones, side, cfg.gloves, root); gloves[side] = gloveRigs[side].fist; }
 
   const hipsName = bones.Hips.name;
   const idleHips = clips.idle.tracks.find(t => t.name === `${hipsName}.position`);
@@ -319,7 +385,7 @@ async function buildFighter(cfg) {
     actions[key] = a;
   }
   const f = {
-    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, retargeter,
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, gloveRigs, retargeter,
     body: look.mesh, soleLift, sole: sole.filter((_, i) => i % Math.ceil(sole.length / 24) === 0),
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
@@ -425,7 +491,7 @@ function flash(text) {
 
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+    Object.assign(f, { poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
       check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
@@ -771,7 +837,7 @@ function attemptTakedown(att, def) {
   def.blocking = false; def.dodge = null; def.check = null;
   const length = att.td.settle / TD_SPEED;
   if (finishes) {
-    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 0.85) });
+    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, onEnd: f => standFrom(f, STAND_UP, 1.3) });
     setMove(def, {
       anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
       dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
@@ -798,12 +864,14 @@ function defends(f, sprawled) {
 
 // The attacker is shoved back out of the clinch, stumbling a step.
 function shovedOff(f, by) {
+  const from = snapshotPose(f);
   f.pair = null;
   const hips = f.bones.Hips.getWorldPosition(V());
   f.root.position.set(hips.x, FLOOR, hips.z);
   const away = V().subVectors(f.root.position, by.root.position).setY(0).normalize();
   f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, 0.45), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.35, release: true };
-  setMove(f, STUFFED, 0.15);
+  setMove(f, STUFFED, 0);
+  f.poseBlend = { from, t: 0, dur: POSE_BLEND * 0.6 };
   f.stamina = Math.max(0, f.stamina - 6);
 }
 
@@ -812,14 +880,38 @@ function shovedOff(f, by) {
 function standFrom(f, next, backOff = 0) {
   f.pair = null;
   if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
+  const from = snapshotPose(f);
   const hips = f.bones.Hips.getWorldPosition(V());
   f.root.position.set(hips.x, FLOOR, hips.z);
   fence(f.root.position, 0);
   if (backOff) {
     const back = V(0, 0, -backOff).applyQuaternion(f.root.quaternion);
-    f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().add(back), 0.1), yaw: f.root.rotation.y, t: 0, dur: 1.2, release: true };
+    f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().add(back), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.8, release: true, turn: true };
   }
   setMove(f, next, 0);
+  f.poseBlend = { from, t: 0, dur: POSE_BLEND };
+}
+// Clip changes with root motion can't crossfade (the two clips put the hips in different places), so the
+// last pose is frozen and the new clip eases out of it: every bone turns from where it was, and the hips
+// travel from where the body really was. No pops when a takedown hands over to the get-up.
+const POSE_BLEND = 0.4;
+const _qBlend = new THREE.Quaternion();
+function snapshotPose(f) {
+  const q = {};
+  for (const [k, b] of Object.entries(f.bones)) q[k] = b.quaternion.clone();
+  return { q, hips: f.bones.Hips.getWorldPosition(V()) };
+}
+function applyPoseBlend(f, dt) {
+  const pb = f.poseBlend;
+  if (!pb) return;
+  pb.t += dt;
+  const w = smoothstep(Math.min(1, pb.t / pb.dur), 0, 1);
+  for (const [k, b] of Object.entries(f.bones)) if (pb.from.q[k]) { _qBlend.copy(b.quaternion); b.quaternion.copy(pb.from.q[k]).slerp(_qBlend, w); }
+  f.root.updateMatrixWorld(true);
+  const hips = f.bones.Hips, now = hips.getWorldPosition(V());
+  hips.position.copy(hips.parent.worldToLocal(pb.from.hips.clone().lerp(now, w)));
+  f.root.updateMatrixWorld(true);
+  if (pb.t >= pb.dur) f.poseBlend = null;
 }
 
 // CPU defense reads each incoming strike once, then reacts after a human reaction time (~0.15-0.25 s),
@@ -919,6 +1011,7 @@ function turnTowards(f, yaw, dt) {
 
 function updateFighter(f, opp, dt, input) {
   if (f.ragdoll) { f.ragdoll.step(dt); return; }
+  if (!f.move && !f.down && !f.intro) f.standHips = Math.max(f.standHips ?? 0, f.bones.Hips.getWorldPosition(V()).y - f.root.position.y); // stance hip height
   const toOpp = V().subVectors(opp.root.position, f.root.position).setY(0);
   const dist = toOpp.length(); toOpp.normalize();
   const locked = f.move?.locked;
@@ -926,9 +1019,9 @@ function updateFighter(f, opp, dt, input) {
   if (f.pair) {
     f.pair.t = Math.min(1, f.pair.t + dt / (f.pair.dur ?? 0.2));
     f.root.position.lerpVectors(f.pair.from, f.pair.to, smoothstep(f.pair.t, 0, 1));
-    f.root.rotation.y = f.pair.yaw;
+    if (f.pair.turn) turnTowards(f, Math.atan2(toOpp.x, toOpp.z), dt); else f.root.rotation.y = f.pair.yaw;
     if (f.pair.t >= 1 && f.pair.release) f.pair = null;
-  } else if (!f.ko && !locked) {
+  } else if (!f.ko && (!locked || f.move?.turn)) {
     turnTowards(f, Math.atan2(toOpp.x, toOpp.z), dt);
   }
 
@@ -966,7 +1059,12 @@ function updateFighter(f, opp, dt, input) {
       spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
       if (f.hp <= 0) knockOut(mv.attacker, f, true);
     }
-    if (f.t >= moveDuration(f, mv) + (f.whiff ?? 0) && f.move === mv) {
+    const hipsUp = f.bones.Hips.getWorldPosition(V()).y - f.root.position.y;
+    if (mv.upright && f.t > 0.4 && f.standHips && hipsUp >= UPRIGHT * f.standHips && f.move === mv) {
+      const from = snapshotPose(f); // standing: hand straight over to the fight stance
+      f.move = null; play(f, 'idle', true, 1, 0);
+      f.poseBlend = { from, t: 0, dur: POSE_BLEND };
+    } else if (f.t >= moveDuration(f, mv) + (f.whiff ?? 0) && f.move === mv) {
       f.whiff = 0;
       if (mv.onEnd) mv.onEnd(f); else f.move = null;
     }
@@ -979,6 +1077,7 @@ function updateFighter(f, opp, dt, input) {
   // (weighted, so crossfades in and out of a step stay smooth).
   const before = LOCO.map(k => f.actions[k].time);
   f.mixer.update(dt);
+  applyPoseBlend(f, dt);
   const moved = V(), objRotation = f.obj.getWorldQuaternion(new THREE.Quaternion());
   LOCO.forEach((k, i) => {
     const a = f.actions[k], w = a.getEffectiveWeight();
@@ -1088,15 +1187,19 @@ function bodyMotion(f, opp, dt, forward) {
 // Fighting posture on top of the stance clip, which stands tall with the chest back and the elbows out:
 // lean the chest a little over the lead foot, drop the shoulders, tuck the chin and the elbows.
 // Fades out with squareWeight, so strikes, grappling and knockouts keep their clips.
-const POSTURE = { lean: 0.24, shoulders: 0.14, chin: 0.16, elbows: 0.85, guard: 0.7 };
+// lean: chest forward over the lead knee; neck: the head drawn back over the chest (chin tucked, not jutting);
+// blockLean: extra forward lean behind a high guard (the block clip sits back on its heels).
+const POSTURE = { lean: 0.34, neck: 0.22, blockLean: 0.3, shoulders: 0.14, chin: 0.16, elbows: 0.85, guard: 0.9 };
 // Relaxed (not blocking) guard: gloves in front of the chin, closer together than the clip holds them.
-const RELAXED_GUARD = { forward: 0.3, apart: 0.1, drop: 0.1 };
+const RELAXED_GUARD = { forward: 0.2, apart: 0.085, drop: 0.07 };
 function stancePosture(f, forward) {
   const B = f.bones, w = f.squareWeight;
   if (w <= 0.001) return;
   const pitch = V().crossVectors(UP, forward).normalize(); // turning about this axis tips the chest forward
-  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(pitch, POSTURE.lean * 0.5 * w));
-  rotateWorld(B.Spine2, qTmp.setFromAxisAngle(pitch, POSTURE.lean * 0.5 * w));
+  const lean = (POSTURE.lean + POSTURE.blockLean * (f.guardWeight ?? 0)) * w;
+  rotateWorld(B.Spine1, qTmp.setFromAxisAngle(pitch, lean * 0.5));
+  rotateWorld(B.Spine2, qTmp.setFromAxisAngle(pitch, lean * 0.5));
+  rotateWorld(B.Neck, qTmp.setFromAxisAngle(pitch, -POSTURE.neck * w)); // keep the head stacked over the chest
   for (const s of ['Left', 'Right']) { // swing each collarbone's outer end down
     const out = B[`${s}Arm`].getWorldPosition(V()).sub(B[`${s}Shoulder`].getWorldPosition(V())).normalize();
     const axis = V().crossVectors(out, DOWN);
@@ -1757,8 +1860,10 @@ function simulate(dt) {
     updateFighter(cpu, you, dt, false);
     if (!walking) applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
+    makeFists(you); makeFists(cpu);
     poseBody(you);
     poseBody(cpu);
+    placeGloves(you); placeGloves(cpu);
     checkStrike(you, cpu);
     checkStrike(cpu, you);
     updateDebug(you, you.move?.limb);
