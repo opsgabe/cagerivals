@@ -151,6 +151,7 @@ const DUCK = { drop: 0.28, lean: 0.35, dur: 0.65, in: 0.25, out: 0.7 };
 const dodgeDuration = d => (d.dir === 'down' ? DUCK.dur : DODGE.dur);
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
+const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
 const FENCE_ZONE = 1.2, ANGLE_OUT = 0.6; // cornered footwork: how near the fence it kicks in, how hard it angles out
 const TURN_RATE = 4;         // max rad/s when turning to face the opponent
@@ -405,10 +406,12 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 // ---------- Game state ----------
 const keys = new Set();
 let practice = null, lastOutcome = null;
-let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0;
+let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
 let lastMessage = '';
+// Typed events for the page (fight-contract.js); the dev page only reads 'message'.
+const emit = (type, fields = {}) => { for (const cb of listeners) cb({ type, ...fields }); };
 const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
 const sparks = [];
 
@@ -432,12 +435,14 @@ function resetFight() {
     play(f, 'idle', true, 1, 0);
   });
   over = false; lastOutcome = null; flash('FIGHT!');
+  if (started) emit('start');
   sfx.bell(1);
 }
 function exhaust(f) {
   if (f.exhausted) return;
   f.exhausted = true; f.stamina = 0;
   f.staminaCap = Math.max(STAMINA.minCap, f.staminaCap - STAMINA.exhaustCut);
+  emit('exhausted', { fighter: fighters.indexOf(f) });
   if (f === fighters[0]) flash('GASSED OUT!');
 }
 // Spend stamina on an action; too tired (less than half the cost left) means it doesn't happen.
@@ -524,7 +529,8 @@ function spark(pos, blocked) {
 
 // A standing knockout goes limp: the body is handed to the ragdoll, thrown away from the punch.
 function knockOut(att, def, alreadyDown, impact) {
-  def.ko = true; att.won = true; over = true; def.down = null;
+  def.ko = true; att.won = true; over = true; overAt = simTime; def.down = null;
+  emit('ko', { winner: fighters.indexOf(att) });
   if (!alreadyDown) {
     def.move = null; def.dodge = null;
     const away = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
@@ -585,6 +591,7 @@ function resolveHit(att, def, contact) {
     def.parryUntil = 0;
     setMove(att, PARRIED);
     sfx.hit('arm', 0.2, true); spark(contact.point, true);
+    emit('parry');
     if (you) flash('PARRY!');
     return;
   }
@@ -595,6 +602,7 @@ function resolveHit(att, def, contact) {
     setMove(att, HITS.leg);
     sfx.hit('leg', 0.4, true); spark(contact.point, true);
     att.lastHit = { zone: 'leg', box: contact.box.name, dmg: 0, clean: false };
+    emit('check');
     if (you) flash('CHECKED!');
     return;
   }
@@ -635,6 +643,7 @@ const opponentOf = f => (f === fighters[0] ? fighters[1] : fighters[0]);
 function knockDown(f, by) {
   f.blocking = false; f.locomotion = null; f.sprinting = false;
   setMove(f, KNOCKED_DOWN);
+  emit('knockdown');
   // The CPU mashes at a random human-ish rate, so it doesn't always make it up.
   f.down = { t: 0, progress: 0, by, cpuRate: 1.8 + Math.random() * 2.4 };
   shake = 0.16;
@@ -658,6 +667,7 @@ function updateDown(f, dt) {
     f.exhausted = false;
     f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
     setMove(f, GET_UP, 0.3);
+    emit('getUp');
     if (!over) say('');
   } else if (left <= 0) {
     f.down = null;
@@ -717,6 +727,7 @@ function attemptTakedown(att, def) {
       anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
       dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
+    emit('takedown');
     flash('TAKEDOWN!');
   } else {
     // The shot lands on the hips but the defender stays up: both start the takedown, then before the lift the
@@ -731,6 +742,7 @@ function attemptTakedown(att, def) {
 // The defender breaks the grip and resets to stance where they stand.
 function defends(f, sprawled) {
   standFrom(f, HITS.guard);
+  emit('takedownDefended', { sprawled: !!sprawled });
   if (f === fighters[0] || opponentOf(f) === fighters[0]) flash(sprawled ? 'SPRAWL!' : 'PUSHED OFF!');
   sfx.hit('body', 0.3, true);
 }
@@ -1336,7 +1348,8 @@ const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
   keys.add(e.code);
   sfx.unlock();
-  if (e.code === 'KeyM' && !e.repeat) flash(sfx.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
+  if (!started) return; // keys before the first update are ignored
+  if (e.code === 'KeyM' && !e.repeat) { const muted = sfx.toggleMute(); emit('mute', { muted }); flash(muted ? 'SOUND OFF' : 'SOUND ON'); }
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
@@ -1344,6 +1357,7 @@ function onKeyDown(e) {
   if (e.code === 'KeyB') {
     const styles = Object.keys(CAMERA_STYLES);
     cameraStyle = styles[(styles.indexOf(cameraStyle) + 1) % styles.length];
+    emit('cameraStyle', { style: cameraStyle });
     flash(`CAMERA: ${cameraStyle.toUpperCase()}`);
   }
   const you = fighters[0];
@@ -1356,8 +1370,8 @@ function onKeyDown(e) {
     if (strike) startMove(you, strike);
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
-  if (e.code === 'Enter') resetFight();
-  if (e.code === 'KeyP') {
+  if (e.code === 'Enter' && !shellMode) resetFight();
+  if (e.code === (shellMode ? 'KeyO' : 'KeyP')) {
     practice = PRACTICE[(PRACTICE.indexOf(practice) + 1) % PRACTICE.length];
     fighters[1].blocking = false; fighters[1].intent = 'stay';
     flash(practice ? `PRACTICE: ${practice.toUpperCase()}` : 'PRACTICE OFF');
@@ -1387,7 +1401,8 @@ export const DEFAULT_FIGHTERS = [
     height: '1.80', weight: 'Middleweight', shorts: COLORS.Blue, gloves: COLORS.White },
 ];
 
-export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam } = {}) {
+// shell: true when the arena's page hosts the fight (it owns Enter and P; practice moves to O).
+export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam, shell = false } = {}) {
   if (scene) throw new Error('createFight: dispose the current fight first');
   scene = target;
   camera = cam ?? new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
@@ -1397,7 +1412,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   FLOOR = bounds?.floorY ?? 0;
   SPAWNS = arena?.spawnPoints ?? null;
   camTarget.set(0, FLOOR + 1.1, 0);
-  over = true; lastMessage = '';
+  over = true; lastMessage = ''; started = false; shellMode = shell;
   addEventListener('keydown', onKeyDown);
   addEventListener('keyup', onKeyUp);
   addEventListener('blur', onBlur);
@@ -1411,12 +1426,18 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
 
   const fight = {
     camera,
-    update(dt) { if (fighters.length === 2) simulate(Math.min(dt, 0.05)); },
+    update(dt) {
+      if (fighters.length !== 2) return;
+      if (!started) { started = true; emit('start'); }
+      simulate(Math.min(dt, 0.05));
+    },
     getState() {
-      if (fighters.length === 2) phase = fighters.some(f => f.ko) ? 'ko' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
+      if (fighters.length === 2) phase = fighters.some(f => f.ko) ? (simTime - overAt > KO_HOLD ? 'over' : 'ko') : fighters.some(f => f.down) ? 'knockdown' : 'fight';
+      const downed = fighters.find(f => f.down);
       const winner = fighters.find(f => f.won);
       return {
         phase, round: 1, timeLeft: null, winner: winner ? fighters.indexOf(winner) : null,
+        knockdown: downed ? { fighter: fighters.indexOf(downed), secondsLeft: Math.max(0, KNOCKDOWN.count - downed.down.t), progress: downed.down.progress } : null,
         fighters: fighters.map((f, i) => ({
           name: picks[i].name ?? (i ? 'CPU' : 'You'), height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
@@ -1425,6 +1446,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     },
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     reset: () => fighters.length === 2 && resetFight(),
+    restart: () => fighters.length === 2 && resetFight(),
     dispose() {
       disposed = true;
       removeEventListener('keydown', onKeyDown);

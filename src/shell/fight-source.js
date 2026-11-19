@@ -1,3 +1,2 @@
-// Where the page gets its fight from. This is the one line to change when the
-// real fight module arrives: point it at that module instead of the stand-in.
-export { createFight, roster } from './standin-fight.js';
+// Where the page gets its fight from: the real fight module, through its contract adapter.
+export { createFight, roster } from '../gameplay/fight-shell.js';
