@@ -30,8 +30,8 @@ const PRESETS = {
   },
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
-    hemi: 0.18, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 76, fill: 110, spill: 12, ringside: 30, accent: 140, rim: 440,
+    hemi: 0.15, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
+    key: 76, fill: 110, spill: 10, ringside: 22, accent: 140, rim: 440,
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
@@ -79,6 +79,14 @@ export function createLighting(scene, renderer, arena, postFx) {
   key.shadow.normalBias = 0.02;
   const fill = spot(0xeef2ff, -5, rigY, -5, 0.62, 0.6, 0, cageTop, 0);
   const FILL_HOME = { position: fill.position.clone(), target: fill.target.position.clone(), angle: fill.angle };
+  const KEY_HOME = { position: key.position.clone(), target: key.target.position.clone(), angle: key.angle, penumbra: key.penumbra };
+  // The key in a fight: a pool that follows the fighters, bright on them and
+  // falling off toward the fence, so they are the brightest thing in frame.
+  // offset: where it hangs relative to them (a little off vertical, so the
+  // light still models faces); angle and penumbra shape the pool.
+  // The fully lit middle reaches `margin` metres past each fighter, so they
+  // are never at the dim edge, however far apart they are.
+  const POOL = { offset: [1.2, 1.8], margin: 1.1, penumbra: 0.6, narrowest: 0.38, widest: 0.8 };
   // The front fill in a fight: distance from the action, height above the
   // horizon (radians; low, so the canvas takes little of it), aim height on
   // the fighters and cone half-angle.
@@ -212,8 +220,9 @@ export function createLighting(scene, renderer, arena, postFx) {
   }
 
   // Once per frame: in the fight preset with a camera, the fill moves to the
-  // camera's side of `focus` ({ x, z } on the mat, the fighters' midpoint)
-  // and aims at chest height. Moving a light costs nothing; the number of
+  // camera's side of `focus` ({ x, z, spread } on the mat: the fighters'
+  // midpoint and the distance between them)
+  // and aims at chest height, and the key's pool follows the fighters. Moving a light costs nothing; the number of
   // lights never changes. Anything else puts the fill back where it hangs.
   function track(camera, focus = null) {
     if (current !== 'fight' || !camera) {
@@ -223,6 +232,11 @@ export function createLighting(scene, renderer, arena, postFx) {
         fill.target.position.copy(FILL_HOME.target);
         fill.angle = FILL_HOME.angle;
         fill.target.updateMatrixWorld();
+        key.position.copy(KEY_HOME.position);
+        key.target.position.copy(KEY_HOME.target);
+        key.angle = KEY_HOME.angle;
+        key.penumbra = KEY_HOME.penumbra;
+        key.target.updateMatrixWorld();
       }
       return;
     }
@@ -241,6 +255,14 @@ export function createLighting(scene, renderer, arena, postFx) {
     fill.target.position.set(fx, aimY, fz);
     fill.target.updateMatrixWorld();
     fill.angle = FOLLOW.angle;
+    key.position.set(fx + POOL.offset[0], KEY_HOME.position.y, fz + POOL.offset[1]);
+    key.target.position.set(fx, cageTop, fz);
+    key.target.updateMatrixWorld();
+    const spread = Number.isFinite(focus?.spread) ? focus.spread : 1.5;
+    const drop = Math.max(KEY_HOME.position.y - cageTop, 1);
+    const inner = Math.atan((spread / 2 + POOL.margin) / drop);
+    key.angle = THREE.MathUtils.clamp(inner / (1 - POOL.penumbra), POOL.narrowest, POOL.widest);
+    key.penumbra = POOL.penumbra;
   }
 
   return {

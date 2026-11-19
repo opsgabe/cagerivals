@@ -703,7 +703,11 @@ function stepLights() {
     try {
       const fighters = flow.fight.getState()?.fighters;
       if (fighters?.length === 2 && fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z))) {
-        focus = { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
+        focus = {
+          x: (fighters[0].x + fighters[1].x) / 2,
+          z: (fighters[0].z + fighters[1].z) / 2,
+          spread: Math.hypot(fighters[0].x - fighters[1].x, fighters[0].z - fighters[1].z),
+        };
       }
     } catch {
       focus = null;
