@@ -24,10 +24,11 @@ const WEIGHTS = {
 };
 const modelFolder = m => (m.includes('Female') ? 'female' : m.includes('Killer') ? 'killer' : 'male');
 
-// Extra thickness per bone at full bulk: pushes the mesh out radially from each bone.
+// Extra thickness per bone at full bulk: pushes the mesh out radially from each bone. Kept lean on the
+// traps, delts and neck (fighters, not bodybuilders); the weight classes still read apart.
 const BULK = {
-  Spine: 1.15, Spine1: 1.3, Spine2: 1.38, Neck: 1.5, LeftShoulder: 1.3, RightShoulder: 1.3,
-  LeftArm: 1.5, RightArm: 1.5, LeftForeArm: 1.35, RightForeArm: 1.35,
+  Spine: 1.08, Spine1: 1.12, Spine2: 1.12, Neck: 1.1, LeftShoulder: 1.05, RightShoulder: 1.05,
+  LeftArm: 1.25, RightArm: 1.25, LeftForeArm: 1.2, RightForeArm: 1.2,
   LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
 };
 
