@@ -5,17 +5,25 @@
 // createRecordBook({ storage, key, maxSeen }) gives a book with:
 //   get(playerId)        { overall, offline, private, casual, ranked }, each { wins, losses, draws }
 //   recordMatch({ matchId, playerId, mode, outcome })
-//                        { ok, duplicate, reason? }. The same (matchId, playerId) only ever
-//                        counts once, so a result that is sent again never counts twice.
+//                        { ok, duplicate, saved, reason? }. The same (matchId, playerId) only
+//                        ever counts once, so a result that is sent again never counts twice.
+//                        saved is true once storage holds this match; false means it is only
+//                        in memory for now, and the page may want to say so.
 //   formatRecord(r)      '7-2-0': wins, losses, draws
-//   clear(playerId)      forgets that player's record and the fights seen for them
+//   clear(playerId)      forgets that player's record and the fights seen for them, including a
+//                        saved record for them that could not be read
 //   persistent           true while the records are being saved in storage; false when
-//                        storage is missing, throws, or holds something this book cannot
-//                        read, and the records then live in memory until the page closes
-//   reason               why persistent is false, in plain words, or null
+//                        storage is missing or blocked, cannot be read or written, or holds
+//                        something this book cannot read
+//   reason               why persistent is false, or which players' saved records could not be
+//                        read, in plain words; null when all is well
 //
 // A no-contest counts nowhere, but its match id is still remembered, so a
 // retry of it is reported as a duplicate like any other.
+//
+// A fight that could not be written (storage full, say) is kept in memory and
+// written again with the next change, or the next retry of that result, so it
+// is not lost once storage works again.
 //
 // What is stored, under `key`, as JSON:
 //   { version: 1, players: { [playerId]: { offline: [w, l, d], private: [...], casual: [...],
@@ -24,9 +32,11 @@
 // oldest dropped first, so it cannot grow forever. A match id older than that
 // would count again, which no real retry ever reaches.
 //
-// Storage that holds something else (an older shape, broken JSON, wrong
-// numbers) is left exactly as it is, never overwritten: the book runs in
-// memory and says so through persistent and reason.
+// Storage that holds something else (an older shape, broken JSON) is left
+// exactly as it is, never overwritten: the book runs in memory and says so
+// through persistent and reason. One player whose saved record cannot be read
+// (wrong numbers, say) does not stop the others: their records still show
+// and save, and that player's saved entry is written back unchanged.
 
 export const MODES = Object.freeze(['offline', 'private', 'casual', 'ranked']);
 export const OUTCOMES = Object.freeze(['win', 'loss', 'draw', 'no-contest']);
@@ -43,6 +53,7 @@ const isTriple = (value) => Array.isArray(value) && value.length === 3 && value.
 const isId = (value) => (typeof value === 'string' && value !== '') || Number.isFinite(value);
 const emptyPlayer = () => ({ ...Object.fromEntries(MODES.map((mode) => [mode, [0, 0, 0]])), seen: [] });
 const asRecord = ([wins, losses, draws]) => ({ wins, losses, draws });
+const errorText = (error) => error?.message ?? String(error);
 // Player ids are used as keys, so an id such as '__proto__' must stay a plain
 // key and never reach the object's prototype.
 const playerOf = (players, id) => (Object.hasOwn(players, id) ? players[id] : null);
@@ -50,13 +61,14 @@ const putPlayer = (players, id, player) => Object.defineProperty(players, id, {
   value: player, enumerable: true, writable: true, configurable: true,
 });
 
-// Whether `data` is a whole, readable records object. Anything else is left alone.
-function readable(data) {
-  if (!isObject(data) || data.version !== VERSION || !isObject(data.players)) return false;
-  return Object.values(data.players).every((player) => isObject(player)
-    && MODES.every((mode) => isTriple(player[mode]))
-    && Array.isArray(player.seen) && player.seen.every((id) => typeof id === 'string'));
-}
+// Whether one player's saved entry is whole and readable.
+const readablePlayer = (player) => isObject(player)
+  && MODES.every((mode) => isTriple(player[mode]))
+  && Array.isArray(player.seen) && player.seen.every((id) => typeof id === 'string');
+
+// Whether `data` is a records object this version knows. Its players are
+// checked one by one when it is loaded.
+const readable = (data) => isObject(data) && data.version === VERSION && isObject(data.players);
 
 /**
  * Writes a record as wins-losses-draws. Missing or odd numbers count as 0.
@@ -74,72 +86,125 @@ export function formatRecord(record) {
  * @param {string} [options.key]       where the records are kept in storage
  * @param {number} [options.maxSeen]   match ids remembered per player
  */
-export function createRecordBook({ storage = globalThis.localStorage, key = RECORDS_KEY, maxSeen = MAX_SEEN } = {}) {
+export function createRecordBook(options) {
+  const { key = RECORDS_KEY, maxSeen = MAX_SEEN } = options ?? {};
   const limit = Number.isInteger(maxSeen) && maxSeen > 0 ? maxSeen : MAX_SEEN;
-  let data = { version: VERSION, players: {} };
-  let persistent = false;
-  let reason = null;
 
-  // From here on the records live in memory only.
-  const goMemory = (why) => {
-    persistent = false;
-    reason = why;
-  };
+  // The readable players, plus any changes not yet written.
+  let players = {};
+  // Saved entries that could not be read, by player id, kept exactly as found.
+  let unreadable = {};
+  // Changes made here that storage does not hold yet, oldest first:
+  // { id, match, mode, outcome } for a fight, { id, clear: true } for a clear.
+  let pending = [];
+  // Why storage is not being used right now, or null: one for opening or
+  // reading it, one for the last write, which only a write that works clears.
+  let problem = null;
+  let writeProblem = null;
+  // True while what is in storage could not be read: it is never written over.
+  let blocked = false;
 
-  // Reads storage into `data`. Returns false, having gone to memory, when it cannot.
+  // Opening localStorage itself throws when the browser blocks site storage,
+  // so even reading the default happens inside the try.
+  let storage = null;
+  try {
+    storage = options?.storage !== undefined ? options.storage : globalThis.localStorage;
+  } catch (error) {
+    storage = null;
+    problem = `storage could not be opened: ${errorText(error)}`;
+  }
+  if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+    storage = null;
+    problem ??= 'there is no storage, so records last until the page closes';
+  }
+
+  // Applies one change to `into`. Returns false for a fight that player has
+  // already seen, which then changes nothing.
+  function apply(into, change) {
+    if (change.clear) {
+      delete into[change.id];
+      return true;
+    }
+    const player = playerOf(into, change.id) ?? emptyPlayer();
+    if (player.seen.includes(change.match)) return false;
+    player.seen.push(change.match);
+    if (player.seen.length > limit) player.seen.splice(0, player.seen.length - limit);
+    if (change.outcome in SLOT) player[change.mode][SLOT[change.outcome]]++;
+    putPlayer(into, change.id, player);
+    return true;
+  }
+
+  // Reads storage again, so another tab's fights are kept and a match it
+  // already counted is not counted twice here, then lays the changes not yet
+  // written on top. When storage cannot be read, what is in memory stays.
   function load() {
+    if (!storage) return;
     let text;
     try {
       text = storage.getItem(key);
     } catch (error) {
-      goMemory(`storage could not be read: ${error?.message ?? error}`);
-      return false;
+      problem = `storage could not be read: ${errorText(error)}`;
+      blocked = true;
+      return;
     }
-    if (text === null || text === undefined) {
-      data = { version: VERSION, players: {} };
-      return true;
+    let parsed = { version: VERSION, players: {} };
+    if (text !== null && text !== undefined) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      if (!readable(parsed)) {
+        problem = 'the saved records are not in a shape this version can read, so they are left as they are';
+        blocked = true;
+        return;
+      }
     }
-    let parsed;
+    const good = {};
+    const bad = {};
+    for (const [id, player] of Object.entries(parsed.players)) putPlayer(readablePlayer(player) ? good : bad, id, player);
+    // A clear made here also forgets an unreadable saved entry for that player.
+    pending = pending.filter((change) => {
+      if (change.clear) delete bad[change.id];
+      return apply(good, change) || change.clear;
+    });
+    players = good;
+    unreadable = bad;
+    problem = null;
+    blocked = false;
+  }
+
+  // Writes the changes not yet written. Returns true when storage now holds
+  // everything it can: all but the changes for players whose saved entry
+  // could not be read, which stay in memory so that entry is not lost.
+  function save() {
+    if (!storage || blocked) return false;
+    const writable = pending.filter((change) => !Object.hasOwn(unreadable, change.id));
+    if (writable.length === 0) return true;
+    const out = {};
+    for (const [id, player] of Object.entries(unreadable)) putPlayer(out, id, player);
+    for (const [id, player] of Object.entries(players)) if (!Object.hasOwn(unreadable, id)) putPlayer(out, id, player);
     try {
-      parsed = JSON.parse(text);
-    } catch {
-      goMemory('the saved records are not readable, so they are left as they are');
+      storage.setItem(key, JSON.stringify({ version: VERSION, players: out }));
+    } catch (error) {
+      writeProblem = `storage could not be written: ${errorText(error)}`;
       return false;
     }
-    if (!readable(parsed)) {
-      goMemory('the saved records are in a shape this version does not know, so they are left as they are');
-      return false;
-    }
-    data = parsed;
+    pending = pending.filter((change) => Object.hasOwn(unreadable, change.id));
+    writeProblem = null;
     return true;
   }
 
-  function save() {
-    if (!persistent) return;
-    try {
-      storage.setItem(key, JSON.stringify(data));
-    } catch (error) {
-      goMemory(`storage could not be written: ${error?.message ?? error}`);
-    }
-  }
+  // Whether storage holds this fight for this player.
+  const isSaved = (id, match) => Boolean(storage) && !blocked
+    && !Object.hasOwn(unreadable, id)
+    && !pending.some((change) => change.id === id && change.match === match);
 
-  // Storage is only used when it looks like storage and can be read.
-  if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
-    goMemory('there is no storage, so records last until the page closes');
-  } else {
-    persistent = true;
-    load();
-  }
-
-  // Before each change the saved copy is read again, so another tab's fights
-  // are kept and a match it already counted is not counted twice here.
-  const refresh = () => {
-    if (persistent) load();
-  };
+  load();
 
   function get(playerId) {
-    refresh();
-    const player = playerOf(data.players, String(playerId)) ?? emptyPlayer();
+    load();
+    const player = playerOf(players, String(playerId)) ?? emptyPlayer();
     const overall = [0, 1, 2].map((slot) => MODES.reduce((sum, mode) => sum + player[mode][slot], 0));
     return {
       overall: asRecord(overall),
@@ -148,27 +213,37 @@ export function createRecordBook({ storage = globalThis.localStorage, key = RECO
   }
 
   function recordMatch({ matchId, playerId, mode, outcome } = {}) {
-    if (!isId(matchId)) return { ok: false, duplicate: false, reason: 'matchId is missing' };
-    if (!isId(playerId)) return { ok: false, duplicate: false, reason: 'playerId is missing' };
-    if (!MODES.includes(mode)) return { ok: false, duplicate: false, reason: `mode should be one of ${MODES.join(', ')}` };
-    if (!OUTCOMES.includes(outcome)) return { ok: false, duplicate: false, reason: `outcome should be one of ${OUTCOMES.join(', ')}` };
-    refresh();
-    const id = String(playerId);
-    const match = String(matchId);
-    const player = playerOf(data.players, id) ?? emptyPlayer();
-    if (player.seen.includes(match)) return { ok: true, duplicate: true };
-    player.seen.push(match);
-    if (player.seen.length > limit) player.seen.splice(0, player.seen.length - limit);
-    if (outcome in SLOT) player[mode][SLOT[outcome]]++;
-    putPlayer(data.players, id, player);
+    if (!isId(matchId)) return { ok: false, duplicate: false, saved: false, reason: 'matchId is missing' };
+    if (!isId(playerId)) return { ok: false, duplicate: false, saved: false, reason: 'playerId is missing' };
+    if (!MODES.includes(mode)) return { ok: false, duplicate: false, saved: false, reason: `mode should be one of ${MODES.join(', ')}` };
+    if (!OUTCOMES.includes(outcome)) return { ok: false, duplicate: false, saved: false, reason: `outcome should be one of ${OUTCOMES.join(', ')}` };
+    load();
+    const change = { id: String(playerId), match: String(matchId), mode, outcome };
+    const duplicate = !apply(players, change);
+    if (!duplicate) pending.push(change);
+    // A retry is also the moment to write a fight an earlier write lost.
     save();
-    return { ok: true, duplicate: false };
+    return { ok: true, duplicate, saved: isSaved(change.id, change.match) };
   }
 
   function clear(playerId) {
-    refresh();
-    delete data.players[String(playerId)];
+    load();
+    const change = { id: String(playerId), clear: true };
+    apply(players, change);
+    // Only the clear itself is pending for this player now; their unreadable
+    // saved entry, if any, goes with it.
+    pending = pending.filter((other) => other.id !== change.id);
+    delete unreadable[change.id];
+    pending.push(change);
     save();
+  }
+
+  function reason() {
+    if (problem || writeProblem) return problem ?? writeProblem;
+    const ids = Object.keys(unreadable);
+    if (ids.length === 0) return null;
+    const names = ids.map((id) => `'${id}'`).join(', ');
+    return `the saved record for ${names} could not be read, so it is left as it is and their fights are not saved`;
   }
 
   return {
@@ -176,13 +251,18 @@ export function createRecordBook({ storage = globalThis.localStorage, key = RECO
     recordMatch,
     formatRecord,
     clear,
-    get persistent() { return persistent; },
-    get reason() { return reason; },
+    get persistent() { return Boolean(storage) && !blocked && problem === null && writeProblem === null; },
+    get reason() { return reason(); },
   };
 }
 
 const CORNERS = { red: 0, blue: 1 };
-const cornerIndex = (value) => (value === 0 || value === 1 ? value : CORNERS[value] ?? null);
+// Only 'red' and 'blue' themselves count, never a name every object has,
+// such as 'toString'.
+const cornerIndex = (value) => {
+  if (value === 0 || value === 1) return value;
+  return typeof value === 'string' && Object.hasOwn(CORNERS, value) ? CORNERS[value] : null;
+};
 
 /**
  * What a finished fight means for one player. Offline the player is always

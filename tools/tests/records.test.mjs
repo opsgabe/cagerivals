@@ -43,10 +43,10 @@ test('wins, losses and draws add up, and format as W-L-D', () => {
 
 test('the same result sent again never counts twice', () => {
   const book = createRecordBook({ storage: fakeStorage() });
-  assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false });
-  assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: true });
+  assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false, saved: true });
+  assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: true, saved: true });
   // A retry that somehow says something else is still the same match.
-  assert.deepEqual(book.recordMatch(match('m1', 'loss')), { ok: true, duplicate: true });
+  assert.deepEqual(book.recordMatch(match('m1', 'loss')), { ok: true, duplicate: true, saved: true });
   assert.deepEqual(book.get('p1').overall, { wins: 1, losses: 0, draws: 0 });
 });
 
@@ -87,7 +87,7 @@ test('modes are counted apart and overall adds them all', () => {
 
 test('a no-contest counts nowhere, but a retry of it is still a duplicate', () => {
   const book = createRecordBook({ storage: fakeStorage() });
-  assert.deepEqual(book.recordMatch(match('nc', 'no-contest')), { ok: true, duplicate: false });
+  assert.deepEqual(book.recordMatch(match('nc', 'no-contest')), { ok: true, duplicate: false, saved: true });
   assert.deepEqual(book.get('p1').overall, { wins: 0, losses: 0, draws: 0 });
   assert.equal(book.recordMatch(match('nc', 'no-contest')).duplicate, true);
 });
@@ -117,13 +117,13 @@ test('a player id like __proto__ stays an ordinary player', () => {
 });
 
 test('corrupt or old-shaped storage never crashes and is left untouched', () => {
-  const shapes = ['{not json', '[]', '42', JSON.stringify({ wins: 3 }), JSON.stringify({ version: 1, players: { p1: { offline: [1, 'x', 0] } } })];
+  const shapes = ['{not json', '[]', '42', JSON.stringify({ wins: 3 }), JSON.stringify({ version: 2, players: {} })];
   for (const text of shapes) {
     const storage = fakeStorage({ [RECORDS_KEY]: text });
     const book = createRecordBook({ storage });
     assert.equal(book.persistent, false, text);
     assert.equal(typeof book.reason, 'string', text);
-    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false }, text);
+    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false, saved: false }, text);
     assert.deepEqual(book.get('p1').offline, { wins: 1, losses: 0, draws: 0 }, text);
     assert.equal(book.recordMatch(match('m1', 'win')).duplicate, true, text);
     assert.equal(storage.getItem(RECORDS_KEY), text, 'what was there is never overwritten');
@@ -135,8 +135,8 @@ test('storage that throws, or is missing, falls back to memory', () => {
   const full = { ...fakeStorage(), setItem() { throw new Error('quota'); } };
   for (const storage of [throwing, full, null, {}]) {
     const book = createRecordBook({ storage });
-    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false });
-    assert.equal(book.recordMatch(match('m1', 'win')).duplicate, true);
+    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false, saved: false });
+    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: true, saved: false });
     assert.deepEqual(book.get('p1').overall, { wins: 1, losses: 0, draws: 0 });
     assert.equal(book.persistent, false);
     assert.equal(typeof book.reason, 'string');
@@ -146,6 +146,87 @@ test('storage that throws, or is missing, falls back to memory', () => {
   if (globalThis.localStorage === undefined) assert.equal(fallback.persistent, false);
   fallback.recordMatch(match('m1', 'draw'));
   assert.deepEqual(fallback.get('p1').overall, { wins: 0, losses: 0, draws: 1 });
+});
+
+test('a localStorage that throws when it is opened falls back to memory', () => {
+  // Browsers throw a SecurityError here when site storage is blocked.
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new Error('SecurityError'); },
+  });
+  try {
+    const book = createRecordBook();
+    assert.equal(book.persistent, false);
+    assert.match(book.reason, /could not be opened/);
+    assert.deepEqual(book.recordMatch(match('m1', 'win')), { ok: true, duplicate: false, saved: false });
+    assert.deepEqual(book.get('p1').overall, { wins: 1, losses: 0, draws: 0 });
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('a failed write is reported, kept in memory and written once storage works again', () => {
+  const storage = fakeStorage();
+  const setItem = storage.setItem;
+  const book = createRecordBook({ storage });
+  assert.equal(book.recordMatch(match('m1', 'win')).saved, true);
+
+  storage.setItem = () => { throw new Error('QuotaExceededError'); };
+  assert.deepEqual(book.recordMatch(match('m2', 'win')), { ok: true, duplicate: false, saved: false });
+  assert.equal(book.persistent, false);
+  assert.match(book.reason, /could not be written/);
+  assert.deepEqual(book.get('p1').overall, { wins: 2, losses: 0, draws: 0 });
+  // A retry while storage is still full says it is still not saved.
+  assert.deepEqual(book.recordMatch(match('m2', 'win')), { ok: true, duplicate: true, saved: false });
+
+  // Another tab writes a loss meanwhile; this book still sees it.
+  const other = JSON.parse(storage.getItem(RECORDS_KEY));
+  other.players.p1.offline[1] = 1;
+  other.players.p1.seen.push('t1');
+  storage.items.set(RECORDS_KEY, JSON.stringify(other));
+  assert.deepEqual(book.get('p1').overall, { wins: 2, losses: 1, draws: 0 });
+
+  // Storage has room again: the retry writes the lost fight and says so.
+  storage.setItem = setItem;
+  assert.deepEqual(book.recordMatch(match('m2', 'win')), { ok: true, duplicate: true, saved: true });
+  assert.equal(book.persistent, true);
+  assert.equal(book.reason, null);
+  const reloaded = createRecordBook({ storage });
+  assert.deepEqual(reloaded.get('p1').overall, { wins: 2, losses: 1, draws: 0 });
+  assert.equal(reloaded.recordMatch(match('t1', 'win')).duplicate, true);
+});
+
+test('one unreadable player does not hide or stop the others', () => {
+  const good = { offline: [1, 0, 0], private: [0, 0, 0], casual: [0, 0, 0], ranked: [0, 0, 0], seen: ['g1'] };
+  const bad = { offline: [1.5, 0, 0], private: [0, 0, 0], casual: [0, 0, 0], ranked: [0, 0, 0], seen: [] };
+  const storage = fakeStorage({ [RECORDS_KEY]: JSON.stringify({ version: 1, players: { good, bad } }) });
+  const book = createRecordBook({ storage });
+  assert.equal(book.persistent, true);
+  assert.match(book.reason, /'bad'/);
+  assert.deepEqual(book.get('good').offline, { wins: 1, losses: 0, draws: 0 });
+
+  // The readable player keeps saving; the unreadable entry is written back unchanged.
+  assert.deepEqual(book.recordMatch(match('g2', 'win', 'offline', 'good')), { ok: true, duplicate: false, saved: true });
+  let saved = JSON.parse(storage.getItem(RECORDS_KEY));
+  assert.deepEqual(saved.players.good.offline, [2, 0, 0]);
+  assert.deepEqual(saved.players.bad, bad);
+
+  // A fight for the unreadable player counts in memory but is not saved over it.
+  assert.deepEqual(book.recordMatch(match('b1', 'win', 'offline', 'bad')), { ok: true, duplicate: false, saved: false });
+  assert.deepEqual(book.get('bad').offline, { wins: 1, losses: 0, draws: 0 });
+  book.recordMatch(match('g3', 'loss', 'offline', 'good'));
+  saved = JSON.parse(storage.getItem(RECORDS_KEY));
+  assert.deepEqual(saved.players.bad, bad);
+  assert.deepEqual(saved.players.good.offline, [2, 1, 0]);
+
+  // Clearing that player removes the unreadable entry, and they save as normal again.
+  book.clear('bad');
+  assert.equal(book.reason, null);
+  assert.equal(Object.hasOwn(JSON.parse(storage.getItem(RECORDS_KEY)).players, 'bad'), false);
+  assert.equal(book.recordMatch(match('b2', 'draw', 'offline', 'bad')).saved, true);
+  assert.deepEqual(createRecordBook({ storage }).get('bad').offline, { wins: 0, losses: 0, draws: 1 });
 });
 
 test('a storage that breaks later keeps the records in memory', () => {
@@ -218,4 +299,8 @@ test('outcomeFor reads a contract result for either corner', () => {
   assert.equal(outcomeFor(undefined), 'no-contest');
   assert.equal(outcomeFor({ winner: null, method: 'ko' }), 'no-contest', 'no winner and no draw counts nowhere');
   assert.equal(outcomeFor(ko, 'green'), 'no-contest', 'an unknown corner counts nowhere');
+  // Names every object has are not corners.
+  for (const name of ['toString', 'constructor', 'hasOwnProperty', '__proto__']) {
+    assert.equal(outcomeFor({ winner: name, method: 'ko' }, name), 'no-contest', name);
+  }
 });
