@@ -404,8 +404,9 @@ export function createScreenFlow({
     }
   }
 
+  let fightMode = false; // the arena keeps the crowd drawn while the fighter walks in (getState().walkIn)
   function enterFight() {
-    setMode('fight');
+    fightMode = false;
     hud.setNotice('');
     hud.show();
     go('fight');
@@ -589,6 +590,7 @@ export function createScreenFlow({
       const step = Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP);
       fight.update(step);
       const state = fight.getState();
+      if (!fightMode && !state.walkIn) { fightMode = true; setMode('fight'); }
       if (checkState) report(checkState(state, lastRules ?? undefined));
       if (state.phase === 'fight' || state.phase === 'knockdown') stats.time += step;
       const down = Boolean(state.knockdown);

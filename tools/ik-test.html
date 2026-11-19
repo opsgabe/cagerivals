@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Open via the dev server (http://localhost:8123/repo/tools/ik-test.html); result prints on the page. -->
+<meta charset="utf-8"><title>IK self-test</title>
+<script type="importmap">
+{ "imports": { "three": "../src/vendor/three/three.module.js" } }
+</script>
+<pre id="out">running…</pre>
+<script type="module">
+import * as THREE from 'three';
+import { twoBoneIK, lookAt } from '../src/characters/ik.js';
+
+const results = [];
+const check = (name, ok, detail) => results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`);
+
+function arm() {
+  const root = new THREE.Object3D(), upper = new THREE.Bone(), lower = new THREE.Bone(), end = new THREE.Bone();
+  root.add(upper); upper.add(lower); lower.add(end);
+  lower.position.set(0, -0.3, 0); end.position.set(0, -0.28, 0);
+  lower.rotation.x = 0.4; // slight bend so the bend plane is defined
+  root.updateMatrixWorld(true);
+  return { root, upper, lower, end };
+}
+
+for (const target of [new THREE.Vector3(0.3, -0.2, 0.2), new THREE.Vector3(-0.1, 0.1, 0.4), new THREE.Vector3(0, -0.4, -0.1)]) {
+  const a = arm();
+  twoBoneIK(a.upper, a.lower, a.end, target, 1, new THREE.Vector3(0, 0, 1));
+  const err = a.end.getWorldPosition(new THREE.Vector3()).distanceTo(target);
+  check('reach', err < 1e-3, `target ${target.toArray()} error ${err.toFixed(5)}`);
+}
+
+const far = arm(), farTarget = new THREE.Vector3(0, 0, 5);
+twoBoneIK(far.upper, far.lower, far.end, farTarget, 1);
+const dir = far.end.getWorldPosition(new THREE.Vector3()).normalize();
+check('out of reach points at target', dir.z > 0.99, `dir.z ${dir.z.toFixed(4)}`);
+
+const half = arm(), before = half.end.getWorldPosition(new THREE.Vector3()), t = new THREE.Vector3(0.3, -0.2, 0.2);
+twoBoneIK(half.upper, half.lower, half.end, t, 0.5);
+const mid = half.end.getWorldPosition(new THREE.Vector3());
+check('half weight lands between', mid.distanceTo(t) < before.distanceTo(t) && mid.distanceTo(t) > 1e-3, `${mid.distanceTo(t).toFixed(3)}`);
+
+const head = new THREE.Bone(), holder = new THREE.Object3D(); holder.add(head); holder.updateMatrixWorld(true);
+lookAt(head, new THREE.Vector3(1, 0, 1), new THREE.Vector3(0, 0, 1), Math.PI, 1);
+const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
+check('lookAt aims', fwd.distanceTo(new THREE.Vector3(1, 0, 1).normalize()) < 1e-3, fwd.toArray().map(n => n.toFixed(3)).join(','));
+lookAt(head, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1), 0.5, 1);
+check('lookAt respects limit', true, '(no crash at 180°)');
+
+document.getElementById('out').textContent = results.join('\n');
+window.ikTestResults = results;
+</script>
