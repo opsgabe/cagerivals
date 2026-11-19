@@ -576,7 +576,7 @@ function toSpawn(f, i) {
 }
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, cooldowns: {}, legDamage: 0 });
+    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, cooldowns: {}, legDamage: 0, fenceSide: 0 });
     toSpawn(f, i);
   });
   over = false; lastOutcome = null; slowMo = 0; flash('FIGHT!');
@@ -1252,10 +1252,15 @@ function updateFighter(f, opp, dt, input) {
       const speed = moved.length();
       moved.addScaledVector(radial, -into);                         // drop the push into the fence
       if (moved.lengthSq() < 1e-10) moved.copy(V(-radial.z, 0, radial.x)); // straight back: pick a side
-      const near = (r0 - (LIMIT - FENCE_ZONE)) / FENCE_ZONE;        // 0 entering the zone, 1 at the fence
-      moved.setLength(speed).addScaledVector(radial, -speed * ANGLE_OUT * near);
+      const near = Math.min(1, (r0 - (LIMIT - FENCE_ZONE)) / FENCE_ZONE); // 0 entering the zone, 1 at the fence
+      const along = V(-radial.z, 0, radial.x);
+      const side = moved.dot(along);
+      if (Math.abs(side) > 0.3 * speed) f.fenceSide = Math.sign(side);   // remember which way we're sliding
+      else if (!f.fenceSide) f.fenceSide = side < 0 ? -1 : 1;
+      moved.copy(radial).multiplyScalar(into * (1 - near) - speed * ANGLE_OUT * near)
+        .addScaledVector(along, side + f.fenceSide * into * near);
     }
-  }
+  } else if (r0 <= LIMIT - FENCE_ZONE) { f.fenceSide = 0; }
   f.root.position.add(moved);
   if (f.knock) { f.root.position.addScaledVector(f.knock, dt); f.knock.multiplyScalar(Math.exp(-KNOCK_DECAY * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
