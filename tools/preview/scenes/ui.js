@@ -9,16 +9,26 @@
 //   &show=ko | over  &winner=0|1                knockout playing, and the result screen
 //   &show=notice                                walkout: only the "Loading fighters..." line
 //   &show=demo                                  a short fight that plays in a loop
+//   &show=result                                the offline result panel (&winner=0|1)
+//   &show=over-online  &rematch=none|you|them|starting|unavailable  &wait=1  &forfeit=1
+//                                               the online result as the guest (blue):
+//                                               rematch states, waiting for the host's
+//                                               result, or a win by forfeit
+//   &show=hud-swapped                           online HUD as the guest: you in blue on the right
+//   &show=hud-connection  &level=warn|bad       online HUD with the connection chip
+//   &show=pause | pause-online                  the pause menu, offline and online
 //   &clock=on                                   show the round clock
 //   &event=parry | check | takedown | sprawl | pushed | gassed | camera | mute | start
 //                                               keeps flashing that message
 //   &roster=shell                               use the roster from src/shell/fight-source.js
 //   &backdrop=off                               show the preview's 3D floor behind the UI
 //
-// For checks in the browser console: window.cageRivalsUiPreview = { menu, hud, state }.
+// For checks in the browser console: window.cageRivalsUiPreview = { menu, hud, state, result, pause }.
 
 import { createMenu } from '../../../src/ui/menu.js';
 import { createHud } from '../../../src/ui/hud.js';
+import { createResultPanel } from '../../../src/ui/result.js';
+import { createPauseMenu } from '../../../src/ui/pause.js';
 
 // A stand-in roster in the shape the fight contract describes.
 const SAMPLE_ROSTER = {
@@ -82,7 +92,7 @@ export async function build({ THREE }) {
   const winner = params.get('winner') === '1' ? 1 : 0;
   const event = EVENTS[params.get('event')];
 
-  await addStyles(['base.css', 'menu.css', 'hud.css']);
+  await addStyles(['base.css', 'dialogs.css', 'menu.css', 'hud.css', 'result.css']);
 
   if (params.get('backdrop') !== 'off') {
     const backdrop = document.createElement('div');
@@ -98,13 +108,47 @@ export async function build({ THREE }) {
 
   const menu = createMenu(ui, roster);
   const hud = createHud(ui);
+  const log = (what) => () => console.info(`[preview] ${what}`);
+  const result = createResultPanel(ui, {
+    onRematch: log('rematch'), onSetup: log('setup'), onLobby: log('lobby'), onMenu: log('menu'),
+  });
+  const pause = createPauseMenu(ui, {
+    onResume: log('resume'), onRestart: log('restart'), onSettings: log('settings'),
+    onControls: log('controls'), onLeave: log('leave'),
+  });
   const state = makeState(params.get('clock') === 'on');
   menu.onFight((choices) => console.info(`[preview] fight ${JSON.stringify(choices)}`));
   menu.onTour(() => console.info('[preview] tour'));
-  window.cageRivalsUiPreview = { menu, hud, state };
+  window.cageRivalsUiPreview = { menu, hud, state, result, pause };
+
+  // The online cases are seen as the guest: blue in the lobby, but fight
+  // index 0 on this screen, like every local player.
+  const online = show.endsWith('-online') || show === 'hud-swapped' || show === 'hud-connection';
+  if (online) {
+    hud.setCorners(['blue', 'red']);
+    hud.setFighterNames(['Kai', 'Rook']);
+    hud.setFighterLabels(['Male 34', 'Male 45']);
+  }
+  if (show === 'hud-connection') {
+    hud.setConnection(params.get('level') === 'bad'
+      ? { level: 'bad', text: 'Opponent lost: forfeit in 3 s', spoken: 'Opponent connection lost' }
+      : { level: 'warn', text: 'Opponent reconnecting: 14 s', spoken: 'Opponent reconnecting' });
+  }
 
   let update;
-  if (show.startsWith('menu')) {
+  if (show === 'result' || show === 'over-online') {
+    state.phase = 'over';
+    hud.show();
+    hud.render(state);
+    if (show === 'result') result.show(offlineResult(winner));
+    else result.show(onlineResult(params));
+  } else if (show === 'pause' || show === 'pause-online') {
+    hud.show();
+    hud.render(state);
+    hud.setPaused(true);
+    if (show === 'pause-online') pause.setMode('online');
+    pause.open(null);
+  } else if (show.startsWith('menu')) {
     menu.show();
     if (show === 'menu-busy') menu.setBusy(true, 'LOADING...');
     if (show === 'menu-error') menu.setError('Could not load fighters: Character_Male_45.fbx was not found (404).');
@@ -133,6 +177,44 @@ export async function build({ THREE }) {
   }
 
   return { object: new THREE.Group(), update };
+}
+
+function offlineResult(winner) {
+  return {
+    winner,
+    headline: winner === 0 ? 'YOU WIN' : 'YOU LOSE',
+    method: 'Knockout',
+    time: '1:23',
+    fighters: [
+      { corner: 'red', name: 'You', model: 'Male 34', health: winner === 0 ? 64 : 0, knockdowns: winner === 0 ? 0 : 2 },
+      { corner: 'blue', name: 'CPU', model: 'Male 45', health: winner === 0 ? 0 : 58, knockdowns: winner === 0 ? 2 : 0 },
+    ],
+  };
+}
+
+// The guest's view: Kai is blue, Rook (the host) is red. The fighters come in
+// fight-index order, Kai first, and the panel still lays out red then blue.
+function onlineResult(params) {
+  const forfeit = params.get('forfeit') === '1';
+  const rematch = params.get('rematch') ?? 'none';
+  return {
+    winner: 0,
+    headline: 'YOU WIN',
+    method: forfeit ? 'forfeit' : 'tko',
+    time: forfeit ? '0:41' : '2:07',
+    note: forfeit ? 'Your opponent left. You win by forfeit.' : "Host's result. No netcode yet.",
+    fighters: [
+      { corner: 'blue', name: 'Kai', model: 'Male 34', health: 52, knockdowns: 0 },
+      { corner: 'red', name: 'Rook', model: 'Male 45', health: forfeit ? 71 : 0, knockdowns: forfeit ? 0 : 1 },
+    ],
+    online: {
+      rematch: forfeit ? 'unavailable' : rematch,
+      canRematch: !forfeit && rematch !== 'unavailable',
+      waitingForResult: params.get('wait') === '1',
+      opponent: 'Rook',
+      reason: 'Your opponent left.',
+    },
+  };
 }
 
 // A 24 second loop: trading hits, the CPU gets tired, you are knocked down and

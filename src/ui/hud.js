@@ -24,6 +24,25 @@
 // - For a rematch call reset() BEFORE fight.restart(), so the FIGHT! flash
 //   that restart sends is not wiped again.
 //
+// Online matches (see issue #11) add three settings, all optional; a page that
+// never calls them gets the offline HUD unchanged:
+//
+//   hud.setCorners(['blue', 'red']);   // the corner of fight index 0 and 1
+//   hud.setFighterNames(['Kai', 'Rook']);
+//   hud.setConnection({ level: 'warn', text: 'Opponent reconnecting: 14 s' });   // or 'bad', 'good'
+//
+// - The fight always runs the local player as index 0. A guest is the blue
+//   corner in the lobby and the result, so setCorners(['blue', 'red']) puts
+//   index 0 in the blue bar on the right and index 1 in the red bar on the
+//   left. Names, labels, the knockdown line and what the live region says all
+//   follow the fighter, not the bar.
+// - setFighterNames gives display names by fight index; the local player's
+//   bar gets a 'You' tag so the player can find their own bar either side.
+// - setConnection(null) hides the connection chip. It sits under the clock,
+//   clear of the bars and the fighters, and shows even before the first
+//   render(), like the notice line. hide() and reset() do not clear it: the
+//   page owns the connection and clears it itself.
+//
 // It needs dialogs.css for the shared kbd.cr-key, .cr-corner-tag and
 // .cr-visually-hidden classes, and base.css for the tokens.
 
@@ -50,8 +69,18 @@ const PRIORITY = Object.freeze({
 
 // The main line of the result and what the live region says for it, by the
 // ko event's method. Anything not listed (or no method) reads as a knockout.
-const METHOD_WORDS = { tko: 'TKO', submission: 'SUBMISSION', decision: 'DECISION' };
-const METHOD_SPOKEN = { tko: 'Technical knockout', submission: 'Submission', decision: 'Decision' };
+const METHOD_WORDS = {
+  tko: 'TKO', submission: 'SUBMISSION', decision: 'DECISION', forfeit: 'FORFEIT', 'no-contest': 'NO CONTEST',
+};
+const METHOD_SPOKEN = {
+  tko: 'Technical knockout', submission: 'Submission', decision: 'Decision', forfeit: 'Forfeit', 'no-contest': 'No contest',
+};
+
+// A tag beside the local player's display name, so their bar is easy to find
+// when it is on the right in an online match. It is its own element next to
+// the corner tag, not part of the name, so a narrow screen shortens the name
+// and never cuts the tag.
+const YOU_MARK = 'You';
 
 const CORNERS = [
   { side: 'red', tag: 'RED' },
@@ -74,6 +103,8 @@ function buildBar({ side, tag }) {
   const root = el('div', `cr-bar cr-bar-${side}`);
   const name = el('div', 'cr-bar-name');
   const corner = el('span', `cr-corner-tag cr-${side} cr-bar-tag`, tag);
+  const you = el('span', 'cr-bar-you', YOU_MARK);
+  you.hidden = true;
   // One text run after the tag, so a narrow screen can cut it with an
   // ellipsis as a whole.
   const text = el('span', 'cr-bar-text');
@@ -81,7 +112,7 @@ function buildBar({ side, tag }) {
   const label = el('span', 'cr-bar-label');
   const stats = el('span', 'cr-bar-stats');
   text.append(who, label, stats);
-  name.append(corner, text);
+  name.append(corner, you, text);
 
   const track = el('div', 'cr-bar-track');
   const ghost = el('div', 'cr-bar-ghost');
@@ -95,9 +126,9 @@ function buildBar({ side, tag }) {
 
   root.append(name, track, stamina);
   return {
-    root, who, label, stats, ghost, fill, stamina, sfill, lost,
+    root, who, you, label, stats, ghost, fill, stamina, sfill, lost,
     // What is on screen now, so render() can skip values that did not change.
-    name: null, labelText: null, statsText: null,
+    name: null, labelText: null, statsText: null, isYou: null,
     health: null, energy: null, lostShare: null, tired: null,
   };
 }
@@ -115,6 +146,21 @@ export function createHud(parent) {
   const timeLine = el('div', 'cr-hud-time');
   clock.append(roundLine, timeLine);
   top.append(bars[0].root, clock, bars[1].root);
+
+  // The connection chip under the clock. It is a status line of its own, so
+  // it is kept out of the aria-hidden top row. `spoken` holds what a screen
+  // reader hears; it only changes when the page says something new, so a
+  // countdown on screen does not get read out every second.
+  const connection = el('div', 'cr-hud-conn');
+  connection.hidden = true;
+  const connectionText = el('span', 'cr-hud-conn-text');
+  connectionText.setAttribute('aria-hidden', 'true');
+  const connectionSpoken = el('span', 'cr-visually-hidden');
+  connectionSpoken.setAttribute('role', 'status');
+  connection.append(connectionText);
+
+  const head = el('div', 'cr-hud-head');
+  head.append(top, connection);
 
   const message = el('div', 'cr-hud-msg');
   message.setAttribute('aria-hidden', 'true');
@@ -137,13 +183,14 @@ export function createHud(parent) {
   prompts.hidden = true;
   bottom.append(notice, prompts);
 
-  element.append(top, message, bottom, live);
+  element.append(head, message, bottom, live, connectionSpoken);
   parent.append(element);
 
   // ---- What is on screen now ----
   const shown = {
     live: false, over: false, paused: false, clock: false, round: null, time: null,
     main: '', sub: '', cells: -1, tone: '', notice: '', prompts: '',
+    connection: '', connectionLevel: '', connectionSpoken: '',
   };
 
   // ---- Message state ----
@@ -167,8 +214,12 @@ export function createHud(parent) {
   let saidEnd = false;
   let announceTimer = 0;
 
-  // Labels the page gave, by corner. A label from getState() is the fallback.
+  // Labels the page gave, by fight index. A label from getState() is the fallback.
   let labels = ['', ''];
+  // Display names the page gave, by fight index; empty means the name in getState().
+  let names = ['', ''];
+  // The bar each fight index is drawn in. Offline index 0 is red on the left.
+  let slots = [bars[0], bars[1]];
 
   function setLive() {
     const on = visible && hasState;
@@ -201,19 +252,25 @@ export function createHud(parent) {
   // The name a screen reader hears for a corner: the fighter's own name
   // ('You' or 'CPU'), which says whose turn it is to get up better than a
   // model label does. The label, then the corner, stand in when there is none.
+  // Online the bar shows a display name, so the local player (always index
+  // 0) is heard as 'you' through the page's names rather than the bar text.
   function spokenName(index) {
-    const bar = bars[index];
-    return bar.name || bar.labelText || CORNERS[index].tag.toLowerCase();
+    if (names[index]) return names[index];
+    const bar = slots[index];
+    return bar.name || bar.labelText || (bar === bars[0] ? CORNERS[0] : CORNERS[1]).tag.toLowerCase();
+  }
+
+  function isYou(index) {
+    if (names[0]) return index === 0;
+    return spokenName(index).toLowerCase() === 'you';
   }
 
   function announceDown(index) {
-    const name = spokenName(index);
-    announce(name.toLowerCase() === 'you' ? 'Knockdown, you are down' : `Knockdown, ${name} is down`);
+    announce(isYou(index) ? 'Knockdown, you are down' : `Knockdown, ${spokenName(index)} is down`);
   }
 
   function announceUp(index) {
-    const name = spokenName(index);
-    announce(name.toLowerCase() === 'you' ? 'You are back up' : `${name} is back up`);
+    announce(isYou(index) ? 'You are back up' : `${spokenName(index)} is back up`);
   }
 
   function announceEnd() {
@@ -247,7 +304,7 @@ export function createHud(parent) {
       }
     } else if (down) {
       main = String(downCount);
-      sub = downFighter === 0 ? 'MASH SPACE TO GET UP!' : 'CPU IS DOWN!';
+      sub = downFighter === 0 ? 'MASH SPACE TO GET UP!' : names[1] ? `${names[1].toUpperCase()} IS DOWN!` : 'CPU IS DOWN!';
       filled = downCells;
       tone = 'count';
     } else {
@@ -282,10 +339,15 @@ export function createHud(parent) {
   }
 
   function renderBar(bar, fighter, index) {
-    const name = cleanText(fighter.name);
+    const name = names[index] || cleanText(fighter.name);
     if (bar.name !== name) {
       bar.name = name;
       bar.who.textContent = name;
+    }
+    const isYouBar = index === 0 && Boolean(names[0]);
+    if (bar.isYou !== isYouBar) {
+      bar.isYou = isYouBar;
+      bar.you.hidden = !isYouBar;
     }
     // The module's own label names the fighter it actually shows (a pick that
     // failed to load is swapped for a default), so it wins over the menu's.
@@ -357,8 +419,8 @@ export function createHud(parent) {
       hasState = true;
       setLive();
     }
-    renderBar(bars[0], state.fighters[0], 0);
-    renderBar(bars[1], state.fighters[1], 1);
+    renderBar(slots[0], state.fighters[0], 0);
+    renderBar(slots[1], state.fighters[1], 1);
     renderClock(state);
 
     over = state.phase === 'over';
@@ -480,12 +542,67 @@ export function createHud(parent) {
     prompts.hidden = parts.length === 0;
   }
 
-  // labels: [redLabel, blueLabel], e.g. the model names from the roster.
-  // A missing or empty label falls back to the one in getState(), if any.
+  // labels: [label0, label1] by fight index, e.g. the model names from the
+  // roster. Offline index 0 is red and 1 is blue; setCorners can swap the
+  // bars, and the labels follow their fighters. A missing or empty label falls
+  // back to the one in getState(), if any.
   function setFighterLabels(list) {
     const next = Array.isArray(list) ? list : [];
     labels = [cleanText(next[0]), cleanText(next[1])];
     // The bars pick these up on the next render(); nothing to write until then.
+  }
+
+  // names: [name0, name1] by fight index, or null to use the names in
+  // getState() ('You' and 'CPU' offline).
+  function setFighterNames(list) {
+    const next = Array.isArray(list) ? list : [];
+    names = [cleanText(next[0]), cleanText(next[1])];
+    // Picked up by the next render(), like the labels.
+  }
+
+  // corners: the corner of fight index 0 and 1, ['red', 'blue'] (the default)
+  // or ['blue', 'red']. Anything else is read as the default.
+  function setCorners(corners) {
+    const swapped = Array.isArray(corners) && corners[0] === 'blue' && corners[1] === 'red';
+    const next = swapped ? [bars[1], bars[0]] : [bars[0], bars[1]];
+    if (next[0] === slots[0]) return;
+    slots = next;
+    // Each bar now shows the other fighter: forget what it showed, so the
+    // next render() writes everything. Call it before the fight starts; the
+    // ghost would otherwise slide across from the other fighter's health.
+    for (const bar of bars) {
+      bar.name = null;
+      bar.isYou = null;
+      bar.labelText = null;
+      bar.statsText = null;
+      bar.health = null;
+      bar.energy = null;
+      bar.lostShare = null;
+      bar.tired = null;
+    }
+  }
+
+  // value: null to hide the chip, or { level: 'warn' | 'bad' | 'good', text, spoken? }.
+  // 'good' is for a short all-clear ('Rook is back') before the chip goes.
+  // `spoken` is what a screen reader hears; without it, `text` is used. Give
+  // a steady `spoken` ('Opponent reconnecting') when `text` counts down.
+  function setConnection(value) {
+    const text = value ? cleanText(value.text) : '';
+    const level = text ? (['bad', 'good'].includes(value.level) ? value.level : 'warn') : '';
+    const spoken = text ? cleanText(value.spoken) || text : '';
+    if (shown.connection !== text) {
+      shown.connection = text;
+      connectionText.textContent = text;
+      connection.hidden = text === '';
+    }
+    if (shown.connectionLevel !== level) {
+      shown.connectionLevel = level;
+      connection.dataset.level = level;
+    }
+    if (shown.connectionSpoken !== spoken) {
+      shown.connectionSpoken = spoken;
+      connectionSpoken.textContent = spoken;
+    }
   }
 
   function setPaused(value) {
@@ -534,6 +651,9 @@ export function createHud(parent) {
     setNotice,
     setPrompts,
     setFighterLabels,
+    setFighterNames,
+    setCorners,
+    setConnection,
     setPaused,
   };
 }
