@@ -1,7 +1,9 @@
 // Canvas artwork for the cage: the mat, the LED boards round the platform
 // edge, the platform skirt and steps, the marks printed on the pads and the
-// chain link. Everything is drawn at load time and every mark is original
-// Cage Rivals art.
+// chain link. Everything is drawn at load time. The Cage Rivals marks are
+// original; the sponsor marks on the mat (LOSI, XTAL, Prism Chat, Brawl Ultra)
+// are drawn here after artwork the project's operator supplied, see
+// docs/CREDITS.md.
 
 import * as THREE from 'three';
 
@@ -168,12 +170,287 @@ function drawMark(g, kind, u, c) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Sponsor marks on the mat. Each is drawn centred on the origin at `u` pixels
+// per metre and fits the same 2.5 m by 0.55 m box as the Cage Rivals marks.
+
+const SPONSOR = {
+  xtal: '#121212',
+  prism: '#0a3cd2',
+  brawlInk: '#0e1a3e',
+  brawlRed: '#e01b24',
+  losiPink: '#ff14b4',
+  losiDeep: '#9c0a73',
+};
+
+// A hexagon with a pointed top, as a path.
+function hexPath(g, x, y, r) {
+  g.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 3;
+    if (k === 0) g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    else g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  g.closePath();
+}
+
+// XTAL: an X of two chevrons inside a hexagon outline, with the word beside it.
+function drawXtal(g, u) {
+  const r = 0.25 * u;
+  const size = 0.4 * u;
+  const word = Math.min(widthOf(g, 'XTAL', size), 1.6 * u);
+  const total = 2 * r + 0.14 * u + word;
+  const cx = -total / 2 + r;
+  g.save();
+  g.strokeStyle = SPONSOR.xtal;
+  g.fillStyle = SPONSOR.xtal;
+  g.lineWidth = r * 0.12;
+  g.lineJoin = 'round';
+  hexPath(g, cx, 0, r);
+  g.stroke();
+  // The X: a left chevron pointing right, and a right arm split in two.
+  const s = r * 0.52;
+  g.beginPath();
+  g.moveTo(cx - s, -s * 0.85);
+  g.lineTo(cx - s * 0.45, -s * 0.85);
+  g.lineTo(cx + s * 0.12, 0);
+  g.lineTo(cx - s * 0.45, s * 0.85);
+  g.lineTo(cx - s, s * 0.85);
+  g.lineTo(cx - s * 0.42, 0);
+  g.closePath();
+  g.fill();
+  for (const dir of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(cx + s, dir * s * 0.85);
+    g.lineTo(cx + s * 0.45, dir * s * 0.85);
+    g.lineTo(cx + s * 0.02, dir * s * 0.1);
+    g.lineTo(cx + s * 0.3, dir * s * 0.02);
+    g.closePath();
+    g.fill();
+  }
+  label(g, 'XTAL', cx + r + 0.14 * u, 0, size, { maxWidth: word, align: 'left' });
+  g.restore();
+}
+
+// Prism Chat: a speech bubble with three lines, then the name in slanted capitals.
+function drawPrism(g, u) {
+  const h = 0.42 * u;
+  const w = h * 1.2;
+  const size = 0.36 * u;
+  const word = Math.min(widthOf(g, 'PRISM CHAT', size, true), 2.5 * u - w - 0.1 * u);
+  const total = w + 0.1 * u + word;
+  const x = -total / 2;
+  g.save();
+  g.fillStyle = SPONSOR.prism;
+  roundRect(g, x, -h / 2, w, h * 0.82, h * 0.22);
+  g.fill();
+  g.beginPath();
+  g.moveTo(x + w * 0.12, h * 0.25);
+  g.lineTo(x + w * 0.08, h / 2);
+  g.lineTo(x + w * 0.42, h * 0.3);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#ffffff';
+  for (let i = 0; i < 3; i++) {
+    roundRect(g, x + w * 0.2, -h * 0.34 + i * h * 0.19, w * 0.6, h * 0.1, h * 0.05);
+    g.fill();
+  }
+  g.fillStyle = SPONSOR.prism;
+  label(g, 'PRISM CHAT', x + w + 0.1 * u, 0, size, { maxWidth: word, align: 'left', italic: true });
+  g.restore();
+}
+
+// Brawl Ultra: BRAWL in heavy slanted capitals, ULTRA spaced out under it,
+// and a red slash beside them.
+function drawBrawl(g, u) {
+  g.save();
+  g.fillStyle = SPONSOR.brawlInk;
+  const top = label(g, 'BRAWL', -0.12 * u, -0.08 * u, 0.4 * u, { maxWidth: 1.9 * u, italic: true });
+  g.font = `900 ${0.13 * u}px ${FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const letters = 'ULTRA';
+  const span = top.width * 0.6;
+  for (let i = 0; i < letters.length; i++) {
+    g.fillText(letters[i], -0.12 * u - span / 2 + (i * span) / (letters.length - 1), 0.2 * u);
+  }
+  g.fillStyle = SPONSOR.brawlRed;
+  const x = -0.12 * u + top.width / 2 + 0.1 * u;
+  g.beginPath();
+  g.moveTo(x + 0.16 * u, -0.27 * u);
+  g.lineTo(x + 0.19 * u, -0.27 * u);
+  g.lineTo(x + 0.02 * u, 0.27 * u);
+  g.lineTo(x - 0.01 * u, 0.27 * u);
+  g.closePath();
+  g.fill();
+  g.restore();
+}
+
+// A five-petal flower, for the pattern on the can.
+function flower(g, x, y, r) {
+  for (let k = 0; k < 5; k++) {
+    const a = (k * Math.PI * 2) / 5;
+    g.beginPath();
+    g.ellipse(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * 0.5, r * 0.32, a, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// A palm frond: a curved stem with leaves along it.
+function frond(g, x, y, length, angle, width) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  g.lineWidth = width * 0.12;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.quadraticCurveTo(length * 0.5, -length * 0.08, length, 0);
+  g.stroke();
+  for (let i = 1; i < 9; i++) {
+    const t = i / 9;
+    const px = length * t;
+    const py = -length * 0.08 * 4 * t * (1 - t);
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px + width * 0.35, py + side * width * (1 - t * 0.6));
+      g.lineTo(px + width * 0.12, py);
+      g.closePath();
+      g.fill();
+    }
+  }
+  g.restore();
+}
+
+// The LOSI energy drink can, standing upright: a pink can with a palm and
+// hibiscus print, the name in slanted black capitals down its face, a white
+// lightning bolt through the O, and ENERGY DRINK at the foot. `w` and `h` are
+// the can's size in pixels.
+function drawLosiCan(g, w, h) {
+  g.save();
+  const x = -w / 2;
+  const y = -h / 2;
+  const rim = h * 0.035;
+  // Body, shaded like a cylinder.
+  const body = g.createLinearGradient(x, 0, x + w, 0);
+  body.addColorStop(0, '#b80c82');
+  body.addColorStop(0.18, SPONSOR.losiPink);
+  body.addColorStop(0.55, '#ff3cc4');
+  body.addColorStop(0.85, SPONSOR.losiPink);
+  body.addColorStop(1, '#a00a72');
+  g.fillStyle = body;
+  roundRect(g, x, y + rim, w, h - 2 * rim, w * 0.06);
+  g.fill();
+  g.save();
+  roundRect(g, x, y + rim, w, h - 2 * rim, w * 0.06);
+  g.clip();
+  // Print: darker magenta fronds and flowers.
+  g.fillStyle = 'rgba(120, 8, 90, 0.55)';
+  g.strokeStyle = 'rgba(120, 8, 90, 0.55)';
+  const rand = seeded(11);
+  for (let i = 0; i < 6; i++) {
+    const fx = x + rand() * w;
+    const fy = y + rim + rand() * (h - 2 * rim);
+    frond(g, fx, fy, w * (0.35 + rand() * 0.25), rand() * Math.PI * 2, w * 0.06);
+  }
+  for (const [fx, fy] of [[0.22, 0.17], [0.8, 0.36], [0.2, 0.6], [0.78, 0.82]]) {
+    flower(g, x + fx * w, y + fy * h, w * 0.13);
+  }
+  // LOSI, one slanted letter under the next, drifting left down the can.
+  g.fillStyle = '#0b0b0b';
+  const letters = ['L', 'O', 'S', 'I'];
+  const step = (h * 0.74) / letters.length;
+  const size = step * 1.12;
+  letters.forEach((letter, i) => {
+    const ly = y + h * 0.13 + step * (i + 0.5);
+    const lx = w * (0.08 - i * 0.06);
+    g.save();
+    g.translate(lx, ly);
+    // Wide, heavy and slanted, as on the can.
+    g.transform(1.45, 0, -0.3, 1, 0, 0);
+    g.font = `900 ${size}px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(letter, 0, 0);
+    g.restore();
+  });
+  // Lightning bolt across the O.
+  const by = y + h * 0.13 + step * 1.5;
+  g.save();
+  g.translate(w * 0.02, by);
+  g.rotate(-0.42);
+  const b = w * 0.56;
+  g.beginPath();
+  g.moveTo(-b, b * 0.2);
+  g.lineTo(-b * 0.02, -b * 0.12);
+  g.lineTo(b * 0.02, b * 0.02);
+  g.lineTo(b, -b * 0.22);
+  g.lineTo(b * 0.02, b * 0.14);
+  g.lineTo(-b * 0.02, 0);
+  g.closePath();
+  g.fillStyle = SPONSOR.losiPink;
+  g.fill();
+  g.lineWidth = w * 0.025;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  g.restore();
+  // ENERGY DRINK along the foot.
+  g.fillStyle = '#0b0b0b';
+  label(g, 'ENERGY DRINK', 0, y + h * 0.915, h * 0.04, { maxWidth: w * 0.78 });
+  g.restore();
+  // Silver rims top and bottom.
+  for (const ry of [y, y + h - rim * 1.4]) {
+    const metal = g.createLinearGradient(x, 0, x + w, 0);
+    metal.addColorStop(0, '#8d9096');
+    metal.addColorStop(0.5, '#e4e6ea');
+    metal.addColorStop(1, '#8d9096');
+    g.fillStyle = metal;
+    roundRect(g, x + w * 0.04, ry, w * 0.92, rim * 1.4, rim * 0.6);
+    g.fill();
+  }
+  g.restore();
+}
+
+// The operator's sponsor artwork (assets/textures/arena/sponsors), loaded
+// once and shared. Each file that fails to load is left out with a warning,
+// and the mat keeps the drawn version of that mark.
+const SPONSOR_FILES = { losi: 'losi-can.png', xtal: 'xtal.png', prism: 'prism-chat.png', brawl: 'brawl-ultra.png' };
+let sponsorArt = null;
+function loadSponsorArt() {
+  if (sponsorArt) return sponsorArt;
+  if (typeof Image === 'undefined') return (sponsorArt = Promise.resolve({}));
+  sponsorArt = Promise.all(Object.entries(SPONSOR_FILES).map(([key, file]) => new Promise((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => resolve([key, image]);
+    image.onerror = () => {
+      console.warn(`[arena] sponsor artwork ${file} did not load; the drawn mark stays`);
+      resolve([key, null]);
+    };
+    image.src = new URL(`../../assets/textures/arena/sponsors/${file}`, import.meta.url).href;
+  }))).then(Object.fromEntries);
+  return sponsorArt;
+}
+
+// Draws an image centred on the origin, as large as fits `maxW` by `maxH`.
+function placeImage(g, image, maxW, maxH) {
+  const scale = Math.min(maxW / image.naturalWidth, maxH / image.naturalHeight);
+  const w = image.naturalWidth * scale;
+  const h = image.naturalHeight * scale;
+  g.drawImage(image, -w / 2, -h / 2, w, h);
+}
+
 // ---------------------------------------------------------------------------
 // Mat
 
 // The fight surface, seen from above: canvas right is +X and canvas top is
 // -Z, so the centre mark reads upright from the main camera side (+Z).
 // `layout` is { span, redFlat, blueFlat } with span in metres.
+// Inner octagon line, metres from the centre to a flat: about half the way
+// to the fence, as on a broadcast mat.
+const INNER = 2.4;
+
 export function matArt(brand, layout) {
   const size = 2048;
   const [canvas, g] = canvasOf(size, size);
@@ -183,96 +460,119 @@ export function matArt(brand, layout) {
     main: hex(brand.ink), reverse: '#f1efe8', left: hex(brand.red), right: hex(brand.blue), accent: hex(brand.gold),
   };
 
-  g.fillStyle = '#dcd9cf';
-  g.fillRect(0, 0, size, size);
+  // Draws the whole mat; `images` holds the sponsor artwork that has loaded.
+  const paint = (images) => {
+    g.fillStyle = '#dcd9cf';
+    g.fillRect(0, 0, size, size);
 
-  // Faint scuffs, so the canvas does not look like a flat fill.
-  const rand = seeded(5);
-  for (let i = 0; i < 110; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = (0.2 + rand() * 0.7) * u;
-    const tone = rand() < 0.7 ? '74,70,60' : '255,254,248';
-    const shade = g.createRadialGradient(x, y, 0, x, y, r);
-    shade.addColorStop(0, `rgba(${tone},0.055)`);
-    shade.addColorStop(1, `rgba(${tone},0)`);
-    g.fillStyle = shade;
-    g.fillRect(x - r, y - r, 2 * r, 2 * r);
-  }
+    // Faint scuffs, so the canvas does not look like a flat fill.
+    const rand = seeded(5);
+    for (let i = 0; i < 110; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = (0.2 + rand() * 0.7) * u;
+      const tone = rand() < 0.7 ? '74,70,60' : '255,254,248';
+      const shade = g.createRadialGradient(x, y, 0, x, y, r);
+      shade.addColorStop(0, `rgba(${tone},0.055)`);
+      shade.addColorStop(1, `rgba(${tone},0)`);
+      g.fillStyle = shade;
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
 
-  // Runs `draw` at a point `radius` metres out on a flat. The artwork lies
-  // along the fence with its top toward the centre of the mat, except on the
-  // far side from the main cameras (-Z), where it is turned round so that the
-  // whole mat reads the right way up on a broadcast shot.
-  const onFlat = (flat, radius, draw) => {
-    const angle = (flat * Math.PI) / 4;
+    // Runs `draw` at a point `radius` metres out on a flat. The artwork lies
+    // along the fence with its top toward the centre of the mat, except on the
+    // far side from the main cameras (-Z), where it is turned round so that the
+    // whole mat reads the right way up on a broadcast shot.
+    const onFlat = (flat, radius, draw) => {
+      const angle = (flat * Math.PI) / 4;
+      g.save();
+      g.translate(mid, mid);
+      g.rotate(angle);
+      g.translate(radius * u, 0);
+      g.rotate(Math.sin(angle) < -0.1 ? Math.PI / 2 : -Math.PI / 2);
+      draw();
+      g.restore();
+    };
+
+    // Coloured zone in front of each corner, from the inner line to the fence.
+    const zoneInner = 3.5;
+    const zone = (flat, colour, text) => {
+      g.save();
+      g.translate(mid, mid);
+      g.rotate((flat * Math.PI) / 4);
+      const half = (r) => r * Math.tan(Math.PI / 8) - 0.16;
+      const r0 = zoneInner;
+      const r1 = layout.span / 2 + 0.1;
+      g.fillStyle = colour;
+      g.beginPath();
+      g.moveTo(r0 * u, -half(r0) * u);
+      g.lineTo(r1 * u, -half(r1) * u);
+      g.lineTo(r1 * u, half(r1) * u);
+      g.lineTo(r0 * u, half(r0) * u);
+      g.closePath();
+      g.fill();
+      g.restore();
+      onFlat(flat, 3.98, () => {
+        g.fillStyle = colours.reverse;
+        label(g, text, 0, 0, 0.3 * u, { maxWidth: 2.3 * u });
+        g.fillRect(-1.15 * u, 0.24 * u, 2.3 * u, 0.03 * u);
+      });
+    };
+    zone(layout.redFlat, colours.left, 'RED CORNER');
+    zone(layout.blueFlat, colours.right, 'BLUE CORNER');
+
+    // Inner octagon: a heavy line with a fine one outside it.
+    g.strokeStyle = colours.main;
+    g.lineJoin = 'miter';
+    g.lineWidth = 0.075 * u;
+    octagonPath(g, mid, mid, INNER * u);
+    g.stroke();
+    g.lineWidth = 0.02 * u;
+    octagonPath(g, mid, mid, (INNER + 0.15) * u);
+    g.stroke();
+
+    // Centre: the LOSI can standing upright, with the Cage Rivals wordmark
+    // above it, the way a title sponsor's product sits under the league logo.
+    // Canvas top is -Z, so both read upright from the main camera side (+Z).
     g.save();
-    g.translate(mid, mid);
-    g.rotate(angle);
-    g.translate(radius * u, 0);
-    g.rotate(Math.sin(angle) < -0.1 ? Math.PI / 2 : -Math.PI / 2);
-    draw();
+    g.translate(mid, mid - 1.62 * u);
+    drawMark(g, 'wordmark', u * 0.75, colours);
     g.restore();
+    g.save();
+    g.translate(mid, mid + 0.42 * u);
+    if (images.losi) placeImage(g, images.losi, 1.6 * u, 3.2 * u);
+    else drawLosiCan(g, 1.33 * u, 3.2 * u);
+    g.restore();
+
+    // Sponsor marks in the band between the inner line and the fence, one per
+    // side, each sponsor twice. The corner flats keep their red and blue zones.
+    // The operator's artwork is used when it has loaded, sized to the band
+    // (up to 2.5 m along the fence and 0.85 m deep); the drawn version stands in until then.
+    const band = [['xtal', drawXtal], ['prism', drawPrism], ['brawl', drawBrawl]];
+    let next = 0;
+    for (let flat = 0; flat < 8; flat++) {
+      if (flat === layout.redFlat || flat === layout.blueFlat) continue;
+      const [key, draw] = band[next++ % band.length];
+      // XTAL is square, so it gets the band's full depth (about 1.05 m) to read as large as the wide marks.
+      // Centred 3.55 m out, so even the tallest mark stays clear of the fence pads (which cover from about 4.35 m).
+      const deep = key === 'xtal' ? 0.95 : 0.85;
+      onFlat(flat, 3.55, () => (images[key] ? placeImage(g, images[key], 2.5 * u, deep * u) : draw(g, u)));
+    }
+    // RIVALS TV sits inside the line, either side of the can.
+    for (const flat of [0, 4]) onFlat(flat, INNER - 0.62, () => drawMark(g, 'rivalsTv', u * 0.8, colours));
+
   };
 
-  // Coloured zone in front of each corner, from the inner line to the fence.
-  const zoneInner = 3.5;
-  const zone = (flat, colour, text) => {
-    g.save();
-    g.translate(mid, mid);
-    g.rotate((flat * Math.PI) / 4);
-    const half = (r) => r * Math.tan(Math.PI / 8) - 0.16;
-    const r0 = zoneInner;
-    const r1 = layout.span / 2 + 0.1;
-    g.fillStyle = colour;
-    g.beginPath();
-    g.moveTo(r0 * u, -half(r0) * u);
-    g.lineTo(r1 * u, -half(r1) * u);
-    g.lineTo(r1 * u, half(r1) * u);
-    g.lineTo(r0 * u, half(r0) * u);
-    g.closePath();
-    g.fill();
-    g.restore();
-    onFlat(flat, 3.98, () => {
-      g.fillStyle = colours.reverse;
-      label(g, text, 0, 0, 0.3 * u, { maxWidth: 2.3 * u });
-      g.fillRect(-1.15 * u, 0.24 * u, 2.3 * u, 0.03 * u);
-    });
-  };
-  zone(layout.redFlat, colours.left, 'RED CORNER');
-  zone(layout.blueFlat, colours.right, 'BLUE CORNER');
-
-  // Inner octagon: a heavy line with a fine one outside it.
-  g.strokeStyle = colours.main;
-  g.lineJoin = 'miter';
-  g.lineWidth = 0.075 * u;
-  octagonPath(g, mid, mid, 3.25 * u);
-  g.stroke();
-  g.lineWidth = 0.02 * u;
-  octagonPath(g, mid, mid, 3.4 * u);
-  g.stroke();
-
-  // Centre mark.
-  drawEmblem(g, mid, mid - 0.62 * u, 0.98 * u, colours.left, colours.right, colours.main);
-  g.fillStyle = colours.main;
-  const word = label(g, 'CAGE RIVALS', mid, mid + 0.86 * u, 0.6 * u, { maxWidth: 3.9 * u });
-  g.fillStyle = colours.accent;
-  g.fillRect(mid - word.width / 2, mid + 1.22 * u, word.width, 0.045 * u);
-  g.fillStyle = colours.main;
-  label(g, 'FIGHT NIGHT', mid, mid + 1.46 * u, 0.2 * u, { italic: true });
-
-  // Marks in the band between the inner line and the fence, one per side,
-  // and two more inside the line.
-  const band = ['fightNight', 'mainEvent', 'wordmark'];
-  let next = 0;
-  for (let flat = 0; flat < 8; flat++) {
-    if (flat === layout.redFlat || flat === layout.blueFlat) continue;
-    const kind = band[next++ % band.length];
-    onFlat(flat, 3.98, () => drawMark(g, kind, u, colours));
-  }
-  for (const flat of [0, 4]) onFlat(flat, 2.66, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
-
-  return toTexture(canvas);
+  paint({});
+  const texture = toTexture(canvas);
+  // The sponsor artwork arrives a moment later; the mat is drawn again with it.
+  loadSponsorArt().then((images) => {
+    if (Object.values(images).some(Boolean)) {
+      paint(images);
+      texture.needsUpdate = true;
+    }
+  });
+  return texture;
 }
 
 // ---------------------------------------------------------------------------

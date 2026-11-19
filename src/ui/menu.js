@@ -1,14 +1,18 @@
-// The fighter select menu: the title, one panel per corner with six pickers
-// each, the FIGHT button and the arena tour button. It builds its own DOM
-// inside the parent it is given and knows nothing about the 3D scene.
+// The main menu, in two views inside one element. HOME has the title, a
+// one-line matchup, the FIGHT button and the way to everything else (choose
+// fighters, arena tour, controls, settings). SETUP has one panel per corner
+// with the pickers the fight module uses. It builds its own DOM inside the
+// parent it is given and knows nothing about the 3D scene.
 //
 //   const menu = createMenu(document.getElementById('ui'), roster);
 //   menu.onFight((choices) => startFight(choices));   // choices = [red, blue]
 //   menu.onTour(() => showTour());
+//   menu.onSettings((button) => settings.open(button));
+//   menu.show();                                       // opens on HOME
 
 const CORNERS = [
-  { key: 'red', title: 'You (red corner)' },
-  { key: 'blue', title: 'CPU (blue corner)' },
+  { key: 'red', tag: 'Red', title: 'Red corner', who: 'You' },
+  { key: 'blue', tag: 'Blue', title: 'Blue corner', who: 'CPU' },
 ];
 
 // One entry per picker, in the order they are shown. `options(roster)` returns
@@ -22,8 +26,8 @@ const PICKERS = [
   { key: 'gloves', label: 'Gloves', options: (r) => Object.entries(r.colors ?? {}), swatch: true },
 ];
 
-const FIGHT_LABEL = 'FIGHT';
-const TOUR_LABEL = 'Look around the arena';
+const FIGHT_LABEL = 'Fight';
+const TOUR_LABEL = 'Arena tour';
 const COLOUR = /^#[0-9a-f]{3,8}$/i;
 
 // Each menu on the page gets its own number so label and select ids never clash.
@@ -36,35 +40,133 @@ function el(tag, className, text) {
   return node;
 }
 
+function button(className, text) {
+  const node = el('button', `cr-btn ${className}`, text);
+  node.type = 'button';
+  return node;
+}
+
+// A set of listeners behind one on...(cb) method, which hands back the
+// function that removes the listener again.
+function channel() {
+  const listeners = new Set();
+  return {
+    add(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    // A copy, so a listener that unsubscribes itself does not skip the next one.
+    emit(...args) {
+      for (const listener of [...listeners]) listener(...args);
+    },
+  };
+}
+
+// The pickers to build: the ones the roster lists in `pickers` (all six when
+// it lists none), minus any whose option list is empty, since an empty select
+// would only show a blank box.
+function pickersFor(roster) {
+  const wanted = Array.isArray(roster.pickers) ? new Set(roster.pickers) : null;
+  return PICKERS
+    .filter((picker) => !wanted || wanted.has(picker.key))
+    .map((picker) => ({ ...picker, list: picker.options(roster) }))
+    .filter((picker) => picker.list.length > 0);
+}
+
+// The message under a FIGHT button, with an optional Try again. Each view has
+// its own so the message always sits beside the button the player can see.
+function errorBlock() {
+  const box = el('div', 'cr-menu-error');
+  box.hidden = true;
+  const text = el('p', 'cr-menu-error-text');
+  text.setAttribute('role', 'alert');
+  const retry = button('cr-menu-retry', 'Try again');
+  retry.hidden = true;
+  box.append(text, retry);
+  return { box, text, retry };
+}
+
 export function createMenu(parent, roster) {
   const uid = `cr-menu-${++menuCount}`;
-  const fightListeners = new Set();
-  const tourListeners = new Set();
-  const selects = [];   // [corner index][picker key] -> <select>
+  const fightChannel = channel();
+  const tourChannel = channel();
+  const settingsChannel = channel();
+  const controlsChannel = channel();
+  const retryChannel = channel();
+  const pickers = pickersFor(roster);
+  const selects = [];   // [corner index][picker key] -> <select>, shown pickers only
   const allSelects = [];
+  const actionButtons = [];
+  const fightButtons = [];
+  const errors = {};
+
+  // Model ids to the names the roster gives them, for the matchup line.
+  const modelNames = new Map(PICKERS[0].options(roster).map(([text, value]) => [String(value), text]));
 
   const element = el('div', 'cr-menu');
   element.hidden = true;
   element.setAttribute('role', 'region');
   element.setAttribute('aria-labelledby', `${uid}-title`);
 
-  const inner = el('div', 'cr-menu-inner');
+  // ---- HOME ----
+
+  const home = el('div', 'cr-menu-view cr-menu-home');
   const kicker = el('p', 'cr-menu-kicker');
-  kicker.append(el('span', '', 'FIGHT NIGHT'), el('span', 'cr-menu-kicker-mark'), el('span', '', 'MAIN EVENT'));
+  kicker.append(el('span', '', 'Fight night'), el('span', 'cr-menu-kicker-mark'), el('span', '', 'Main event'));
+  kicker.children[1].setAttribute('aria-hidden', 'true');
   const title = el('h1', 'cr-menu-title', 'CAGE RIVALS');
   title.id = `${uid}-title`;
+
+  // 'RED Male 34 vs BLUE Male 45': the corner is named in text, not only by colour.
+  const matchup = el('p', 'cr-menu-matchup');
+  const matchupNames = CORNERS.map((corner, index) => {
+    const name = el('span', 'cr-menu-matchup-name');
+    if (index === 1) matchup.append(el('span', 'cr-menu-matchup-vs', 'vs'));
+    matchup.append(el('span', `cr-corner-tag cr-${corner.key}`, corner.tag), name);
+    return name;
+  });
+
+  const homePrimary = el('div', 'cr-menu-primary');
+  const homeFight = button('cr-btn-primary cr-menu-fight', FIGHT_LABEL);
+  errors.home = errorBlock();
+  homePrimary.append(homeFight, errors.home.box);
+
+  const links = el('div', 'cr-menu-links');
+  const chooseButton = button('cr-menu-link', 'Choose fighters');
+  const tourButton = button('cr-menu-link', TOUR_LABEL);
+  const controlsButton = button('cr-menu-link', 'Controls');
+  const settingsButton = button('cr-menu-link', 'Settings');
+  // With no pickers at all there is nothing to choose, so SETUP is never offered.
+  chooseButton.hidden = pickers.length === 0;
+  links.append(chooseButton, tourButton, controlsButton, settingsButton);
+
+  home.append(kicker, title, matchup, homePrimary, links);
+
+  // ---- SETUP ----
+
+  const setup = el('div', 'cr-menu-view cr-menu-setup');
+  setup.hidden = true;
+  const setupHead = el('div', 'cr-menu-setup-head');
+  const setupTitle = el('h2', 'cr-menu-setup-title', 'Choose fighters');
+  setupTitle.id = `${uid}-setup-title`;
+  // Focus lands straight on the first picker, past this heading, so the view
+  // carries the heading as its name and a screen reader still says where it is.
+  setup.setAttribute('role', 'group');
+  setup.setAttribute('aria-labelledby', setupTitle.id);
+  setupHead.append(el('p', 'cr-menu-kicker', 'Cage Rivals'), setupTitle);
 
   const corners = el('div', 'cr-menu-corners');
   CORNERS.forEach((corner, index) => {
     const defaults = roster.defaults?.[index] ?? {};
     const panel = el('section', `cr-corner cr-corner-${corner.key}`);
-    const heading = el('h2', 'cr-corner-title', corner.title);
+    const heading = el('h3', 'cr-corner-title');
+    heading.append(el('span', `cr-corner-tag cr-${corner.key}`, corner.title), el('span', 'cr-corner-who', ` · ${corner.who}`));
     heading.id = `${uid}-${corner.key}`;
     panel.setAttribute('aria-labelledby', heading.id);
     const fields = el('div', 'cr-corner-fields');
     const cornerSelects = {};
 
-    for (const picker of PICKERS) {
+    for (const picker of pickers) {
       const id = `${uid}-${corner.key}-${picker.key}`;
       const field = el('div', 'cr-field');
       const label = el('label', 'cr-field-label', picker.label);
@@ -73,12 +175,11 @@ export function createMenu(parent, roster) {
       select.id = id;
       select.name = `${corner.key}-${picker.key}`;
 
-      const options = picker.options(roster);
       const wanted = defaults[picker.key];
       // A default normally names the option's value; accept its text too.
-      const chosen = options.find(([, value]) => String(value) === String(wanted))
-        ?? options.find(([text]) => text === wanted);
-      for (const [text, value] of options) {
+      const chosen = picker.list.find(([, value]) => String(value) === String(wanted))
+        ?? picker.list.find(([text]) => text === wanted);
+      for (const [text, value] of picker.list) {
         select.add(new Option(text, String(value), false, chosen ? chosen[1] === value : false));
       }
 
@@ -91,6 +192,7 @@ export function createMenu(parent, roster) {
         label.append(swatch);
       }
 
+      select.addEventListener('change', updateMatchup);
       field.append(label, select);
       fields.append(field);
       cornerSelects[picker.key] = select;
@@ -107,39 +209,99 @@ export function createMenu(parent, roster) {
     }
   });
 
-  const actions = el('div', 'cr-menu-actions');
-  const fightButton = el('button', 'cr-btn cr-btn-fight', FIGHT_LABEL);
-  fightButton.type = 'button';
-  const tourButton = el('button', 'cr-btn cr-btn-tour', TOUR_LABEL);
-  tourButton.type = 'button';
-  actions.append(fightButton, tourButton);
+  const setupActions = el('div', 'cr-menu-setup-actions');
+  const setupFight = button('cr-btn-primary cr-menu-fight', FIGHT_LABEL);
+  const backButton = button('cr-menu-back', 'Back');
+  setupActions.append(setupFight, backButton);
+  errors.setup = errorBlock();
 
-  const error = el('p', 'cr-menu-error');
-  error.setAttribute('role', 'alert');
-  error.hidden = true;
+  setup.append(setupHead, corners, setupActions, errors.setup.box);
 
-  inner.append(kicker, title, corners, actions, error);
-  element.append(inner);
+  element.append(home, setup);
   parent.append(element);
 
+  fightButtons.push(homeFight, setupFight);
+  actionButtons.push(homeFight, setupFight, chooseButton, tourButton, controlsButton, settingsButton, backButton,
+    errors.home.retry, errors.setup.retry);
+
+  // Shown pickers come from their selects; the rest keep the roster's
+  // defaults, so a fight module gets the full shape it always got. Keys with
+  // no default are left out rather than set to undefined, because a module
+  // that spreads the choice over its defaults would lose the default.
   function getChoices() {
-    return selects.map((corner) => {
+    return CORNERS.map((corner, index) => {
+      const defaults = roster.defaults?.[index] ?? {};
       const choice = {};
-      for (const picker of PICKERS) choice[picker.key] = corner[picker.key].value;
+      for (const picker of PICKERS) {
+        const select = selects[index][picker.key];
+        const value = select ? select.value : defaults[picker.key];
+        if (value !== undefined) choice[picker.key] = value;
+      }
       return choice;
     });
   }
 
+  function updateMatchup() {
+    getChoices().forEach((choice, index) => {
+      const id = choice.model;
+      matchupNames[index].textContent = id === undefined ? CORNERS[index].who : (modelNames.get(String(id)) ?? String(id));
+    });
+  }
+  updateMatchup();
+
   let busy = false;
-  fightButton.addEventListener('click', () => {
+  let view = 'home';
+  let errorText = '';
+
+  function setView(next) {
+    view = next;
+    home.hidden = next !== 'home';
+    setup.hidden = next !== 'setup';
+    element.dataset.view = next;
+  }
+
+  // Shows the menu on `next` and moves focus to `target` when the view is new
+  // to the player; a call that changes nothing leaves focus where it is.
+  function reveal(next, target) {
+    const fresh = element.hidden || view !== next;
+    setView(next);
+    element.hidden = false;
+    if (!fresh) return;
+    element.scrollTop = 0;
+    // Always move focus, even while busy, or it would stay on a button in the
+    // view that was just hidden. Busy buttons only carry aria-disabled and can
+    // still take focus; a picker is truly disabled then, so use FIGHT instead.
+    const fallback = next === 'setup' ? setupFight : homeFight;
+    const landing = target && !target.disabled ? target : fallback;
+    landing.focus({ preventScroll: true });
+    // An error sits under the FIGHT button; bring it into view on a small screen.
+    if (errorText) errors[next].box.scrollIntoView({ block: 'nearest' });
+  }
+
+  function showHome() {
+    // Coming back from SETUP lands on the button that opened it.
+    const target = view === 'setup' && !chooseButton.hidden ? chooseButton : homeFight;
+    reveal('home', target);
+  }
+
+  function showSetup() {
+    reveal('setup', allSelects[0] ?? setupFight);
+  }
+
+  const guarded = (handler) => (event) => {
     if (busy) return;
-    const choices = getChoices();
-    for (const listener of fightListeners) listener(choices);
-  });
-  tourButton.addEventListener('click', () => {
-    if (busy) return;
-    for (const listener of tourListeners) listener();
-  });
+    handler(event);
+  };
+
+  for (const fight of fightButtons) fight.addEventListener('click', guarded(() => fightChannel.emit(getChoices())));
+  chooseButton.addEventListener('click', guarded(showSetup));
+  backButton.addEventListener('click', guarded(showHome));
+  tourButton.addEventListener('click', guarded(() => tourChannel.emit()));
+  // The button goes along so the dialog can hand focus back to it; Safari does
+  // not focus a button on click, so document.activeElement is not enough.
+  controlsButton.addEventListener('click', guarded(() => controlsChannel.emit(controlsButton)));
+  settingsButton.addEventListener('click', guarded(() => settingsChannel.emit(settingsButton)));
+  for (const { retry } of Object.values(errors)) retry.addEventListener('click', guarded(() => retryChannel.emit()));
 
   // Typing a letter in a picker jumps to the option that starts with it. Keep
   // those key presses inside the menu so the page does not also treat them as
@@ -152,13 +314,12 @@ export function createMenu(parent, roster) {
   return {
     element,
 
+    // Opens on HOME, except after a failed fight started from SETUP: then the
+    // player lands back on SETUP, next to the error and their picks.
     show() {
       if (!element.hidden) return;
-      element.hidden = false;
-      // Start on the FIGHT button so Enter or Space starts a fight right away.
-      if (!busy) fightButton.focus({ preventScroll: true });
-      // A load error sits under the buttons; bring it into view on a small screen.
-      if (!error.hidden) error.scrollIntoView({ block: 'nearest' });
+      const next = view === 'setup' && errorText ? 'setup' : 'home';
+      reveal(next, next === 'setup' ? setupFight : homeFight);
     },
 
     hide() {
@@ -167,37 +328,56 @@ export function createMenu(parent, roster) {
       element.hidden = true;
     },
 
+    // Both also show the menu when it is hidden. Selections are kept.
+    showHome,
+    showSetup,
+
+    // Whether the menu is on screen, and which view it is on (or was last on),
+    // so the page's key router can send Escape from SETUP back to HOME.
+    get isOpen() {
+      return !element.hidden;
+    },
+
+    get view() {
+      return view;
+    },
+
     // Returns [red, blue], each { model, height, weight, skin, shorts, gloves }.
     getChoices,
 
-    // While busy the buttons and pickers are locked and the FIGHT button shows
-    // `text` (for example 'LOADING...').
+    // While busy every action button and picker is locked and both FIGHT
+    // buttons show `text` (for example 'LOADING...') with a spinner. Buttons
+    // use aria-disabled rather than disabled so a focused one keeps focus.
     setBusy(isBusy, text) {
       busy = Boolean(isBusy);
-      fightButton.disabled = busy;
-      tourButton.disabled = busy;
+      for (const action of actionButtons) {
+        if (busy) action.setAttribute('aria-disabled', 'true');
+        else action.removeAttribute('aria-disabled');
+      }
       for (const select of allSelects) select.disabled = busy;
-      fightButton.textContent = busy && text ? text : FIGHT_LABEL;
-      if (busy) element.setAttribute('aria-busy', 'true');
-      else element.removeAttribute('aria-busy');
+      for (const fight of fightButtons) {
+        fight.textContent = busy && text ? String(text) : FIGHT_LABEL;
+        if (busy) fight.setAttribute('aria-busy', 'true');
+        else fight.removeAttribute('aria-busy');
+      }
     },
 
-    // Shows a line under the buttons. An empty text clears it.
-    setError(text) {
-      const message = text ? String(text) : '';
-      error.textContent = message;
-      error.hidden = message === '';
+    // Shows a line under the FIGHT button of each view. An empty text clears
+    // it. With retry, a Try again button fires the onRetry listeners.
+    setError(text, { retry = false } = {}) {
+      errorText = text ? String(text) : '';
+      for (const block of Object.values(errors)) {
+        block.text.textContent = errorText;
+        block.box.hidden = errorText === '';
+        block.retry.hidden = !(retry && errorText);
+      }
     },
 
-    // Both return a function that removes the listener again.
-    onFight(cb) {
-      fightListeners.add(cb);
-      return () => fightListeners.delete(cb);
-    },
-
-    onTour(cb) {
-      tourListeners.add(cb);
-      return () => tourListeners.delete(cb);
-    },
+    // Each returns a function that removes the listener again.
+    onFight: (cb) => fightChannel.add(cb),
+    onTour: (cb) => tourChannel.add(cb),
+    onSettings: (cb) => settingsChannel.add(cb),
+    onControls: (cb) => controlsChannel.add(cb),
+    onRetry: (cb) => retryChannel.add(cb),
   };
 }

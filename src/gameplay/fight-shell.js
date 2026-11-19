@@ -9,6 +9,23 @@ const PAGE_EVENTS = new Set(['start', 'exhausted', 'parry', 'check', 'takedown',
 
 const toChoice = f => ({ model: f.body, height: f.height, weight: f.weight, skin: SKINS[f.skinTone], shorts: f.shorts, gloves: f.gloves });
 
+// What the page's Controls panel and hints show: only keys that really do something here.
+export const controls = [
+  { keys: ['W', 'A', 'S', 'D'], action: 'Move' },
+  { keys: ['Shift'], action: 'Sprint (while moving)' },
+  { keys: ['Q'], action: 'Jab (Shift: lead hook, V: lead elbow, S: to the body)' },
+  { keys: ['E'], action: 'Cross (Shift: rear hook, V: rear elbow, S: to the body)' },
+  { keys: ['R'], action: 'Uppercut (Shift: overhand, V: knee, S: liver hook)' },
+  { keys: ['F'], action: 'Body kick (W: front kick, D: head kick, A: thigh kick, S: calf kick, Shift: spinning kick, V: lead knee)' },
+  { keys: ['C'], action: 'Takedown' },
+  { keys: ['Space'], action: 'Hold to guard, tap to parry; mash to get up when knocked down; skips the walk-in' },
+  { keys: ['Space', 'A'], action: 'Slip left (D: right, S: pull back, W: duck, F: check a leg kick)' },
+  { keys: ['O'], action: 'Practice dummy: still, block, slip, back up, off' },
+  { keys: ['B'], action: 'Camera style' },
+  { keys: ['M'], action: 'Sound on or off' },
+  { keys: ['H'], action: 'Show hitboxes' },
+];
+
 export const roster = {
   models: ROSTER.BODIES.map(b => ({ id: b, label: b })),
   skins: SKINS,
@@ -38,6 +55,7 @@ export function createFight({ scene, arena, fighters = roster.defaults, camera }
         getState: fight.getState,
         restart: fight.restart,
         dispose: fight.dispose,
+        setInputEnabled: fight.setInputEnabled,
         onEvent: cb => fight.onEvent(e => PAGE_EVENTS.has(e.type) && cb(e)),
       });
     };

@@ -11,7 +11,8 @@
 // or glove colours. The picked shorts colour becomes a band round the waist
 // so the two corners can be told apart.
 //
-// Keys (added in createFight, removed in dispose):
+// Keys (added in createFight, removed in dispose, and listed in `controls`
+// below for the page; setInputEnabled(false) turns them all off):
 //   W A S D   nudge the red fighter, relative to the camera
 //   Space     mash to get up when the red fighter is knocked down
 //   B         camera style: Tight, Medium, Wide        M   sound flag on or off
@@ -36,7 +37,10 @@ const MODEL_IDS = [
 // be swapped for another.
 const canBake = (id) => typeof id === 'string' && !id.includes('Killer');
 
+// Skin and gloves are not drawn, so the menu does not offer them. Their
+// tables stay so older callers that read them keep working.
 export const roster = {
+  pickers: ['model', 'height', 'weight', 'shorts'],
   models: MODEL_IDS.filter(canBake).map((id) => ({ id, label: id.replace('Character_', '').replaceAll('_', ' ') })),
   skins: { Light: '#f1c9a5', Tan: '#d6a173', Olive: '#b98a5e', Brown: '#8d5a3b', Dark: '#5a3825' },
   colors: {
@@ -49,6 +53,16 @@ export const roster = {
     { model: male(45), height: '1.80', weight: 'Middleweight', skin: '#8d5a3b', shorts: '#1d4fd6', gloves: '#e8e8e8' },
   ],
 };
+
+// Only what the keys below really do. There is no sound yet, so M only flips a flag.
+export const controls = Object.freeze([
+  Object.freeze({ keys: Object.freeze(['W', 'A', 'S', 'D']), action: 'Step (red fighter)' }),
+  Object.freeze({ keys: Object.freeze(['Space']), action: 'Get up when knocked down (mash)' }),
+  Object.freeze({ keys: Object.freeze(['B']), action: 'Camera style' }),
+  Object.freeze({ keys: Object.freeze(['M']), action: 'Sound on or off (no sound yet)' }),
+]);
+
+const labelOf = (id) => roster.models.find((model) => model.id === id)?.label ?? id;
 
 const NAMES = ['You', 'CPU'];
 const POSE = 'grips'; // the arena's standing pose with both hands held up in front
@@ -102,11 +116,13 @@ const ease = (t) => t * t * (3 - 2 * t);
 // over) > body mesh and waist band.
 async function buildFigure(choice, fallback, load) {
   let character = null;
+  let model = null;
   const ids = [...new Set([choice.model, fallback])].filter(canBake);
   if (ids[0] !== choice.model) console.info(`[standin] ${choice.model} cannot be posed on this branch, using ${fallback}`);
   for (const id of ids) {
     try {
       character = await load(id);
+      model = id;
       break;
     } catch (error) {
       console.warn(`[standin] ${id} did not load: ${error?.message ?? error}`);
@@ -144,7 +160,7 @@ async function buildFigure(choice, fallback, load) {
 
   const tilt = new THREE.Group().add(body, band);
   const root = new THREE.Group().add(tilt);
-  return { root, tilt, height, owned: [geometry, texture, body.material, band.geometry, band.material] };
+  return { root, tilt, height, model, owned: [geometry, texture, body.material, band.geometry, band.material] };
 }
 
 export async function createFight({ scene, arena, fighters: picks } = {}) {
@@ -168,9 +184,10 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
   // A direct child of the scene, so the arena leaves it out of its backdrop picture.
   scene.add(group);
 
-  // reset() fills in everything that changes during a fight.
+  // reset() fills in everything that changes during a fight. The label names
+  // the model really shown, which is the fallback when the pick did not load.
   const fighters = figures.map((figure, i) => ({
-    figure, name: NAMES[i], height: figure.height, mass: roster.weights[choices[i].weight]?.kg ?? 84,
+    figure, name: NAMES[i], label: labelOf(figure.model), height: figure.height, mass: roster.weights[choices[i].weight]?.kg ?? 84,
   }));
 
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.2, 400);
@@ -189,6 +206,7 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
   let muted = false;
   let started = false;
   let disposed = false;
+  let inputOn = true; // the page turns it off while a menu or dialog covers the fight
 
   const emit = (event) => { for (const cb of [...listeners]) cb(event); };
 
@@ -255,13 +273,14 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     emit({ type: 'knockdown', fighter: index });
   }
 
-  function knockOut(by, loser) {
+  // `method` is 'countout' when a knockdown count ran out, otherwise 'ko'.
+  function knockOut(by, loser, method = 'ko') {
     down = null;
     fighters[loser].fallen = true;
     winner = by;
     phase = 'ko';
     koLeft = KO_SECONDS;
-    emit({ type: 'ko', winner: by, loser });
+    emit({ type: 'ko', winner: by, loser, method });
   }
 
   function mash() {
@@ -284,7 +303,7 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       nextExchange = clock + 1.2;
       emit({ type: 'getUp', fighter: index });
     } else if (down.t >= KNOCKDOWN.count) {
-      knockOut(down.by, down.fighter);
+      knockOut(down.by, down.fighter, 'countout');
     }
   }
 
@@ -382,14 +401,21 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
 
   // ---- keys ----
   function onKeyDown(event) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // While input is off, and before the first update(), Space and the rest
+    // are left to the page and its menus.
+    if (!inputOn || !started || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === 'Space') {
+      // Only while there is something to mash for, so once the fight is
+      // decided Space still presses whatever button the page has focused.
+      if (phase !== 'fight' && phase !== 'knockdown') return;
       event.preventDefault();
       if (!event.repeat) mash();
       return;
     }
+    // Auto-repeat does not count: a key that was let go by setInputEnabled or
+    // a lost focus walks again only when it is pressed again.
+    if (event.repeat) return;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) held.add(event.code);
-    if (event.repeat || !started) return;
     if (event.code === 'KeyB') {
       const styles = Object.keys(CAMERA_STYLES);
       style = styles[(styles.indexOf(style) + 1) % styles.length];
@@ -399,7 +425,8 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       emit({ type: 'mute', muted });
     }
   }
-  const listening = [['keydown', onKeyDown], ['keyup', (event) => held.delete(event.code)], ['blur', () => held.clear()]];
+  const onKeyUp = (event) => { if (inputOn) held.delete(event.code); };
+  const listening = [['keydown', onKeyDown], ['keyup', onKeyUp], ['blur', () => held.clear()]];
   for (const [type, heard] of listening) window.addEventListener(type, heard);
 
   reset();
@@ -437,8 +464,8 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       return {
         phase, round: 1, timeLeft: null, winner,
         knockdown: down && { fighter: down.fighter, secondsLeft: Math.max(0, KNOCKDOWN.count - down.t), progress: down.progress },
-        fighters: fighters.map(({ name, health, stamina, maxStamina, exhausted, height, mass }) => (
-          { name, health, stamina, maxStamina, exhausted, height, mass })),
+        fighters: fighters.map(({ name, label, health, stamina, maxStamina, exhausted, height, mass }) => (
+          { name, label, health, stamina, maxStamina, exhausted, height, mass })),
       };
     },
     onEvent(cb) {
@@ -450,6 +477,16 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       reset();
       started = true;
       emit({ type: 'start' });
+    },
+    // Off and on both let go of every key and drop the red fighter's nudge, so
+    // a key held while a menu was open does not keep walking him afterwards.
+    // The page may repeat the current value; that changes nothing, or the
+    // fighter would be pulled back to his mark mid-fight.
+    setInputEnabled(on) {
+      if (disposed || inputOn === Boolean(on)) return;
+      inputOn = Boolean(on);
+      held.clear();
+      Object.assign(nudge, ORIGIN);
     },
     // There are no timers to clear: everything is driven by update().
     dispose() {

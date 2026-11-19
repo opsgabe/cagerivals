@@ -30,4 +30,15 @@ The vendored three.js files are unmodified copies from the npm package:
 
 Sound effects are synthesized in code (`src/audio/`); there are no audio files.
 
-The arena, cage, signage and all on-screen marks are generated in code and are original to this project.
+### Sponsor marks on the mat
+
+| Name | Files | Source | Creator | License |
+|---|---|---|---|---|
+| LOSI energy drink can | `assets/textures/arena/sponsors/losi-can.png` | Supplied by the project's operator | Operator's brand artwork | **Rights to be confirmed by the operator** |
+| XTAL logo | `assets/textures/arena/sponsors/xtal.png` | Supplied by the project's operator | Operator's brand artwork | **Rights to be confirmed by the operator** |
+| Prism Chat logo | `assets/textures/arena/sponsors/prism-chat.png` | Supplied by the project's operator | Operator's brand artwork | **Rights to be confirmed by the operator** |
+| Brawl Ultra logo | `assets/textures/arena/sponsors/brawl-ultra.png` | Supplied by the project's operator | Operator's brand artwork | **Rights to be confirmed by the operator** |
+
+The files are the supplied images with their white backgrounds made transparent and cropped; nothing else was changed.
+
+Apart from these sponsor marks, the arena, cage, signage and on-screen marks are generated in code and are original to this project.

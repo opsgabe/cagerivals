@@ -405,7 +405,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 
 // ---------- Game state ----------
 const keys = new Set();
-let practice = null, lastOutcome = null;
+let practice = null, lastOutcome = null, inputOn = true;
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
@@ -1691,6 +1691,7 @@ function strikeFor(code) {
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
+  if (!inputOn) return; // the page has the fight paused or covered
   keys.add(e.code);
   sfx.unlock();
   if (!started) return; // keys before the first update are ignored
@@ -1758,7 +1759,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   FLOOR = bounds?.floorY ?? 0;
   SPAWNS = arena?.spawnPoints ?? null;
   camTarget.set(0, FLOOR + 1.1, 0);
-  over = true; lastMessage = ''; started = false; shellMode = shell;
+  over = true; lastMessage = ''; started = false; shellMode = shell; inputOn = true;
   addEventListener('keydown', onKeyDown);
   addEventListener('keyup', onKeyUp);
   addEventListener('blur', onBlur);
@@ -1794,6 +1795,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     reset: () => fighters.length === 2 && resetFight(),
     restart: () => fighters.length === 2 && resetFight(),
+    setInputEnabled(on) { inputOn = !!on; if (!inputOn) keys.clear(); },
     dispose() {
       disposed = true;
       removeEventListener('keydown', onKeyDown);

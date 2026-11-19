@@ -1,0 +1,109 @@
+/* Layout for the settings and controls dialogs. The buttons, switch, select,
+   segments, key caps and the dialog itself come from dialogs.css; this file
+   only arranges them and uses the shared tokens from base.css. */
+
+.cr-settings-section,
+.cr-controls-group {
+  display: grid;
+  gap: var(--cr-space-3);
+}
+
+.cr-settings-section + .cr-settings-section,
+.cr-controls-group + .cr-controls-group {
+  margin-top: var(--cr-space-4);
+}
+
+.cr-settings-heading {
+  margin: 0;
+  padding-bottom: var(--cr-space-2);
+  border-bottom: 1px solid var(--cr-line);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-size: var(--cr-step-0);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-setting-text .cr-setting-hint {
+  margin: 0;
+}
+
+/* The reload button sits beside the quality select; it is only there when
+   the chosen quality differs from the one running. */
+.cr-settings-reload[hidden] {
+  display: none;
+}
+
+.cr-settings-note {
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
+.cr-settings-note[hidden] {
+  display: none;
+}
+
+.cr-settings-status {
+  margin: 0;
+  min-height: 1.4em; /* keeps the dialog from jumping when a status appears */
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+}
+
+.cr-settings-status:empty {
+  min-height: 0;
+}
+
+/* Controls: keys on the left, what they do on the right. */
+.cr-controls-groups {
+  display: grid;
+  gap: var(--cr-space-4);
+}
+
+.cr-controls-list {
+  display: grid;
+  gap: var(--cr-space-1);
+  margin: 0;
+}
+
+.cr-controls-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 38%) 1fr;
+  align-items: baseline;
+  gap: var(--cr-space-3);
+  padding: var(--cr-space-2) 0;
+  border-bottom: 1px solid var(--cr-line);
+}
+
+.cr-controls-row:last-child {
+  border-bottom: 0;
+}
+
+.cr-controls-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-space-1);
+  margin: 0;
+}
+
+/* The flex gap already spaces the caps. */
+.cr-controls-keys kbd.cr-key + kbd.cr-key {
+  margin-left: 0;
+}
+
+.cr-controls-action {
+  margin: 0;
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step-0);
+}
+
+@media (max-width: 480px) {
+  .cr-controls-row {
+    grid-template-columns: 1fr;
+    gap: var(--cr-space-1);
+  }
+}

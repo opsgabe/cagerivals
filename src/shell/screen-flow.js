@@ -4,19 +4,24 @@
 //   tour     the arena viewer: orbit camera, view buttons, status line
 //   walkout  the camera walks from the tunnel to the cage while the fight loads
 //   fight    the fight module runs and draws through its own camera
-//   result   the fight is over; Enter for a rematch, Escape for the menu
+//   result   the fight is over; the result panel offers a rematch, new fighters or the menu
+//
+// The fight screen can also be paused: the fight is not updated and its input
+// is switched off until it resumes. Pause is a state of the fight screen, not
+// a screen of its own, so nothing else changes while it lasts.
 //
 // Everything this file needs is handed to createScreenFlow, so it never looks
 // anything up in the page. src/main.js does the wiring.
 //
 // Keys the page owns (all others belong to the fight module):
 //   Enter    skip the walkout once the fight has loaded; rematch on the result screen
-//   Escape   back to the menu from the tour, walkout, fight or result
+//   Escape   pause or resume a fight; back to the menu from the tour, walkout or result
 //   G        glow on or off            P   frame counter
 //   Tour only: 1 to 6 camera views, L lighting, T walkout or fight mode
 // Letters and digits are matched by where the key sits on the keyboard, the
 // same way the fight reads its keys, so the two never overlap on any layout.
-// A tap or click does what Enter does, for touch screens.
+// A tap or click skips the walkout, for touch screens. The result screen has
+// its own buttons, so a stray tap there does nothing.
 
 import { placeMenuOrbit, placeWalkout, walkoutProgress } from './walkout-camera.js';
 
@@ -24,12 +29,22 @@ export const SCREENS = ['menu', 'tour', 'walkout', 'fight', 'result'];
 
 // The longest step the fight is ever asked to take, in seconds.
 const MAX_FIGHT_STEP = 0.05;
+// The longest step the walkout camera takes in one frame, in seconds.
+const MAX_WALK_STEP = 0.1;
 const LOADING_TEXT = 'Loading fighters...';
 const SKIP_TEXT = 'Enter or tap to skip';
 // A second press of the click that started the fight must not skip the walk,
 // and a tap meant for the fight must not start a rematch.
 const SKIP_AFTER_MS = 400;
 const REMATCH_AFTER_MS = 700;
+
+// How the result screen names the way a fight ended, by the 'ko' event's method.
+const METHODS = { ko: 'Knockout', countout: 'Count-out', tko: 'TKO', submission: 'Submission', decision: 'Decision' };
+
+const clock = (seconds) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+};
 
 // The key as a lower-case letter or a digit when it is one, by its place on
 // the keyboard; otherwise its name, such as 'Enter'.
@@ -45,6 +60,12 @@ function isTyping(event) {
   const target = event.target;
   if (!target || !target.tagName) return false;
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
+}
+
+// True when Enter would press a focused control, so the page must not act on it too.
+function isPressing(event) {
+  const target = event.target;
+  return Boolean(target && target.tagName && (isTyping(event) || ['BUTTON', 'A'].includes(target.tagName)));
 }
 
 export function createScreenFlow({
@@ -66,6 +87,12 @@ export function createScreenFlow({
   checkEvent = null,
   showViewerChrome, // (visible) the tour's buttons and status line
   toggleFrameCounter,
+  toggleGlow = () => { postFx.enabled = !postFx.enabled; }, // so main.js can save the choice
+  loadTimeoutMs = 90000, // a load that takes longer is given up, with Try again
+  resultPanel = null, // see src/ui/result.js; shown when a fight ends
+  labelOf = (choice) => choice?.model ?? '', // the name the menu shows for a fighter choice
+  onPause = () => {}, // (paused) called when the fight is paused or resumed
+  onFightLoaded = () => {}, // (fight) called once a loaded fight is adopted, e.g. to compile its shaders
   onChange = () => {}, // (screen) called after every change of screen
 }) {
   // main.js sets the viewer up before calling this, so that is the tour's
@@ -87,13 +114,44 @@ export function createScreenFlow({
   const reported = new Set(); // contract problems already logged for this fight
   let walkStart = null; // page time in milliseconds when the walk began
   let walkDone = false;
+  let walkSeconds = 0; // how far the walk has got, in capped frame time
   let menuStart = null;
+  let paused = false;
+  let inputAllowed = true; // false while a page dialog is open over the fight
+  let lastChoices = null; // what the latest startFight asked for, for Try again
+  // What the result screen reports, counted by the page from the fight's own
+  // state and events: fight time (paused time left out), knockdowns per
+  // fighter, and how and when it ended.
+  let stats = null;
+  const freshStats = () => ({ time: 0, knockdowns: [0, 0], down: false, method: null, endedAt: null });
+
+  // The fight only hears the keyboard while it is on screen, running and not
+  // covered by a page dialog. Modules without setInputEnabled keep their keys.
+  function syncInput() {
+    if (!fight || typeof fight.setInputEnabled !== 'function') return;
+    try {
+      fight.setInputEnabled(screen === 'fight' && !paused && inputAllowed);
+    } catch (error) {
+      console.error('[shell] setInputEnabled failed:', error);
+    }
+  }
+
+  function setPaused(next) {
+    if (paused === next) return;
+    paused = next;
+    hud.setPaused?.(paused);
+    syncInput();
+    onPause(paused);
+  }
 
   function go(next) {
+    if (next !== 'fight') setPaused(false);
+    if (next !== 'result') resultPanel?.hide();
     screen = next;
     resultAt = next === 'result' ? nowMs : null;
     cameraRig.controls.enabled = next === 'tour';
     showViewerChrome(next === 'tour');
+    syncInput();
     onChange(next);
   }
 
@@ -124,14 +182,16 @@ export function createScreenFlow({
     }
   }
 
-  function toMenu(errorText = '') {
+  function toMenu(errorText = '', { retry = false } = {}) {
     rememberTour();
+    // Unpaused first, so the pause dialogs are gone before the menu takes focus.
+    setPaused(false);
     dropFight();
     hud.hide(); // also clears the notice line
     setMode('walkout');
     setLights('fight');
     menu.setBusy(false, '');
-    menu.setError(errorText);
+    menu.setError(errorText, { retry: retry && Boolean(lastChoices) });
     menu.show();
     menuStart = null;
     go('menu');
@@ -153,9 +213,18 @@ export function createScreenFlow({
     go('tour');
   }
 
-  function fail(error) {
+  // `retry` offers Try again in the menu, for a fight that failed to load.
+  function fail(error, { retry = false } = {}) {
     console.error('[shell] the fight failed:', error);
-    toMenu(error && error.message ? error.message : String(error));
+    const text = error && error.message ? error.message : String(error);
+    toMenu(retry ? `The fight could not be loaded. ${text}` : text, { retry });
+  }
+
+  // Starts the last fight again after a failed load.
+  function retry() {
+    if (!lastChoices) return false;
+    startFight(lastChoices);
+    return true;
   }
 
   // Starts loading the fight and plays the walkout meanwhile. `choices` is
@@ -165,6 +234,7 @@ export function createScreenFlow({
     if (screen === 'walkout' || screen === 'fight' || screen === 'result') return;
     rememberTour();
     dropFight();
+    lastChoices = choices;
     const id = loadId;
     menu.setError('');
     menu.setBusy(true, LOADING_TEXT);
@@ -181,15 +251,39 @@ export function createScreenFlow({
     // One fight at a time: a load the player walked away from is finished
     // and cleaned up before the next one starts. Going through a promise also
     // turns a mistake thrown straight from createFight into a failed load.
+    // A load that never settles must not hold up every later fight: after
+    // loadTimeoutMs the page stops waiting, offers Try again, and disposes the
+    // fight if it does turn up later.
+    const timeLimit = (made) => new Promise((resolve, reject) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error('Loading took too long.'));
+      }, loadTimeoutMs);
+      Promise.resolve(made).then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+      // After a time-out nothing else will dispose the fight when it arrives.
+      Promise.resolve(made).then((late) => {
+        if (timedOut && late && typeof late.dispose === 'function') late.dispose();
+      }, () => {});
+    });
     loading = loading
-      .then(() => (id === loadId ? createFight({ scene, arena, fighters: choices }) : null))
+      .then(() => (id === loadId ? timeLimit(createFight({ scene, arena, fighters: choices })) : null))
       .then((made) => {
         if (id === loadId) adopt(made);
         // Otherwise the player left while it was loading.
         else if (made && typeof made.dispose === 'function') made.dispose();
       })
       .catch((error) => {
-        if (id === loadId) fail(error);
+        if (id === loadId) fail(error, { retry: true });
         else console.error('[shell] a fight nobody is waiting for failed:', error);
       });
   }
@@ -225,15 +319,23 @@ export function createScreenFlow({
     }
     fight = made;
     fitCamera(fight.camera);
+    stats = freshStats();
     if (typeof fight.onEvent === 'function') {
       const remove = fight.onEvent((event) => {
         if (checkEvent) report(checkEvent(event));
+        if (event?.type === 'start') stats = freshStats();
+        else if (event?.type === 'ko' && stats.endedAt === null) {
+          stats.method = typeof event.method === 'string' ? event.method : null;
+          stats.endedAt = stats.time;
+        }
         hud.handleEvent(event);
       });
       removeFightListener = typeof remove === 'function' ? remove : null;
     }
     menu.setBusy(false, '');
     hud.setNotice(walkDone ? '' : SKIP_TEXT);
+    syncInput();
+    onFightLoaded(fight);
   }
 
   let fightMode = false; // the arena keeps the crowd drawn while the fighter walks in (getState().walkIn)
@@ -255,26 +357,72 @@ export function createScreenFlow({
   // A tap or click anywhere: the same as Enter. Returns true when it did something.
   function tap() {
     if (screen === 'walkout') return skip();
-    if (screen !== 'result' || resultAt === null || nowMs - resultAt < REMATCH_AFTER_MS) return false;
-    rematch();
-    return true;
+    return false;
   }
 
+  // The same fighters again, from the result screen or the pause menu.
+  // Returns false when there is no fight to restart.
   function rematch() {
+    if (!fight || (screen !== 'result' && screen !== 'fight')) return false;
+    if (screen === 'result' && resultAt !== null && nowMs - resultAt < REMATCH_AFTER_MS) return false;
     // Cleared first, so the message the restart sends is not wiped again.
     hud.reset();
+    resultPanel?.hide();
+    stats = freshStats();
     try {
       fight.restart();
     } catch (error) {
       fail(error);
-      return;
+      return false;
     }
+    // A restart from the pause menu runs straight away; the menu closes.
+    setPaused(false);
     go('fight');
+    return true;
   }
 
-  function stepWalk() {
-    if (walkStart === null) walkStart = nowMs;
-    const progress = walkDone ? 1 : walkoutProgress((nowMs - walkStart) / 1000);
+  function pause() {
+    if (screen !== 'fight' || !fight || paused) return false;
+    setPaused(true);
+    return true;
+  }
+
+  function resume() {
+    if (!paused) return false;
+    setPaused(false);
+    return true;
+  }
+
+  // What the result panel shows, from the fight's last state and the page's counts.
+  function summarize(state) {
+    const winner = state.winner === 0 || state.winner === 1 ? state.winner : null;
+    const method = winner === null ? 'Fight over' : METHODS[stats.method] ?? 'Knockout';
+    return {
+      winner,
+      headline: winner === null ? 'NO CONTEST' : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
+      method,
+      time: clock(stats.endedAt ?? stats.time),
+      fighters: state.fighters.map((f, i) => ({
+        corner: i === 0 ? 'red' : 'blue',
+        name: f.name,
+        model: f.label ?? labelOf(lastChoices?.[i]),
+        health: Math.max(0, Math.min(100, Math.round(f.health))),
+        knockdowns: stats.knockdowns[i],
+      })),
+    };
+  }
+
+  // The walk is timed by frame time with each step capped, not by the wall
+  // clock, so a long frame (shaders compiling as the fighters arrive) pauses
+  // the walk instead of cutting it short.
+  function stepWalk(dtSeconds) {
+    if (walkStart === null) {
+      walkStart = nowMs;
+      walkSeconds = 0;
+    } else {
+      walkSeconds += Math.min(Math.max(dtSeconds, 0), MAX_WALK_STEP);
+    }
+    const progress = walkDone ? 1 : walkoutProgress(walkSeconds);
     placeWalkout(camera, progress);
     if (progress >= 1 && !walkDone) {
       walkDone = true;
@@ -285,14 +433,25 @@ export function createScreenFlow({
   }
 
   function stepFight(dtSeconds) {
+    if (paused) return;
     try {
-      fight.update(Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP));
+      const step = Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP);
+      fight.update(step);
       const state = fight.getState();
       if (!fightMode && !state.walkIn) { fightMode = true; setMode('fight'); }
       if (checkState) report(checkState(state));
+      if (state.phase === 'fight' || state.phase === 'knockdown') stats.time += step;
+      const down = Boolean(state.knockdown);
+      if (down && !stats.down) {
+        const who = state.knockdown.fighter;
+        if (who === 0 || who === 1) stats.knockdowns[who]++;
+      }
+      stats.down = down;
       hud.render(state);
-      if (state.phase === 'over' && screen === 'fight') go('result');
-      else if (state.phase !== 'over' && screen === 'result') go('fight');
+      if (state.phase === 'over' && screen === 'fight') {
+        go('result');
+        resultPanel?.show(summarize(state));
+      } else if (state.phase !== 'over' && screen === 'result') go('fight');
     } catch (error) {
       fail(error);
     }
@@ -309,7 +468,7 @@ export function createScreenFlow({
     } else if (screen === 'tour') {
       cameraRig.update();
     }
-    if (screen === 'walkout') stepWalk();
+    if (screen === 'walkout') stepWalk(dtSeconds);
     // Not an else: the frame that ends the walkout is also the fight's first.
     if (screen === 'fight' || screen === 'result') stepFight(dtSeconds);
   }
@@ -320,6 +479,8 @@ export function createScreenFlow({
     const key = keyName(event);
 
     if (key === 'Enter') {
+      // Enter on a focused button presses that button and nothing else.
+      if (isPressing(event)) return false;
       if (screen === 'walkout') {
         if (!event.repeat) skip();
         return true;
@@ -331,14 +492,21 @@ export function createScreenFlow({
       return false;
     }
     if (key === 'Escape') {
+      if (event.repeat) return true;
       if (screen === 'menu') return false;
+      if (screen === 'fight') {
+        if (paused) resume();
+        else pause();
+        return true;
+      }
+      // The tour, a walkout that is still loading, or the result: back to the menu.
       toMenu();
       return true;
     }
 
     if (isTyping(event)) return false;
     if (key === 'g') {
-      if (!event.repeat) postFx.enabled = !postFx.enabled;
+      if (!event.repeat) toggleGlow();
       return true;
     }
     if (key === 'p') {
@@ -360,6 +528,9 @@ export function createScreenFlow({
     get screen() { return screen; },
     // The running fight, or null while there is none or it is still loading.
     get fight() { return fight; },
+    get paused() { return paused; },
+    // [red, blue] as the latest fight was asked for, or null before the first.
+    get lastChoices() { return lastChoices; },
     // The camera to draw the next frame with.
     get activeCamera() { return fight && (screen === 'fight' || screen === 'result') ? fight.camera : camera; },
     startFight,
@@ -369,5 +540,14 @@ export function createScreenFlow({
     handleKey,
     skip,
     tap,
+    pause,
+    resume,
+    rematch,
+    retry,
+    // false while a page dialog covers the fight, so the fight ignores keys.
+    setInputAllowed(allowed) {
+      inputAllowed = Boolean(allowed);
+      syncInput();
+    },
   };
 }
