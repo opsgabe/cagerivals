@@ -216,7 +216,7 @@ export function createRoundBreak(parent) {
       const blueCell = el('td', 'cr-break-stats-value', write(blue));
       if (red > blue) redCell.classList.add('is-ahead');
       if (blue > red) blueCell.classList.add('is-ahead');
-      const name = el('th', 'cr-break-stats-label', time ? `${label} m:ss` : label);
+      const name = el('th', 'cr-break-stats-label', label);
       name.scope = 'row';
       row.append(redCell, name, blueCell);
       rows.push(row);

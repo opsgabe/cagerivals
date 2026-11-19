@@ -30,6 +30,7 @@
 //   hud.setCorners(['blue', 'red']);   // the corner of fight index 0 and 1
 //   hud.setFighterNames(['Kai', 'Rook']);
 //   hud.setConnection({ level: 'warn', text: 'Opponent reconnecting: 14 s' });   // or 'bad', 'good'
+//   hud.setClock(false);               // the scorebug has the clock: no ROUND and time here
 //
 // - The fight always runs the local player as index 0. A guest is the blue
 //   corner in the lobby and the result, so setCorners(['blue', 'red']) puts
@@ -194,6 +195,7 @@ export function createHud(parent) {
   };
 
   // ---- Message state ----
+  let clockOn = true;       // setClock(): the round and clock are drawn here
   let visible = false;      // show() was called
   let hasState = false;     // render() ran since show()
   let flashText = '';
@@ -393,7 +395,7 @@ export function createHud(parent) {
   }
 
   function renderClock(state) {
-    const timed = typeof state.timeLeft === 'number' && Number.isFinite(state.timeLeft);
+    const timed = clockOn && typeof state.timeLeft === 'number' && Number.isFinite(state.timeLeft);
     if (shown.clock !== timed) {
       shown.clock = timed;
       clock.classList.toggle('cr-hud-clock-on', timed);
@@ -605,6 +607,13 @@ export function createHud(parent) {
     }
   }
 
+  // false while another part of the page (the scorebug) shows the round
+  // and clock, so the screen never has two clocks. Takes effect on the next
+  // render().
+  function setClock(on) {
+    clockOn = Boolean(on);
+  }
+
   function setPaused(value) {
     const paused = Boolean(value);
     if (shown.paused === paused) return;
@@ -655,5 +664,6 @@ export function createHud(parent) {
     setCorners,
     setConnection,
     setPaused,
+    setClock,
   };
 }

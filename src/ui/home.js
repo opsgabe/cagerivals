@@ -8,6 +8,7 @@
 //
 //   const home = createHome(document.getElementById('ui'), { gameVersion: GAME_VERSION });
 //   home.setIdentity({ displayName: 'Kai' });
+//   home.setRecord('4-1-0');            // wins-losses-draws beside the name; '' hides it
 //   home.setMatchup({ red: 'Male 34', blue: 'Male 45' });
 //   home.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
 //   home.onQuickFight(() => startFight(menu.getChoices()));
@@ -137,7 +138,10 @@ export function createHome(parent, { gameVersion = '' } = {}) {
   const identityLabel = el('span', 'cr-home-identity-label', 'Fighting as');
   const identityName = el('span', 'cr-home-identity-name');
   identityName.id = `${uid}-name`;
-  identityText.append(identityLabel, identityName);
+  // The player's record, wins-losses-draws, beside the name.
+  const identityRecord = el('span', 'cr-home-identity-record');
+  identityRecord.hidden = true;
+  identityText.append(identityLabel, identityName, identityRecord);
   const editNameButton = button('cr-btn-quiet cr-home-edit', 'Edit name');
   // 'Edit name, Kai' tells a screen reader whose name it is about to change.
   editNameButton.setAttribute('aria-describedby', identityName.id);
@@ -279,6 +283,12 @@ export function createHome(parent, { gameVersion = '' } = {}) {
   }
   setIdentity({});
 
+  function setRecord(value) {
+    const record = typeof value === 'string' && /^\d+-\d+-\d+$/.test(value.trim()) ? value.trim() : '';
+    identityRecord.textContent = record ? `Record ${record}` : '';
+    identityRecord.hidden = record === '';
+  }
+
   function setMatchup({ red = '', blue = '' } = {}) {
     matchupNames[0].textContent = String(red || 'You');
     matchupNames[1].textContent = String(blue || 'CPU');
@@ -325,6 +335,9 @@ export function createHome(parent, { gameVersion = '' } = {}) {
 
     // { displayName }. An empty name shows 'No name yet' and a Set name button.
     setIdentity,
+
+    // '4-1-0': the record shown beside the name. '' or anything else hides it.
+    setRecord,
 
     // { red, blue }: the model names of the current offline matchup.
     setMatchup,

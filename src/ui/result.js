@@ -54,9 +54,33 @@
 //   Without `online` the panel is the offline one, word for word.
 // - The panel never acts on Enter itself: the page's key router owns it.
 //
-// Styles live in result.css.
+// Fights with rounds add three optional fields:
+//
+//   result.show({
+//     winner: 0, headline: 'YOU WIN', time: '1:00',
+//     result: { method: 'decision', round: 3, decision: { winner: 0, kind: 'split', cards } },
+//     record: '4-1-0',
+//     fighters: [...],
+//   });
+//
+// - `result` is getState().result from the fight contract, or the same shape
+//   built from the room's result. Its method is put into words by
+//   methodText() ('Decision (split)', 'KO (count out)') and wins over
+//   `method`; a decision or a draw also shows the judges' scorecards, with
+//   the fighters' names over the RED and BLUE columns. decision.winner and
+//   the cards are by corner: 0 or the first number is red.
+//   result.round adds 'Round 3' to the method line.
+// - `record` is this player's record after the fight, as wins-losses-draws.
+//
+// Styles live in result.css, plus scorecards.css for the cards.
+
+import { methodText as contractMethodText, renderScorecards } from './scorecards.js';
 
 const CORNERS = ['red', 'blue'];
+// Methods a fight module reports in getState().result; any other method
+// (forfeit, no-contest) comes from the room and uses METHODS below.
+const CONTRACT_METHODS = new Set(['ko', 'tko', 'countout', 'submission', 'decision', 'draw']);
+const JUDGED = new Set(['decision', 'draw']);
 const CORNER_NAMES = { red: 'Red', blue: 'Blue' };
 
 // Method ids from the fight module or the game service, in words. A method
@@ -231,7 +255,14 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
   const method = el('p', 'cr-result-method');
   const note = el('p', 'cr-result-note');
   note.hidden = true;
-  head.append(winnerTag, headline, method, note);
+  const record = el('p', 'cr-result-record');
+  record.hidden = true;
+  head.append(winnerTag, headline, method, record, note);
+
+  // The judges' cards, for a fight that went the distance. The method line
+  // already says what kind of decision it was.
+  const scorecards = el('div', 'cr-result-cards');
+  scorecards.hidden = true;
 
   const fighters = el('div', 'cr-result-fighters');
 
@@ -259,7 +290,7 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
   live.setAttribute('aria-live', 'assertive');
   live.setAttribute('aria-atomic', 'true');
 
-  inner.append(head, fighters, actions);
+  inner.append(head, fighters, scorecards, actions);
   element.append(inner);
   parent.append(element, live);
 
@@ -376,9 +407,12 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     // The host's own result is the one that counts, so the host is not told
     // to wait for "the host".
     const waitingText = online?.isHost ? 'Saving your result...' : "Waiting for the host's result...";
-    let methodText = waiting ? waitingText : methodWords(result?.method);
+    const told = result?.result && typeof result.result === 'object' ? result.result : null;
+    const fromContract = told && CONTRACT_METHODS.has(told.method);
+    let methodText = waiting ? waitingText : fromContract ? contractMethodText(told) : methodWords(result?.method);
     if (methodText.toLowerCase() === headlineText.toLowerCase()) methodText = '';
     const timeText = waiting ? '' : text(result?.time);
+    const round = !waiting && fromContract && Number.isInteger(told?.round) && told.round >= 1 ? `Round ${told.round}` : '';
     // A note may still explain the wait (a page that reloaded mid-match).
     const noteText = text(result?.note);
     headWaiting = waiting;
@@ -401,10 +435,13 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
       winnerTag.hidden = true;
     }
     headline.textContent = headlineText;
-    method.textContent = [methodText, timeText].filter(Boolean).join(' · ');
+    method.textContent = [methodText, round, timeText].filter(Boolean).join(' · ');
     method.hidden = method.textContent === '';
     note.textContent = noteText;
     note.hidden = noteText === '';
+    const recordText = waiting ? '' : text(result?.record);
+    record.textContent = recordText ? `Record ${recordText}` : '';
+    record.hidden = recordText === '';
 
     // Red is always the left card, whichever fighter is this player, so the
     // corners read the same way round as in the lobby and the HUD.
@@ -412,6 +449,16 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     if (cards.length === 2 && cards[0].corner === 'blue' && cards[1].corner === 'red') cards.reverse();
     fighters.replaceChildren(...cards.map(({ fighter, index }) => renderFighter(fighter, index, index === winner)));
     fighters.hidden = list.length === 0 || waiting;
+
+    // The scorecards, with each corner's name over its column.
+    const judged = !waiting && fromContract && JUDGED.has(told.method) && told.decision;
+    if (judged) {
+      const names = {};
+      list.forEach((fighter, index) => { names[cornerOf(fighter, index)] = text(fighter?.name); });
+      renderScorecards(scorecards, { decision: told.decision, corners: names });
+    }
+    scorecards.hidden = !judged;
+    element.classList.toggle('cr-result-judged', Boolean(judged));
 
     const said = announcement(headlineText, waiting ? '' : methodText, timeText);
     if (waiting) return [`${said}. ${waitingText.replace(/\.+$/, '')}`, noteText].filter(Boolean).join('. ');

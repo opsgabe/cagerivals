@@ -1,6 +1,7 @@
 // The judges' scorecards when a fight goes the distance: the decision line
-// ("UNANIMOUS DECISION", "SPLIT DRAW", ...) and one row per judge with that
-// judge's totals and who they scored it for, named in words. It also has the
+// ("UNANIMOUS DECISION", "SPLIT DRAW", ...) and a broadcast-style table with
+// a RED column on the left and a BLUE column on the right, one row per judge,
+// and the corner that judge scored it for, named in words. It also has the
 // words for how a fight ended, for the result panel.
 //
 //   renderScorecards(container, {
@@ -10,9 +11,10 @@
 //   decisionHeadline(decision)   // 'SPLIT DECISION'
 //   methodText(result)           // 'Decision (split)'
 //
-// - Cards are [red, blue] as in the fight contract. A row shows the winning
-//   judge's score first ("30-27") and names the corner; an even card shows
-//   "EVEN".
+// - Cards are [red, blue] as in the fight contract. Red's total is always
+//   in the left column and blue's in the right, whoever won; the higher one
+//   is marked and the last column names the corner the judge scored it for,
+//   or "EVEN".
 // - Calling renderScorecards again on the same container updates the block
 //   in place, and writes nothing when the decision has not changed.
 // - Draws are told apart by the cards: one judge each way is a split draw,
@@ -25,7 +27,6 @@ import { readCards, JUDGES } from '../shell/fight-contract.js';
 
 const CORNERS = ['red', 'blue'];
 const CORNER_TAGS = { red: 'RED', blue: 'BLUE' };
-const CORNER_NAMES = { red: 'Red', blue: 'Blue' };
 
 const HEADLINES = {
   unanimous: 'UNANIMOUS DECISION',
@@ -107,33 +108,55 @@ export function methodText(result) {
   return METHODS[method] ?? METHODS.ko;
 }
 
+// A broadcast card: one table with a fixed RED column on the left and a
+// fixed BLUE column on the right, a row per judge, and the corner each judge
+// scored it for in the last column.
 function build(container) {
   const root = el('div', 'cr-cards');
   const headline = el('p', 'cr-cards-headline');
-  const list = el('ol', 'cr-cards-list');
-  list.setAttribute('aria-label', "Judges' scorecards");
+  const table = el('table', 'cr-cards-table');
+  const caption = el('caption', 'cr-visually-hidden', "Judges' scorecards, red corner then blue corner");
+  const head = el('thead');
+  const headRow = el('tr');
+  const judgeHead = el('th', 'cr-cards-judge-head');
+  judgeHead.scope = 'col';
+  judgeHead.append(el('span', 'cr-visually-hidden', 'Judge'));
+  const cornerHeads = {};
+  for (const corner of CORNERS) {
+    const th = el('th', `cr-cards-corner cr-cards-corner-${corner}`);
+    th.scope = 'col';
+    const name = el('span', 'cr-cards-corner-name');
+    th.append(el('span', `cr-corner-tag cr-${corner}`, CORNER_TAGS[corner]), name);
+    cornerHeads[corner] = name;
+  }
+  const verdictHead = el('th', 'cr-cards-verdict-head');
+  verdictHead.scope = 'col';
+  verdictHead.append(el('span', 'cr-visually-hidden', 'Scored for'));
+  headRow.append(judgeHead, cornerHeads.red.parentElement, cornerHeads.blue.parentElement, verdictHead);
+  head.append(headRow);
+
+  const body = el('tbody');
   const rows = [];
   for (let i = 0; i < JUDGES; i++) {
-    const row = el('li', 'cr-cards-row');
-    // Screen readers hear one plain sentence; the columns are for the eye.
-    const said = el('span', 'cr-visually-hidden');
-    const judge = el('span', 'cr-cards-judge', `Judge ${i + 1}`);
-    const score = el('span', 'cr-cards-score');
-    const verdict = el('span', 'cr-cards-verdict');
+    const row = el('tr', 'cr-cards-row');
+    const judge = el('th', 'cr-cards-judge', `Judge ${i + 1}`);
+    judge.scope = 'row';
+    const red = el('td', 'cr-cards-score cr-cards-score-red');
+    const blue = el('td', 'cr-cards-score cr-cards-score-blue');
+    const verdict = el('td', 'cr-cards-verdict');
     const tag = el('span', 'cr-corner-tag');
-    const name = el('span', 'cr-cards-name');
-    verdict.append(tag, name);
-    for (const part of [judge, score, verdict]) part.setAttribute('aria-hidden', 'true');
-    row.append(said, judge, score, verdict);
-    list.append(row);
-    rows.push({ row, said, score, tag, name });
+    verdict.append(tag);
+    row.append(judge, red, blue, verdict);
+    body.append(row);
+    rows.push({ row, red, blue, tag });
   }
-  root.append(headline, list);
+  table.append(caption, head, body);
+  root.append(headline, table);
   container.append(root);
-  return { root, headline, list, rows, key: '' };
+  return { root, headline, table, cornerHeads, rows, key: '' };
 }
 
-function fillRow(parts, card, index, names) {
+function fillRow(parts, card) {
   if (!isCard(card)) {
     parts.row.hidden = true;
     return;
@@ -141,23 +164,13 @@ function fillRow(parts, card, index, names) {
   parts.row.hidden = false;
   const [red, blue] = card.map((n) => Math.round(n));
   const corner = red > blue ? 'red' : blue > red ? 'blue' : null;
-  const high = Math.max(red, blue);
-  const low = Math.min(red, blue);
-  parts.score.textContent = `${high}-${low}`;
+  parts.red.textContent = String(red);
+  parts.blue.textContent = String(blue);
+  parts.red.classList.toggle('is-ahead', corner === 'red');
+  parts.blue.classList.toggle('is-ahead', corner === 'blue');
   parts.row.dataset.corner = corner ?? 'even';
-  if (corner) {
-    parts.tag.className = `cr-corner-tag cr-${corner}`;
-    parts.tag.textContent = CORNER_TAGS[corner];
-    parts.tag.hidden = false;
-    parts.name.textContent = names[corner];
-    parts.said.textContent = `Judge ${index + 1}: ${high} to ${low} for ${CORNER_NAMES[corner]} corner${names[corner] ? `, ${names[corner]}` : ''}`;
-  } else {
-    parts.tag.className = 'cr-corner-tag';
-    parts.tag.textContent = '';
-    parts.tag.hidden = true;
-    parts.name.textContent = 'EVEN';
-    parts.said.textContent = `Judge ${index + 1}: ${high} to ${low}, even`;
-  }
+  parts.tag.className = corner ? `cr-corner-tag cr-${corner}` : 'cr-corner-tag cr-cards-even';
+  parts.tag.textContent = corner ? CORNER_TAGS[corner] : 'EVEN';
 }
 
 /**
@@ -192,7 +205,11 @@ export function renderScorecards(container, { decision, corners } = {}) {
     ? decision.winner
     : validCards(cards) ? readCards(cards).winner : null;
   parts.root.dataset.winner = winner === null ? 'none' : CORNERS[winner];
-  parts.rows.forEach((row, i) => fillRow(row, cards[i], i, names));
-  parts.list.hidden = !cards.some(isCard);
+  for (const corner of CORNERS) {
+    parts.cornerHeads[corner].textContent = names[corner];
+    parts.cornerHeads[corner].hidden = names[corner] === '';
+  }
+  parts.rows.forEach((row, i) => fillRow(row, cards[i]));
+  parts.table.hidden = !cards.some(isCard);
   return parts.root;
 }

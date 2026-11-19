@@ -60,9 +60,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
   grid-template-areas:
     "head fighters"
+    "head cards"
     "actions actions";
   align-items: start;
-  gap: var(--cr-space-4) var(--cr-space-6);
+  gap: var(--cr-space-3) var(--cr-space-6);
   max-width: 1080px;
   margin: 0 auto;
 }
@@ -80,6 +81,8 @@
 .cr-result-corner[hidden],
 .cr-result-method[hidden],
 .cr-result-note[hidden],
+.cr-result-record[hidden],
+.cr-result-cards[hidden],
 .cr-result-status[hidden],
 .cr-result-fighters[hidden] {
   display: none;
@@ -128,6 +131,36 @@
   color: var(--cr-dim);
   font-size: var(--cr-step--1);
   line-height: 1.4;
+}
+
+/* This player's record after the fight, in tabular numbers. */
+.cr-result-record {
+  margin: 0;
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-0);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The judges' cards sit under the fighters. Their own decision line is
+   left out: the method line above already says it. A decision panel may be
+   a little taller, so the cards fit without scrolling. */
+.cr-result-cards {
+  grid-area: cards;
+  min-width: 0;
+}
+
+.cr-result-cards .cr-cards-headline {
+  display: none;
+}
+
+.cr-result.cr-result-judged {
+  max-height: 62vh;
+  max-height: 62dvh;
 }
 
 /* ---- Fighter stats ---- */
@@ -193,27 +226,37 @@
   text-transform: uppercase;
 }
 
+/* Two cells side by side, each a label over its value. The health cell
+   takes the spare width for its bar; the knockdowns cell is only as wide
+   as its label. A label never wraps or runs into the next cell. */
 .cr-result-stats {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--cr-space-3);
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: var(--cr-space-5);
+  row-gap: var(--cr-space-2);
   margin: 0;
 }
 
 .cr-result-stat {
   display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
   gap: 2px;
   min-width: 0;
 }
 
 .cr-result-label {
+  min-width: 0;
+  overflow: hidden;
   color: var(--cr-dim);
   font-family: var(--cr-font-display);
   font-size: var(--cr-step--1);
   font-stretch: condensed;
   font-weight: 600;
   letter-spacing: 0.08em;
+  text-overflow: ellipsis;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .cr-result-value {
@@ -225,6 +268,7 @@
 }
 
 .cr-result-number {
+  flex: none;
   font-family: var(--cr-font-display);
   font-size: var(--cr-step-1);
   font-stretch: condensed;
@@ -234,13 +278,15 @@
 }
 
 .cr-result-stat-health .cr-result-number {
-  min-width: 3.2ch; /* '100%' and '0%' keep the bar in the same place */
+  min-width: 4ch; /* '100%' and '0%' keep the bar in the same place */
 }
 
+/* The bar shrinks with its cell and never pushes past it. */
 .cr-result-bar {
   position: relative;
-  flex: 1 1 auto;
-  min-width: 40px;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 160px;
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
@@ -305,6 +351,7 @@
     grid-template-areas:
       "head"
       "fighters"
+      "cards"
       "actions";
     gap: var(--cr-space-3);
   }
@@ -349,6 +396,7 @@
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
     grid-template-areas:
       "head fighters"
+      "head cards"
       "actions actions";
     gap: var(--cr-space-2) var(--cr-space-4);
   }

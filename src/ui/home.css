@@ -135,6 +135,25 @@
   overflow-wrap: anywhere;
 }
 
+.cr-home-identity-record {
+  padding: 1px 6px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cr-home-identity-record[hidden] {
+  display: none;
+}
+
 .cr-home-identity-name.is-empty {
   color: var(--cr-dim);
   font-style: italic;
