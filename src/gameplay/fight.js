@@ -32,6 +32,7 @@ const BULK = {
 // ---------- Animation clips (assets/animations/<folder>/<file>.fbx) ----------
 const CLIPS = {
   idle: 'stance/Fighting_Idle', block: 'block/Standing_Block_Idle',
+  walk: 'footwork/Walking_8', // the relaxed walk-in to the cage
   stepFwd: 'footwork/Walking_14', stepBack: 'footwork/Step_Backward_3',
   stepLeft: 'footwork/Medium_Left_Side_Step', stepRight: 'footwork/Medium_Right_Side_Step',
   runFwd: 'footwork/Standing_Sprint_Forward', runBack: 'footwork/Unarmed_Run_Back',
@@ -52,7 +53,7 @@ const CLIPS = {
 // Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
 const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight', 'runFwd', 'runBack', 'runLeft', 'runRight'];
 const RUN_OF = { stepFwd: 'runFwd', stepBack: 'runBack', stepLeft: 'runLeft', stepRight: 'runRight' };
-const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
+const LOOPING = new Set(['idle', 'block', 'win', 'walk', ...LOCO]);
 const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
 
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
@@ -424,7 +425,7 @@ function flash(text) {
 
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, { hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+    Object.assign(f, { intro: null, hp: 100, move: null, t: 0, hitDone: false, blocking: false, ko: false, think: 1, won: false, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
       stamina: 100, staminaCap: 100, exhausted: false, sprinting: false, down: null, dodge: null, lastHit: null, ragdoll: null,
       blockUntil: 0, defense: null, readMove: null, comboFrom: null, cooldowns: {},
       check: null, parryUntil: 0, guard: 'high', legDamage: 0 });
@@ -1150,7 +1151,7 @@ function poseBody(f) {
   f.body.updateWorldMatrix(true, false);
   let low = Infinity;
   for (const i of f.sole) low = Math.min(low, f.body.getVertexPosition(i, _sole).applyMatrix4(f.body.matrixWorld).y);
-  const floor = FLOOR + f.soleLift;
+  const floor = f.root.position.y + f.soleLift; // the mat, or the arena floor during the walk-in
   if (low >= floor) return;
   const hips = f.bones.Hips;
   hips.position.y += (floor - low) / hips.parent.getWorldScale(_sole).y;
@@ -1295,14 +1296,105 @@ function broadcastCamera(you, cpu, dt, grappling) {
 }
 
 // ---------- Simulation ----------
+// ---------- Walk-in ----------
+// Before the first bell your fighter walks from the aisle into the cage while the opponent waits inside.
+// Choreography taken from a reference video: walk away from the camera, stop and throw both arms out wide
+// for the crowd (about 2 s), drop them and look around, then walk on, up the steps and through the gate.
+// Distances are metres from the cage centre along the gate diagonal (the arena's aisle runs out at 45 degrees).
+const WALKIN = { start: 15, stop: 11.5, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, walkPace: 1, speed: 1.35,
+  arm: { lift: 0.55, fwd: 0.15 }, look: 0.7, cam: { back: 3.4, up: 1.1, ahead: 2, ease: 3 } };
+const DIAG = Math.SQRT1_2;
+function startWalkIn(f) {
+  const at = (rad, y) => V(rad * DIAG, y, rad * DIAG);
+  const spawn = f.root.position.clone();
+  f.intro = { t: 0, i: 0, w: 0, plan: [
+    { to: at(WALKIN.stop, 0) },
+    { hold: WALKIN.armsUp, arms: true },
+    { hold: WALKIN.lookAround, look: true },
+    { to: at(WALKIN.stepsFoot, 0) },
+    { to: at(WALKIN.stepsTop, FLOOR), climb: true },
+    { to: at(FENCE - 0.5, FLOOR) },
+    { to: spawn },
+  ] };
+  f.root.position.copy(at(WALKIN.start, 0));
+  f.root.rotation.y = Math.atan2(-DIAG, -DIAG); // facing down the aisle toward the cage
+  camFresh = true;
+}
+function endWalkIn(f, opp) {
+  const last = f.intro.plan.at(-1).to;
+  f.intro = null;
+  f.root.position.copy(last);
+  const d = V().subVectors(opp.root.position, f.root.position);
+  f.root.rotation.y = Math.atan2(d.x, d.z);
+  play(f, 'idle', false, 1, 0.4);
+  flash('FIGHT!'); sfx.bell?.(1);
+}
+// Bends an arm so the upper arm and forearm point along `dir` (world), blended by `w`.
+function reachArm(f, side, dir, w) {
+  for (const [a, b] of [[`${side}Arm`, `${side}ForeArm`], [`${side}ForeArm`, `${side}Hand`]]) {
+    const A = f.bones[a].getWorldPosition(V()), B = f.bones[b].getWorldPosition(V());
+    const q = new THREE.Quaternion().setFromUnitVectors(B.sub(A).normalize(), dir);
+    rotateWorld(f.bones[a], new THREE.Quaternion().slerp(q, w));
+  }
+}
+function walkIn(f, opp, dt) {
+  const w = f.intro, step = w.plan[w.i];
+  w.t += dt;
+  const fwd = V(Math.sin(f.root.rotation.y), 0, Math.cos(f.root.rotation.y));
+  if (step.hold) {
+    play(f, 'idle', false, 1, 0.35);
+    f.mixer.update(dt);
+    // Pose weight: quick in, held, eased out over the last third.
+    w.w = Math.min(1, w.t / 0.35) * Math.min(1, (step.hold - w.t) / (step.hold / 3));
+    f.root.updateMatrixWorld(true);
+    const left = V(fwd.z, 0, -fwd.x);
+    for (const [side, s] of [['Left', 1], ['Right', -1]]) {
+      // Arms thrown out wide and up for the crowd, or hanging loose at the sides while looking around.
+      const dir = step.arms
+        ? left.clone().multiplyScalar(s).addScaledVector(UP, WALKIN.arm.lift).addScaledVector(fwd, WALKIN.arm.fwd)
+        : left.clone().multiplyScalar(s * 0.18).addScaledVector(UP, -1);
+      reachArm(f, side, dir.normalize(), step.arms ? w.w : Math.min(1, w.t / 0.3));
+    }
+    if (step.look) rotateWorld(f.bones.Neck, qTmp.setFromAxisAngle(UP, Math.sin(w.t / step.hold * Math.PI * 2) * WALKIN.look * Math.min(1, w.t / 0.3)));
+    if (w.t >= step.hold) { w.i++; w.t = 0; }
+  } else {
+    const flat = V().subVectors(step.to, f.root.position).setY(0);
+    turnTowards(f, Math.atan2(flat.x, flat.z), dt * 2);
+    play(f, 'walk', false, WALKIN.walkPace, 0.3);
+    f.mixer.update(dt);
+    // The walk clip is recorded in place: one stride cycle per clip loop at a normal walking speed.
+    const dist = Math.min(flat.length(), WALKIN.speed * WALKIN.walkPace * dt * Math.max(0.3, f.actions.walk.getEffectiveWeight()));
+    f.root.position.addScaledVector(fwd, dist);
+    if (step.climb) { // up the steps: height follows the share of the run covered
+      const from = w.plan[w.i - 1].to, run = from.clone().setY(0).distanceTo(step.to.clone().setY(0));
+      f.root.position.y = THREE.MathUtils.lerp(from.y, step.to.y, 1 - flat.length() / run);
+    }
+    if (flat.length() < 0.15) { f.root.position.y = step.to.y; w.i++; w.t = 0; }
+  }
+  if (w.i >= w.plan.length) endWalkIn(f, opp);
+}
+// Follows the walking fighter from behind, a little above head height, looking past them toward the cage.
+let camFresh = false;
+function walkInCamera(f, dt) {
+  const fwd = V(Math.sin(f.root.rotation.y), 0, Math.cos(f.root.rotation.y));
+  const head = f.bones.Head.getWorldPosition(V());
+  const want = head.clone().addScaledVector(fwd, -WALKIN.cam.back).add(V(0, WALKIN.cam.up, 0));
+  const k = camFresh ? 1 : 1 - Math.exp(-dt * WALKIN.cam.ease);
+  camFresh = false;
+  camera.position.lerp(want, k);
+  camTarget.lerp(head.addScaledVector(fwd, WALKIN.cam.ahead).add(V(0, -0.4, 0)), k);
+  camera.lookAt(camTarget);
+}
+
 function simulate(dt) {
   simTime += dt;
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
-    if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
-    updateFighter(you, cpu, dt, true);
+    const walking = !!you.intro;
+    if (!over && !walking && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
-      applyIK(you, cpu, dt);
+    if (!walking) applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     poseBody(you);
     poseBody(cpu);
@@ -1314,7 +1406,7 @@ function simulate(dt) {
     const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
     if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
-    broadcastCamera(you, cpu, dt, grappling);
+    if (walking && you.intro) walkInCamera(you, dt); else broadcastCamera(you, cpu, dt, grappling);
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i]; s.t += dt;
@@ -1349,6 +1441,7 @@ function onKeyDown(e) {
   keys.add(e.code);
   sfx.unlock();
   if (!started) return; // keys before the first update are ignored
+  if (fighters[0]?.intro) { if (e.code === 'Space' && !e.repeat) endWalkIn(fighters[0], fighters[1]); return; }
   if (e.code === 'KeyM' && !e.repeat) { const muted = sfx.toggleMute(); emit('mute', { muted }); flash(muted ? 'SOUND OFF' : 'SOUND ON'); }
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
@@ -1428,7 +1521,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     camera,
     update(dt) {
       if (fighters.length !== 2) return;
-      if (!started) { started = true; emit('start'); }
+      if (!started) { started = true; emit('start'); if (shellMode) startWalkIn(fighters[0]); }
       simulate(Math.min(dt, 0.05));
     },
     getState() {
@@ -1436,6 +1529,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const downed = fighters.find(f => f.down);
       const winner = fighters.find(f => f.won);
       return {
+        walkIn: !!fighters[0]?.intro,
         phase, round: 1, timeLeft: null, winner: winner ? fighters.indexOf(winner) : null,
         knockdown: downed ? { fighter: fighters.indexOf(downed), secondsLeft: Math.max(0, KNOCKDOWN.count - downed.down.t), progress: downed.down.progress } : null,
         fighters: fighters.map((f, i) => ({

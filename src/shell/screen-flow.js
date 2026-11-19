@@ -236,8 +236,9 @@ export function createScreenFlow({
     hud.setNotice(walkDone ? '' : SKIP_TEXT);
   }
 
+  let fightMode = false; // the arena keeps the crowd drawn while the fighter walks in (getState().walkIn)
   function enterFight() {
-    setMode('fight');
+    fightMode = false;
     hud.setNotice('');
     hud.show();
     go('fight');
@@ -287,6 +288,7 @@ export function createScreenFlow({
     try {
       fight.update(Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP));
       const state = fight.getState();
+      if (!fightMode && !state.walkIn) { fightMode = true; setMode('fight'); }
       if (checkState) report(checkState(state));
       hud.render(state);
       if (state.phase === 'over' && screen === 'fight') go('result');
