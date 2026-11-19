@@ -1300,7 +1300,7 @@ function broadcastCamera(you, cpu, dt, grappling) {
 // Choreography taken from a reference video: walk away from the camera, stop and throw both arms out wide
 // for the crowd (about 2 s), drop them and look around, then walk on, up the steps and through the gate.
 // Distances are metres from the cage centre along the gate diagonal (the arena's aisle runs out at 45 degrees).
-const WALKIN = { start: 15, stop: 11.5, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, speed: 1.3,
+const WALKIN = { start: 13.5, stop: 11, stepsFoot: 7.35, stepsTop: 6.2, armsUp: 2.2, lookAround: 1.8, speed: 0.75,
   arm: { lift: 0.55, fwd: 0.15 }, look: 0.7, cam: { back: 3.4, up: 1.1, ahead: 2, ease: 3 } };
 const DIAG = Math.SQRT1_2;
 // Real movement for the crowd moment (arms thrown out, shake out, look around), tracked from a reference video.
@@ -1380,8 +1380,10 @@ function reachArm(f, side, dir, w) {
 // Planted feet move back at exactly the body's speed, so they never slide; the swinging foot lifts in an arc,
 // heel first. Hips bob twice per cycle and sway over the standing leg, the pelvis turns with the forward leg
 // and the chest turns against it, and the arms swing opposite the legs with a soft elbow.
-const GAIT = { ankleDrop: 0.05, step: 0.68, stance: 0.62, lift: 0.09, width: 0.1, bob: 0.025, sink: 0.035, sway: 0.025,
-  pelvis: 0.12, chest: 0.16, arm: 0.42, elbow: 0.35, lean: 0.06, toe: 0.35 };
+// Tuned to the walk in the reference footage (relaxed: ~0.45 m steps every ~0.6 s, knees soft through the
+// stance, arms swinging ~20-30 degrees with elbows bent ~30, chest nearly square, slight forward lean).
+const GAIT = { ankleDrop: 0.05, step: 0.44, stance: 0.62, lift: 0.08, width: 0.08, reach: 0.1, bob: 0.02, sink: 0.07,
+  sway: 0.02, pelvis: 0.07, chest: 0.09, arm: 0.4, armBack: 0.14, elbow: 0.38, lean: 0.06, toe: 0.35 };
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 function restPose(f) {
   if (!f.restMesh) f.obj.traverse(o => { if (o.isSkinnedMesh && !f.restMesh) f.restMesh = o; });
@@ -1415,22 +1417,23 @@ function walkPose(f, phase, moving) {
   B.Hips.position.copy(B.Hips.parent.worldToLocal(hipsTo.clone()));
   B.Hips.updateMatrixWorld(true);
   rotateWorld(B.Hips, _qb.setFromAxisAngle(UP, GAIT.pelvis * moving * -c));
-  rotateWorld(B.Spine, _qb.setFromAxisAngle(left, GAIT.lean * moving));
+  rotateWorld(B.Spine1, _qb.setFromAxisAngle(left, -GAIT.lean * moving)); // about the left axis, negative tips the chest forward
   rotateWorld(B.Spine1, _qb.setFromAxisAngle(UP, GAIT.chest * moving * c));
   rotateWorld(B.Neck, _qb.setFromAxisAngle(UP, -0.6 * (GAIT.chest - GAIT.pelvis) * moving * c));
   // Legs: each foot on its own phase, half a cycle apart.
   for (const [side, sign, off] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
     const st = footAt((phase + off) % 1);
     const target = V(hipsAt.x, ground + f.footGround - GAIT.ankleDrop + GAIT.lift * st.lift * moving, hipsAt.z)
-      .addScaledVector(fwd, st.along * 2 * GAIT.step * GAIT.stance * moving) // planted foot moves back at exactly the body's speed.addScaledVector(left, sign * GAIT.width);
+      // A planted foot moves back at exactly the body's speed; feet land a little ahead of the hips, hip-width apart.
+      .addScaledVector(fwd, (st.along * 2 * GAIT.step * GAIT.stance + GAIT.reach) * moving).addScaledVector(left, sign * GAIT.width);
     twoBoneIK(B[`${side}UpLeg`], B[`${side}Leg`], B[`${side}Foot`], target, 1, fwd);
     // Foot level with the toes forward (the rest pose points them down), toes dipping as it pushes off.
     aim(B[`${side}Foot`], B[`${side}ToeBase`], fwd.clone().addScaledVector(UP, -0.55 - GAIT.toe * st.pitch * moving).normalize());
   }
   // Arms down at the sides, swinging opposite the legs, elbows soft.
   for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
-    const swing = GAIT.arm * moving * (side === 'Left' ? -c : c);
-    const upper = V(0, -1, 0).addScaledVector(fwd, Math.sin(swing)).addScaledVector(left, sign * 0.12).normalize();
+    const swing = GAIT.arm * moving * (side === 'Left' ? -c : c) - GAIT.armBack;
+    const upper = V(0, -1, 0).addScaledVector(fwd, Math.sin(swing)).addScaledVector(left, sign * 0.08).normalize();
     aim(B[`${side}Arm`], B[`${side}ForeArm`], upper);
     aim(B[`${side}ForeArm`], B[`${side}Hand`], upper.clone().addScaledVector(fwd, GAIT.elbow + Math.max(0, swing) * 0.5).normalize());
   }
