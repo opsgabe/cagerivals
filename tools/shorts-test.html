@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!-- Open via the dev server (http://localhost:8123/repo/tools/shorts-test.html). Fight shorts on one fighter, posed
+     like fight.js poses it. ?pose=idle|stance|kick|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
+     ?weight=Lightweight|Middleweight|Heavyweight ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
+     ?paint=1 (keep the painted shorts, in red) · drag to orbit · Space pauses. -->
+<meta charset="utf-8"><title>Fight shorts test</title>
+<script type="importmap">
+{ "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3a3a; color: #fff; font: 13px system-ui, sans-serif; }
+  #info { position: fixed; left: 8px; top: 6px; white-space: pre; text-shadow: 0 1px 2px #000; }
+  #bar { position: fixed; right: 8px; top: 6px; } #bar button { font: inherit; margin-left: 4px; }
+</style>
+<div id="info">loading…</div>
+<div id="bar"><button id="pause">pause</button></div>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { KIT_TO_MIXAMO, bindRetarget, loadBody, retarget } from '../src/characters/base-character.js';
+import { buildShorts, hidePaintedShorts } from '../src/characters/fight-shorts.js';
+
+const q = new URLSearchParams(location.search), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
+const WEIGHTS = { Lightweight: 0.3, Middleweight: 0.55, Heavyweight: 0.9 };
+// The same clips fight.js plays (its CLIPS paths); stance: the widest point of a side step.
+const CLIPS = { idle: 'stance/Fighting_Idle', stance: 'footwork/Medium_Left_Side_Step', kick: 'kick/Pontera', knee: 'kick/Illegal_Knee', crouch: 'grapple/Double_Leg_Takedown_-_Attacker' };
+// fight.js's BULK and bulkUp (not exported), so the bodies are as thick as in a fight.
+const BULK = {
+  Spine: 1.15, Spine1: 1.3, Spine2: 1.38, Neck: 1.5, LeftShoulder: 1.3, RightShoulder: 1.3,
+  LeftArm: 1.5, RightArm: 1.5, LeftForeArm: 1.35, RightForeArm: 1.35, LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
+};
+const boneKey = b => b.name.replace(/^mixamorig:?/, '').replace(/^.*:/, '');
+function bulkUp(mesh, amount) {
+  const { bones, boneInverses } = mesh.skeleton, bindPos = boneInverses.map(m => V().setFromMatrixPosition(m.clone().invert()));
+  const segs = bones.map((b, i) => {
+    const f = BULK[KIT_TO_MIXAMO[boneKey(b)]], ci = bones.findIndex(c => c.parent === b);
+    return f ? { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), f: (f - 1) * amount } : null;
+  });
+  const pos = mesh.geometry.attributes.position, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight, v = V(), p = V(), d = V();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix); d.set(0, 0, 0);
+    for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j), s = segs[si.getComponent(i, j)]; if (w && s) { s.line.closestPointToPoint(v, true, p); d.addScaledVector(p.subVectors(v, p), s.f * w); } }
+    v.add(d).applyMatrix4(mesh.bindMatrixInverse); pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#3a3a3a');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(2, 4, 3); sun.castShadow = true; scene.add(sun);
+scene.add(new THREE.HemisphereLight('#dfe8ff', '#403020', 0.8));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 48), new THREE.MeshStandardMaterial({ color: '#cfcfcf' }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const ASSETS = new URL('../assets/', import.meta.url).href, manager = new THREE.LoadingManager();
+manager.setURLModifier(url => {
+  if (!/\.(png|jpe?g|tga)$/i.test(url)) return url;
+  const file = decodeURIComponent(url).split(/[\/]/).pop();
+  return file.startsWith('T_') ? 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' : `${ASSETS}textures/characters/${file}`;
+});
+const loader = new FBXLoader(manager);
+const cfg = { body: q.get('body') ?? 'Male', skinTone: q.get('skin') ?? 'Tan', hair: 'Buzzed', outfit: 'Fight shorts' };
+const color = COLORS[q.get('color')] ?? q.get('color') ?? COLORS.Red, height = Number(q.get('height') ?? 1.8);
+
+cfg.shorts = q.get('paint') ? '#ff2020' : color; // what fight.js passes: the kit paints its shorts in this colour
+const [obj, look, ...clipFiles] = await Promise.all([
+  loader.loadAsync(`${ASSETS}models/characters/male/Character_Male_34.fbx`), loadBody(loader, cfg),
+  ...Object.values(CLIPS).map(p => loader.loadAsync(`${ASSETS}animations/${p}.fbx`)),
+]);
+const clips = Object.fromEntries(Object.keys(CLIPS).map((k, i) => [k, clipFiles[i].animations[0]]));
+const bones = {};
+obj.traverse(o => { if (o.isBone) bones[boneKey(o)] = o; if (o.isSkinnedMesh) o.visible = false; });
+look.obj.traverse(o => o.isSkinnedMesh && bulkUp(o, (WEIGHTS[q.get('weight')] ?? WEIGHTS.Middleweight) / 2));
+const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
+obj.scale.setScalar(height / h); obj.position.y = -box.min.y * (height / h);
+const lb = new THREE.Box3().setFromObject(look.obj), lh = lb.max.y - lb.min.y;
+look.obj.scale.multiplyScalar(height / lh); look.obj.position.y -= lb.min.y * (height / lh);
+const root = new THREE.Group(); root.add(obj, look.obj); scene.add(root); root.updateMatrixWorld(true);
+const retargeter = bindRetarget(bones, look.bones);
+if (!q.get('paint')) hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts); // the 1-line change loadBody needs
+const shorts = buildShorts({ bones: look.bones, body: look.mesh, color, trim: q.get('trim') ?? undefined });
+look.obj.add(shorts.group);
+shorts.group.visible = q.get('shorts') !== '0';
+
+// Clips: keep rotations, hips pinned in place (as fight.js does for strikes).
+const hipsName = bones.Hips.name, idleHips = clips.idle.tracks.find(t => t.name === `${hipsName}.position`);
+const hipScale = bones.Hips.position.y / idleHips.values[1];
+const fit = clip => new THREE.AnimationClip(clip.name, clip.duration, clip.tracks.filter(t => !t.name.endsWith('.scale') && (!t.name.endsWith('.position') || t.name.startsWith(`${hipsName}.`))).map(t => {
+  if (!t.name.endsWith('.position')) return t;
+  const tr = t.clone(), v = tr.values; for (let i = 0; i < v.length; i += 3) { v[i] = 0; v[i + 1] *= hipScale; v[i + 2] = 0; } return tr;
+}));
+const mixer = new THREE.AnimationMixer(obj), actions = Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, mixer.clipAction(fit(c))]));
+const at = (k, t) => { mixer.stopAllAction(); const a = actions[k].play(); a.time = t; mixer.update(0); root.updateMatrixWorld(true); retarget(retargeter); };
+const w = n => bones[n].getWorldPosition(V());
+// The frame each pose shows: the kick at full extension, the knee at its highest, the crouch at its lowest.
+const pick = { idle: () => 0, stance: () => w('LeftFoot').distanceTo(w('RightFoot')), kick: () => w('RightFoot').y, knee: () => w('RightLeg').y, crouch: () => -w('Hips').y };
+const best = {};
+for (const k of Object.keys(CLIPS)) {
+  let top = -Infinity, bt = 0; const d = clips[k].duration * (k === 'crouch' ? 0.5 : 1);
+  for (let i = 0; i <= 60; i++) { at(k, d * i / 60); const s = pick[k](); if (s > top) { top = s; bt = d * i / 60; } }
+  best[k] = bt;
+}
+let pose = CLIPS[q.get('pose')] ? q.get('pose') : 'idle', time = q.get('t') ? Number(q.get('t')) : best[pose], paused = !!q.get('t') || pose !== 'idle';
+at(pose, time);
+
+const VIEWS = { front: [0, 0.1, 1], side: [1, 0.1, 0], back: [0, 0.1, -1], 34: [0.7, 0.2, 0.7], hem: [0.85, -0.15, 0.35], patch: [-0.25, 0.05, 1] };
+function setView(v = q.get('view') ?? '34') {
+  const hips = w('Hips'), close = v === 'hem' || v === 'patch', dir = V(...(VIEWS[v] ?? VIEWS[34])).normalize();
+  const target = v === 'hem' ? w('LeftUpLeg').lerp(w('LeftLeg'), 0.45) : v === 'patch' ? hips.clone().add(V(0, 0.12, 0)) : hips.clone().add(V(0, pose === 'crouch' ? -0.1 : 0.05, 0));
+  controls.target.copy(target); camera.position.copy(target).addScaledVector(dir, close ? 0.75 : 2.6); controls.update();
+}
+setView();
+
+// Skin through cloth: body vertices under the shorts that end up outside the cloth (along its normal).
+function poke() {
+  const g = shorts.mesh.geometry, n = g.attributes.position.count, cloth = [], v = V();
+  for (let i = 0; i < n; i++) cloth.push(shorts.mesh.getVertexPosition(i, V()).applyMatrix4(shorts.mesh.matrixWorld));
+  const tmp = new THREE.BufferGeometry().setFromPoints(cloth); tmp.setIndex(g.index); tmp.computeVertexNormals();
+  const nr = tmp.attributes.normal, { NR, NC, wall } = shorts.mesh.userData;
+  const edge = i => { const k = i % (NR * NC), j = Math.floor(k / NC), c = k % NC; return wall[k] || j <= 1 || j >= NR - 2 || c <= 1 || c >= NC - 2; };
+  const bp = look.mesh.geometry.attributes.position, zone = shorts.mesh.userData.zone;
+  let bad = 0, worst = 0, checked = 0;
+  for (let i = 0; i < bp.count; i += 3) {
+    if (!zone[i]) continue;
+    look.mesh.getVertexPosition(i, v).applyMatrix4(look.mesh.matrixWorld);
+    let best = Infinity, bi = -1;
+    for (let k = 0; k < n; k++) { const d = cloth[k].distanceToSquared(v); if (d < best) { best = d; bi = k; } }
+    if (best > 0.08 * 0.08 || edge(bi)) continue;
+    checked++;
+    const out = v.clone().sub(cloth[bi]).dot(V().fromBufferAttribute(nr, bi));
+    if (out > 0.003) { bad++; worst = Math.max(worst, out); }
+  }
+  return { checked, poking: bad, worstMm: +(worst * 1000).toFixed(1) };
+}
+
+const info = document.getElementById('info');
+function report() {
+  renderer.info.reset(); renderer.render(scene, camera);
+  const calls = renderer.info.render.calls, all = renderer.info.render.triangles;
+  return { pose, time: +time.toFixed(2), shortsTriangles: shorts.triangles, shortsDrawCalls: 1, sceneCalls: calls, sceneTriangles: all, ...(q.get('poke') ? poke() : {}) };
+}
+const r0 = report();
+info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, 1 draw call` + (r0.poking !== undefined ? `\npoke: ${r0.poking}/${r0.checked} worst ${r0.worstMm} mm` : '');
+window.shortsTest = { THREE, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
+document.getElementById('pause').onclick = () => { paused = !paused; };
+addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (!paused) { time = (time + dt) % clips[pose].duration; at(pose, time); }
+  shorts.update();
+  renderer.render(scene, camera);
+});
+document.documentElement.dataset.ready = 'true';
+</script>
