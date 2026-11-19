@@ -447,6 +447,10 @@ function placeImage(g, image, maxW, maxH) {
 // The fight surface, seen from above: canvas right is +X and canvas top is
 // -Z, so the centre mark reads upright from the main camera side (+Z).
 // `layout` is { span, redFlat, blueFlat } with span in metres.
+// Inner octagon line, metres from the centre to a flat: about half the way
+// to the fence, as on a broadcast mat.
+const INNER = 2.4;
+
 export function matArt(brand, layout) {
   const size = 2048;
   const [canvas, g] = canvasOf(size, size);
@@ -521,23 +525,23 @@ export function matArt(brand, layout) {
     g.strokeStyle = colours.main;
     g.lineJoin = 'miter';
     g.lineWidth = 0.075 * u;
-    octagonPath(g, mid, mid, 3.25 * u);
+    octagonPath(g, mid, mid, INNER * u);
     g.stroke();
     g.lineWidth = 0.02 * u;
-    octagonPath(g, mid, mid, 3.4 * u);
+    octagonPath(g, mid, mid, (INNER + 0.15) * u);
     g.stroke();
 
     // Centre: the LOSI can standing upright, with the Cage Rivals wordmark
     // above it, the way a title sponsor's product sits under the league logo.
     // Canvas top is -Z, so both read upright from the main camera side (+Z).
     g.save();
-    g.translate(mid, mid - 1.8 * u);
+    g.translate(mid, mid - 1.55 * u);
     drawMark(g, 'wordmark', u * 0.75, colours);
     g.restore();
     g.save();
-    g.translate(mid, mid + 0.35 * u);
-    if (images.losi) placeImage(g, images.losi, 1.6 * u, 3.0 * u);
-    else drawLosiCan(g, 1.2 * u, 2.5 * u);
+    g.translate(mid, mid + 0.4 * u);
+    if (images.losi) placeImage(g, images.losi, 1.2 * u, 2.2 * u);
+    else drawLosiCan(g, 0.92 * u, 2.2 * u);
     g.restore();
 
     // Sponsor marks in the band between the inner line and the fence, one per
@@ -553,7 +557,7 @@ export function matArt(brand, layout) {
       const deep = key === 'xtal' ? 1.05 : 0.9;
       onFlat(flat, 3.98, () => (images[key] ? placeImage(g, images[key], 2.7 * u, deep * u) : draw(g, u)));
     }
-    for (const flat of [0, 4]) onFlat(flat, 2.66, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
+    for (const flat of [0, 4]) onFlat(flat, INNER + 0.55, () => drawMark(g, 'rivalsTv', u * 0.9, colours));
 
   };
 
