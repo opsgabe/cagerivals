@@ -6,7 +6,7 @@ import { Ragdoll } from '../characters/ragdoll.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
-import { buildAmount, shapeBody } from '../characters/body-shape.js';
+import { shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
@@ -393,9 +393,8 @@ async function buildFighter(cfg) {
   look.obj.scale.multiplyScalar(height / lh);
   look.obj.position.y -= lookBox.min.y * (height / lh);
   // Body sliders (cfg.shape) only reshape the visible mesh, after its height is set from the stock body: f.bulk,
-  // f.mass, the height and the hitboxes keep the weight class. Build is a little more or less of the same bulk.
-  const build = buildAmount(weightClass.bulk, cfg.shape) - weightClass.bulk / 2, kitKey = b => KIT_TO_MIXAMO[boneKey(b)];
-  look.obj.traverse(o => o.isSkinnedMesh && (build && bulkUp(o, build, kitKey), shapeBody(o, cfg.shape, kitKey)));
+  // f.mass, the height and the hitboxes keep the weight class. Build is a little more or less of the same BULK.
+  look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, cfg.shape, b => KIT_TO_MIXAMO[boneKey(b)], BULK));
 
   const root = new THREE.Group(); root.add(obj, look.obj);
   scene.add(root);

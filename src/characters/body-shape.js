@@ -3,7 +3,8 @@
 // the same way bulkUp in fight.js adds weight-class muscle: in bind pose, each vertex moves away from (or
 // toward) the bones it is skinned to. No bone is ever scaled, moved or turned, so joints, gloves, hitboxes,
 // reach, footwork and every fight number stay tied to the height and weight class. Hips, head, hands,
-// fingers, feet and toes have no entry, so their vertices (and the soles, head top and wrists) never move.
+// fingers, feet and toes have no entry and every shin, forearm and neck push fades to 0 at its far joint, so
+// the soles (which poseBody reads every frame to keep the feet on the floor), head top and wrists never move.
 import * as THREE from 'three';
 
 // Same names, order and range as the page's contract (src/shell/fight-contract.js).
@@ -19,9 +20,9 @@ export function sliderValue(shape, key) {
 }
 export const isStock = shape => SHAPE_KEYS.every(k => sliderValue(shape, k) === 0);
 
-// Build only changes how much of fight.js's BULK the body gets (the weight class still sets f.bulk).
-// Lightweight spans 0 to 0.30, Middleweight 0.125 to 0.425, Heavyweight 0.30 to 0.60.
-export const buildAmount = (classBulk, shape) => THREE.MathUtils.clamp(classBulk / 2 + 0.15 * sliderValue(shape, 'build'), 0, 0.6);
+// Build is a little more or less of the weight class's own muscle: fight.js's BULK table (passed in as
+// `bulk`), up to BUILD_SPAN of it either way, on top of the class's stock bulk. The class still sets f.bulk.
+export const BUILD_SPAN = 0.15;
 
 // What each of the other sliders pushes, by Mixamo bone name. up / down: the push at +10 / -10, as a share
 // of the vertex's distance from the bone. Each bone's fade(t) is its strength along the bone, from t = 0 at
@@ -31,6 +32,9 @@ const ease = THREE.MathUtils.smoothstep; // (x, min, max)
 const full = () => 1;
 const fadeOut = (from, to, floor = 0) => t => 1 - (1 - floor) * ease(t, from, to);
 const both = (name, fade) => ({ [`Left${name}`]: fade, [`Right${name}`]: fade });
+// Build fades out at the wrist, ankle and head like the sliders below (fight.js's bulkUp pushes evenly to
+// the end of a bone, which would move the soles); every other BULK bone gets build at full strength.
+const BUILD_FADE = { ...both('ForeArm', fadeOut(0.75, 1)), ...both('Leg', fadeOut(0.8, 1)), Neck: fadeOut(0.6, 1) };
 const SLIDERS = {
   shoulders: { up: 0.22, down: 0.12, bones: { ...both('Shoulder', full), ...both('Arm', fadeOut(0, 0.45)) } }, // clavicles + deltoid cap
   chest: { up: 0.18, down: 0.1, front: true, bones: { Spine2: full, Spine1: t => ease(t, 0.3, 0.5) } },
@@ -40,12 +44,15 @@ const SLIDERS = {
   legs: { up: 0.22, down: 0.12, bones: { ...both('UpLeg', full), ...both('Leg', fadeOut(0.8, 1)) } },
   neck: { up: 0.18, down: 0.08, bones: { Neck: fadeOut(0.6, 1) } },
 };
+// Thighs (the UpLeg bones) never push toward the body's midline: see shapeBody.
 // All sliders together never pull a vertex more than 20% of the way to its bone or push it out past 35%.
 export const BONE_GAIN = [-0.2, 0.35];
 
 // The terms one bone gets from a shape: [{ g, fade, front }], or null when no slider touches it.
-function boneTerms(name, shape) {
+function boneTerms(name, shape, bulk) {
   const terms = [];
+  const b = sliderValue(shape, 'build'), f = bulk?.[name];
+  if (b && f > 1) terms.push({ g: b * BUILD_SPAN * (f - 1), fade: BUILD_FADE[name] ?? full, front: false });
   for (const [key, sl] of Object.entries(SLIDERS)) {
     const s = sliderValue(shape, key), fade = sl.bones[name];
     if (s && fade) terms.push({ g: s * (s > 0 ? sl.up : sl.down), fade, front: !!sl.front });
@@ -56,18 +63,21 @@ const termsGain = (terms, t, facing) => THREE.MathUtils.clamp(
   terms.reduce((sum, { g, fade, front }) => sum + g * fade(t) * (front ? 0.35 + 0.65 * ease(facing, 0, 0.6) : 1), 0), ...BONE_GAIN);
 
 // The push for one bone, as a share of the radial offset: t along the bone (0..1), facing = how much the
-// vertex sits in front of the bone (-1..1, only used by front sliders). Pure, for tests and tuning.
-export function boneGain(name, t, shape, facing = 1) {
-  const terms = boneTerms(name, shape);
+// vertex sits in front of the bone (-1..1, only used by front sliders), bulk = fight.js's BULK table (for
+// build). Pure, for tests and tuning.
+export function boneGain(name, t, shape, facing = 1, bulk = null) {
+  const terms = boneTerms(name, shape, bulk);
   return terms ? termsGain(terms, t, facing) : 0;
 }
 
 // Reshape one skinned mesh of the kit body (skin, outfit parts, hair, eyes all get it, so clothes stay
-// matched). key maps a bone to its Mixamo name. Runs once per loaded body, after bulkUp and before
-// anything measures it; does nothing at all for a stock shape.
+// matched). key maps a bone to its Mixamo name; bulk is fight.js's BULK table, which build scales. Runs once
+// per loaded body, after the weight class's bulkUp and before anything measures it; does nothing at all for
+// a stock shape.
 const V = () => new THREE.Vector3();
-export function shapeBody(mesh, shape, key) {
-  if (SHAPE_KEYS.every(k => k === 'build' || sliderValue(shape, k) === 0)) return;
+const PARTNER = { LeftUpLeg: 'RightUpLeg', RightUpLeg: 'LeftUpLeg' };
+export function shapeBody(mesh, shape, key, bulk = null) {
+  if (isStock(shape)) return;
   const { bones, boneInverses } = mesh.skeleton;
   const bindPos = boneInverses.map(m => V().setFromMatrixPosition(m.clone().invert()));
   const at = name => bindPos[bones.findIndex(b => key(b) === name)];
@@ -80,10 +90,22 @@ export function shapeBody(mesh, shape, key) {
     if (f.lengthSq() > 1e-12) front = f.normalize();
   }
   const segs = bones.map((b, i) => {
-    const terms = boneTerms(key(b), shape);
+    const name = key(b), terms = boneTerms(name, shape, bulk);
     if (!terms) return null;
     const ci = bones.findIndex(c => c.parent === b);
-    return { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), terms, front: terms.some(x => x.front) };
+    const line = new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]);
+    // A thigh pushed straight out from its bone drives the inner thigh and crotch across the midline into
+    // the other leg, folding the triangles there. So a thigh drops the part of its push that points at the
+    // other thigh: it grows to the front, back and outside only.
+    let medial = null;
+    const other = PARTNER[name] && at(PARTNER[name]);
+    if (other && line.distanceSq() > 0) {
+      const dir = line.delta(V()).normalize();
+      medial = V().subVectors(other, bindPos[i]);
+      medial.addScaledVector(dir, -medial.dot(dir));
+      medial = medial.lengthSq() > 1e-12 ? medial.normalize() : null;
+    }
+    return { line, terms, front: terms.some(x => x.front), medial };
   });
   if (!segs.some(Boolean)) return;
   const pos = mesh.geometry.attributes.position, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
@@ -99,7 +121,12 @@ export function shapeBody(mesh, shape, key) {
       const len = r.length();
       if (len < 1e-9) continue;
       const facing = s.front && front ? r.dot(front) / len : 1;
-      disp.addScaledVector(r, termsGain(s.terms, t, facing) * w);
+      const g = termsGain(s.terms, t, facing);
+      if (s.medial) {
+        const m = r.dot(s.medial);
+        if (g > 0 && m > 0) r.addScaledVector(s.medial, -m); // the push toward the other leg
+      }
+      disp.addScaledVector(r, g * w);
     }
     if (disp.lengthSq() === 0) continue;
     v.add(disp).applyMatrix4(mesh.bindMatrixInverse);
