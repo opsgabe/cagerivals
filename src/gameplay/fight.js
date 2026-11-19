@@ -436,6 +436,7 @@ function resetFight() {
   });
   over = false; lastOutcome = null; flash('FIGHT!');
   if (started) emit('start');
+  snapCamera();
   sfx.bell(1);
 }
 function exhaust(f) {
@@ -1252,35 +1253,85 @@ function applyIK(f, opp, dt) {
 // limited speed to stay side-on to the action, and framing is done with the lens (field of view), which
 // gives the flat, compressed telephoto look of a real broadcast. Styles mirror UFC 6's Tight/Medium/Wide.
 const CAMERA_STYLES = { Tight: 1.4, Medium: 2.4, Wide: 3.8 }; // metres of space framed around the fighters
-// height: high enough that the line of sight to the feet clears the fence top (2 m at the cage edge).
-const CAM = { outside: 3.1, height: 3.3, walk: 0.9, zoomRate: 3, aimRate: 6 }; // outside: rail distance past the fence
+// The rail sits on the apron, just outside the fence. height is the lowest the camera rides; it rises
+// whenever that is needed for the line of sight to the fighters' feet to clear the top of the fence.
+// The angle is driven by a damped spring (spring, damp, maxTurn in rad/s), and the camera only crosses
+// to the other side of the fighters when it has fallen far behind (flipAt) or the action is pinned on
+// its own fence (pinned: share of LIMIT).
+const CAM = {
+  outside: 1.0, height: 3.6, maxHeight: 5.5, zoomRate: 3, aimRate: 6, riseRate: 4,
+  spring: 4, damp: 3, maxTurn: 1.4, flipAt: Math.PI * 0.65, pinned: 0.45,
+};
 const FOV_WIDEN = 1.35; // show more of the cage around the fighters
 let cameraStyle = 'Medium', camAngle = 0, camPunch = 1;
+let camSide = 0, camVel = 0, camFov = 40, camHeight = CAM.height, camSnap = true;
+let FENCE_TOP = 2.0, APRON = 7.67; // set in createFight from the arena's bounds
 const camTarget = V(0, 1.1, 0);
+
+// Angle of the rail point square-on to the line between two points.
+const sideOnAngle = (a, b) => Math.atan2(-(b.z - a.z), b.x - a.x);
+
+// Puts the camera square-on to the fighters at once, for the start of a fight.
+function snapCamera() {
+  if (fighters.length !== 2) return;
+  camAngle = sideOnAngle(fighters[0].root.position, fighters[1].root.position);
+  camSide = 0; camVel = 0; camPunch = 1; shake = 0; camSnap = true;
+  camTarget.set(0, FLOOR + 1.05, 0);
+}
 
 function broadcastCamera(you, cpu, dt, grappling) {
   // Frame the bodies (hips), not the roots: during takedowns the bodies travel away from their roots.
   const a = you.bones.Hips.getWorldPosition(V()), b = cpu.bones.Hips.getWorldPosition(V());
   const mid = a.clone().lerp(b, 0.5).setY(0);
-  const line = V().subVectors(b, a).setY(0);
-  const spread = line.length();
-  // Side-on: the rail point on the perpendicular to the fighters' line, on whichever side the camera already is.
-  const perp = V(-line.z, 0, line.x).normalize();
-  let want = Math.atan2(perp.x, perp.z);
-  if (Math.abs(wrapAngle(want - camAngle)) > Math.PI / 2) want = wrapAngle(want + Math.PI);
-  camAngle += THREE.MathUtils.clamp(wrapAngle(want - camAngle), -CAM.walk * dt, CAM.walk * dt);
+  const spread = Math.hypot(b.x - a.x, b.z - a.z);
+  // In a clinch or on the ground the hips nearly meet and their line points anywhere; use the roots,
+  // and when even those overlap, hold the current heading.
+  const ra = you.root.position, rb = cpu.root.position;
+  const rootSpread = Math.hypot(rb.x - ra.x, rb.z - ra.z);
+  const steady = spread >= 0.35 || rootSpread >= 0.2;
+  if (steady) {
+    const base = spread >= 0.35 ? sideOnAngle(a, b) : sideOnAngle(ra, rb);
+    let want = wrapAngle(base + camSide);
+    // Cross over only when far behind, or when the action is pinned on this side's fence.
+    const pinned = mid.x * Math.sin(want) + mid.z * Math.cos(want) > LIMIT * CAM.pinned;
+    if (Math.abs(wrapAngle(want - camAngle)) > CAM.flipAt || pinned) {
+      camSide = camSide ? 0 : Math.PI;
+      want = wrapAngle(base + camSide);
+    }
+    // A damped spring: it eases in and out instead of starting and stopping at a fixed speed.
+    const ease = THREE.MathUtils.smoothstep(Math.max(spread, rootSpread), 0.2, 0.6);
+    camVel += (wrapAngle(want - camAngle) * CAM.spring * ease - camVel * CAM.damp) * dt;
+    camVel = THREE.MathUtils.clamp(camVel, -CAM.maxTurn, CAM.maxTurn);
+  } else {
+    camVel *= Math.exp(-dt * CAM.damp);
+  }
+  camAngle = wrapAngle(camAngle + camVel * dt);
 
   const someoneDown = you.down || cpu.down || you.ko || cpu.ko;
   const low = grappling || someoneDown;
-  const rail = FENCE + CAM.outside;
-  camera.position.set(Math.sin(camAngle) * rail, FLOOR + CAM.height, Math.cos(camAngle) * rail);
+  const rail = Math.min(FENCE + CAM.outside, APRON - 0.2);
+  // Height that keeps the sight line to the feet above the fence for action this far toward the camera.
+  const toward = THREE.MathUtils.clamp(mid.x * Math.sin(camAngle) + mid.z * Math.cos(camAngle), 0, FENCE - 0.5);
+  const clear = (FENCE_TOP - FLOOR + 0.1) * (rail - toward) / (FENCE - toward);
+  const wantHeight = THREE.MathUtils.clamp(Math.max(CAM.height, clear), CAM.height, CAM.maxHeight);
+  camHeight = camSnap ? wantHeight : THREE.MathUtils.lerp(camHeight, wantHeight, 1 - Math.exp(-dt * CAM.riseRate));
+  camera.position.set(Math.sin(camAngle) * rail, FLOOR + camHeight, Math.cos(camAngle) * rail);
 
   // Aim at the action with a little operator lag and handheld sway.
   const now = performance.now() / 1000;
   const aim = mid.clone().setY(FLOOR + (low ? 0.55 : 1.05));
-  camTarget.lerp(aim, 1 - Math.exp(-dt * CAM.aimRate));
+  if (camSnap) camTarget.copy(aim);
+  else camTarget.lerp(aim, 1 - Math.exp(-dt * CAM.aimRate));
   const look = camTarget.clone().add(V(Math.sin(now * 1.3) * 0.02, Math.sin(now * 1.7) * 0.015, 0));
-  if (shake > 0) { look.x += (Math.random() - 0.5) * shake; look.y += (Math.random() - 0.5) * shake; shake *= 0.85; }
+  // Hit shake: smooth, decays over time rather than per frame, and moves along the camera's own axes.
+  if (shake > 0.0005) {
+    const right = V(Math.cos(camAngle), 0, -Math.sin(camAngle));
+    look.addScaledVector(right, Math.sin(simTime * 41) * shake * 0.5);
+    look.y += Math.sin(simTime * 53 + 1.3) * shake * 0.5;
+    shake *= Math.exp(-dt * 10);
+  } else {
+    shake = 0;
+  }
   camera.lookAt(look);
 
   // Zoom with the lens to fit both fighters plus the style's margin (wider for knockdowns, never stuck there).
@@ -1288,10 +1339,13 @@ function broadcastCamera(you, cpu, dt, grappling) {
   const width = spread + CAMERA_STYLES[cameraStyle] + (someoneDown ? 1.2 : 0);
   const fitWidth = 2 * Math.atan(width / 2 / dist / camera.aspect);
   const fitHeight = 2 * Math.atan(1.3 / dist);
+  const fit = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(fitWidth, fitHeight)) * FOV_WIDEN, 12, 75);
+  camFov = camSnap ? fit : THREE.MathUtils.lerp(camFov, fit, 1 - Math.exp(-dt * CAM.zoomRate));
+  // The punch-in on big shots goes on top of the smoothed framing, so it is not smoothed away.
   camPunch = THREE.MathUtils.lerp(camPunch, 1, 1 - Math.exp(-dt * 5));
-  const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(fitWidth, fitHeight)) * camPunch * FOV_WIDEN, 12, 75);
-  camera.fov = THREE.MathUtils.lerp(camera.fov, fov, 1 - Math.exp(-dt * CAM.zoomRate));
+  camera.fov = THREE.MathUtils.clamp(camFov * camPunch, 12, 75);
   camera.updateProjectionMatrix();
+  camSnap = false;
 }
 
 // ---------- Simulation ----------
@@ -1757,6 +1811,10 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   FENCE = bounds ? bounds.inradius + 0.2 : 6.47; // arena bounds already sit 0.2 m inside the fence
   LIMIT = FENCE - 0.47;
   FLOOR = bounds?.floorY ?? 0;
+  // The camera keeps its sight line over the fence and rides on the apron. Older arenas do not
+  // report these, so the fallbacks match the current cage (1.83 m fence plus its top pad).
+  FENCE_TOP = bounds?.fenceTop ?? FLOOR + 2.0;
+  APRON = bounds?.apronEdge ?? FENCE + 1.2;
   SPAWNS = arena?.spawnPoints ?? null;
   camTarget.set(0, FLOOR + 1.1, 0);
   over = true; lastMessage = ''; started = false; shellMode = shell; inputOn = true;
