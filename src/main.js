@@ -685,6 +685,22 @@ function stepReferee(dt) {
   referee.update(dt, refereeView(state, flow.screen === 'walkout'));
 }
 
+// The fight preset's front fill rides with the camera, aimed at the fighters.
+function stepLights() {
+  let focus = null;
+  if (flow.fight && (flow.screen === 'fight' || flow.screen === 'result')) {
+    try {
+      const fighters = flow.fight.getState()?.fighters;
+      if (fighters?.length === 2 && fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z))) {
+        focus = { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
+      }
+    } catch {
+      focus = null;
+    }
+  }
+  lighting.track(focus ? flow.activeCamera : null, focus);
+}
+
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
@@ -1156,6 +1172,7 @@ renderer.setAnimationLoop((now) => {
   const dt = timer.getDelta();
   flow.update(dt, now);
   stepReferee(dt);
+  stepLights();
   arena.update(timer.getElapsed(), flow.activeCamera);
   postFx.setCamera(flow.activeCamera);
   if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;

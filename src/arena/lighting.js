@@ -5,8 +5,11 @@
 //
 // The fighters are lit like a fight broadcast: a hard key from almost straight
 // above, two cool rim lights from high corners that outline the bodies against
-// the dark stands, and a soft fill from below standing in for the light the
-// white canvas bounces up into faces.
+// the dark stands, a soft fill from below standing in for the light the white
+// canvas bounces up into faces, and, during a fight, a front fill that rides
+// with the broadcast camera (track()), like the truss banks that light the
+// side of the fighters the viewer sees. It comes in low, so it lights bodies
+// far more than the canvas, and the key is lower to keep the canvas as it was.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -28,7 +31,7 @@ const PRESETS = {
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.18, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 100, fill: 20, spill: 12, ringside: 30, accent: 140, rim: 440,
+    key: 76, fill: 110, spill: 12, ringside: 30, accent: 140, rim: 440,
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
@@ -75,6 +78,13 @@ export function createLighting(scene, renderer, arena, postFx) {
   key.shadow.bias = -0.0003;
   key.shadow.normalBias = 0.02;
   const fill = spot(0xeef2ff, -5, rigY, -5, 0.62, 0.6, 0, cageTop, 0);
+  const FILL_HOME = { position: fill.position.clone(), target: fill.target.position.clone(), angle: fill.angle };
+  // The front fill in a fight: distance from the action, height above the
+  // horizon (radians; low, so the canvas takes little of it), aim height on
+  // the fighters and cone half-angle.
+  const FOLLOW = { distance: 8.5, elevation: 0.56, aim: 1.15, angle: 0.4 };
+  let following = false;
+  const camAt = new THREE.Vector3();
   // Wide soft pool over the cageside ring, from just under the scoreboard.
   const ringside = spot(0xdfe6ff, 0, rigY + 1.6, 0, 1.05, 0.9, 0, 0, 0, 60);
   // Light bouncing off the mat into the front rows.
@@ -102,7 +112,8 @@ export function createLighting(scene, renderer, arena, postFx) {
   const ALLOWED = {
     full: Object.keys(lights),
     reduced: ['hemi', 'sun', 'washA', 'key', 'fill', 'ringside', 'spill', 'rimA', 'rimB'],
-    minimal: ['hemi', 'sun', 'washA', 'key', 'ringside', 'rimA'],
+    // The front fill lights the fighters more than the ringside pool does.
+    minimal: ['hemi', 'sun', 'washA', 'key', 'fill', 'rimA'],
   };
   let lightSet = 'full';
   let shadows = true;
@@ -200,9 +211,42 @@ export function createLighting(scene, renderer, arena, postFx) {
     offscreen.dispose();
   }
 
+  // Once per frame: in the fight preset with a camera, the fill moves to the
+  // camera's side of `focus` ({ x, z } on the mat, the fighters' midpoint)
+  // and aims at chest height. Moving a light costs nothing; the number of
+  // lights never changes. Anything else puts the fill back where it hangs.
+  function track(camera, focus = null) {
+    if (current !== 'fight' || !camera) {
+      if (following) {
+        following = false;
+        fill.position.copy(FILL_HOME.position);
+        fill.target.position.copy(FILL_HOME.target);
+        fill.angle = FILL_HOME.angle;
+        fill.target.updateMatrixWorld();
+      }
+      return;
+    }
+    following = true;
+    const fx = Number.isFinite(focus?.x) ? focus.x : 0;
+    const fz = Number.isFinite(focus?.z) ? focus.z : 0;
+    camera.getWorldPosition(camAt);
+    let dx = camAt.x - fx;
+    let dz = camAt.z - fz;
+    const l = Math.hypot(dx, dz);
+    if (l < 0.01) [dx, dz] = [0, 1];
+    else [dx, dz] = [dx / l, dz / l];
+    const out = Math.cos(FOLLOW.elevation) * FOLLOW.distance;
+    const aimY = cageTop + FOLLOW.aim;
+    fill.position.set(fx + dx * out, aimY + Math.sin(FOLLOW.elevation) * FOLLOW.distance, fz + dz * out);
+    fill.target.position.set(fx, aimY, fz);
+    fill.target.updateMatrixWorld();
+    fill.angle = FOLLOW.angle;
+  }
+
   return {
     setPreset,
     prepare,
+    track,
     // Re-apply the current preset, for parts that arrive after start-up.
     refresh: () => setPreset(current),
     // set is 'full', 'reduced' or 'minimal'.
