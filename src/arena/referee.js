@@ -1,7 +1,7 @@
 // The referee in the cage. On the high and medium tiers he is built from the
-// fighters' own character kit (referee-body.js): dressed in a black shirt and
-// dark trousers, walking with his legs and idling on his feet, with his
-// signals laid over that as bone poses. On the lite tier, or when that body
+// fighters' own character kit (referee-body.js): a black shirt, dark slacks
+// and black shoes painted onto the kit's body, walking with his legs and
+// idling on his feet, with his signals laid over that as bone poses. On the lite tier, or when that body
 // cannot load, he is the cheaper posed figure from the arena's figure baker
 // (people-bake.js, poses in referee-poses.js): one mesh that glides about the
 // mat and blends between a few baked poses, one draw call.

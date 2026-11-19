@@ -1,7 +1,16 @@
 // The referee's body: the fighters' own character kit (Quaternius Universal
-// Base Characters, CC0) dressed in a black short-sleeved shirt, dark trousers
-// and black boots, moved like the fighters by a hidden Mixamo rig that the
-// visible body copies every frame (bindRetarget / retarget in src/characters/).
+// Base Characters, CC0), moved like the fighters by a hidden Mixamo rig that
+// the visible body copies every frame (bindRetarget / retarget in
+// src/characters/).
+//
+// He wears no outfit pieces. The base body itself is dressed (dressBody and
+// the steps before it): slimmed to an official's build, then each triangle
+// sorted by the bone it follows into a fitted black short-sleeved shirt with
+// a crew collar, dark slacks with a belt, black shoes or bare skin; the
+// clothes are painted into a copy of the skin texture (with a roughness map),
+// and the cloth's shape is smoothed (no muscle or toes show through), given
+// straight trouser legs and flat soles, and stood off the skin. So he is one
+// material, one draw call, plus eyes, brows and hair.
 //
 // The rig plays a relaxed standing idle. Everything else is laid over that
 // every frame as bone overrides:
@@ -39,17 +48,41 @@ const DRIVER = 'male/Character_Male_34'; // the fighters' animation rig
 // The settled end of this clip is a relaxed standing idle; it is cut out and
 // played back and forth.
 const IDLE = { path: 'stance/Fight_Idle_To_Standing_Idle', from: 0.9 };
+// No outfit: the clothes are painted onto the base body itself (dressBody).
 const LOOK = {
-  body: 'Male', skinTone: 'Tan', hair: 'Parted', hairColor: HAIR_COLORS.Black,
-  outfit: 'Peasant (full)', shorts: '#1b1c20',
+  body: 'Male', skinTone: 'Light', hair: 'Buzzed', hairColor: HAIR_COLORS.Black,
+  outfit: 'Fight shorts', shorts: '#1b1c20',
 };
-// sRGB colours of his clothes, and how much of the cloth's own shading is kept.
+// What each part wears: sRGB colour, roughness, how far the cloth stands off
+// the skin (metres) and how much fabric grain is painted in.
+// `smooth`: rounds of smoothing that take the body's muscle and toes out of
+// the cloth's shape.
 const CLOTH = {
-  shirt: { color: '#15161a', roughness: 0.6, contrast: 0.55 },
-  trousers: { color: '#23252a', roughness: 0.78, contrast: 0.5 },
-  shoes: { color: '#0d0d0f', roughness: 0.45, contrast: 0.4 },
+  shirt: { color: '#121316', roughness: 0.64, off: 0.008, grain: 7, smooth: 6 },
+  trousers: { color: '#1b1c20', roughness: 0.8, off: 0.01, grain: 6, smooth: 10 },
+  shoes: { color: '#0b0b0c', roughness: 0.4, off: 0.005, grain: 2, smooth: 24 },
+  belt: { color: '#060607', roughness: 0.35, off: 0.01, grain: 1, smooth: 10 },
+  collar: { color: '#1a1b1f', roughness: 0.7, off: 0.008, grain: 5, smooth: 6 },
 };
-const SLEEVE_END = 0.55; // the sleeve ends this far down the upper arm (0 shoulder, 1 elbow)
+// A shirt is not skin-tight: the sleeves stand off a little more, and the
+// shirt hangs looser toward the waist (metres, added to the shirt's `off`).
+// `wider`: across the body the shirt is that much wider at the waist (a share
+// of its width there), less up to the chest and down to the hips, so it falls
+// straight from the chest instead of following a fighter's narrow waist.
+const LOOSE = { sleeve: 0.008, waist: 0.014, chest: 0.55, wider: 0.08, hips: 0.02 };
+const HEM = 0.06; // straight trouser legs: at least this far (metres) round the shin at the ankle
+const SKIN_ROUGHNESS = 0.72;
+// Where the clothes end, along the bones: the sleeve halfway down the upper
+// arm, the collar at the base of the neck and the waistband above the hips,
+// the last two as shares of the pelvis to neck length.
+const SLEEVE = 0.5;
+const COLLAR = 0.06;
+const WAIST = 0.2;
+// An official, not a fighter: the kit body is thinned toward each bone's line
+// (1 keeps it, 0.8 takes a fifth off the thickness).
+const SLIM = {
+  upperarm: 0.78, lowerarm: 0.84, hand: 0.95, clavicle: 0.8, spine_03: 0.92, spine_02: 0.95, neck_01: 0.9,
+};
 // Steps. A stride (two steps) is `step(speed)` metres long; a foot spends
 // `swing` of it in the air, lifted `lift` at most, and lands `ahead` (seconds
 // of travel, at most `reach` metres) in front of the spot under its hip.
@@ -85,216 +118,409 @@ function getLoader() {
   return loader;
 }
 
-const loadImage = (url) => new Promise((resolve, reject) => {
-  const image = new Image();
-  image.onload = () => resolve(image);
-  image.onerror = () => reject(new Error(`${url} did not load`));
-  image.src = url;
-});
-
-// The outfit's texture without its colour: grey, its shading kept but softened,
-// averaging mid grey, so a material colour sets the cloth's colour.
-function greyCloth(image, contrast) {
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const g = canvas.getContext('2d', { willReadFrequently: true });
-  g.drawImage(image, 0, 0);
-  const data = g.getImageData(0, 0, canvas.width, canvas.height);
-  const p = data.data;
-  let sum = 0;
-  for (let i = 0; i < p.length; i += 4) sum += 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
-  const mean = sum / (p.length / 4) || 1;
-  for (let i = 0; i < p.length; i += 4) {
-    const l = (0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]) / mean;
-    const v = Math.max(0, Math.min(255, 128 * (1 + (l - 1) * contrast)));
-    p[i] = p[i + 1] = p[i + 2] = v;
-  }
-  g.putImageData(data, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-// The material colour that turns the mid-grey cloth into `hex`.
-function clothColor(hex) {
-  const grey = new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.SRGBColorSpace).r;
-  const c = new THREE.Color(hex);
-  return c.multiplyScalar(1 / grey);
-}
-
-// Which part of the body a mesh covers: by the outfit part's name when it
-// has one, otherwise by the bones it mostly follows.
-function partOf(mesh) {
-  if (/_Feet/i.test(mesh.name)) return 'feet';
-  if (/_Legs/i.test(mesh.name)) return 'legs';
-  if (/_Body/i.test(mesh.name)) return 'body';
-  const bones = mesh.skeleton.bones.map((b) => b.name.replace(/^.*:/, ''));
-  const index = mesh.geometry.attributes.skinIndex;
-  const weight = mesh.geometry.attributes.skinWeight;
-  const tally = { head: 0, feet: 0, legs: 0, body: 0 };
-  for (let i = 0; i < index.count; i++) {
-    for (let k = 0; k < 4; k++) {
-      const w = weight.getComponent(i, k);
-      if (!w) continue;
-      const name = bones[index.getComponent(i, k)] ?? '';
-      const part = /head|neck/i.test(name) ? 'head' : /foot|ball/i.test(name) ? 'feet'
-        : /thigh|calf/i.test(name) ? 'legs' : 'body';
-      tally[part] += w;
-    }
-  }
-  return Object.entries(tally).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-}
-
-// The geometry's triangles as a list of vertex indices (FBX geometry has no index).
-const cornersOf = (geometry) => (geometry.index
-  ? geometry.index.array
-  : Array.from({ length: geometry.attributes.position.count }, (_, i) => i));
-
-// Keeps only the triangles `keep(a, b, c)` says yes to.
-function keepTriangles(geometry, keep) {
-  const source = cornersOf(geometry);
-  const kept = [];
-  for (let t = 0; t < source.length; t += 3) {
-    if (keep(source[t], source[t + 1], source[t + 2])) kept.push(source[t], source[t + 1], source[t + 2]);
-  }
-  geometry.setIndex(kept);
-  geometry.clearGroups();
-}
-
-// Short sleeves: drops the shirt's triangles below SLEEVE_END of the upper arm
-// (anything on the forearms and hands, and the lower part of the upper arms).
-function shortenSleeves(mesh) {
-  const geometry = mesh.geometry;
+// The body's own bind-space frame: bone positions by name, and the spine's
+// direction (the files are not all Y-up).
+function bindFrame(mesh) {
   const { bones, boneInverses } = mesh.skeleton;
   const names = bones.map((b) => b.name.replace(/^.*:/, ''));
-  const bind = boneInverses.map((m) => new THREE.Vector3().setFromMatrixPosition(m.clone().invert()));
-  const at = (name) => bind[names.indexOf(name)];
-  const position = geometry.attributes.position;
-  const skinIndex = geometry.attributes.skinIndex;
-  const skinWeight = geometry.attributes.skinWeight;
+  const at = names.map((_, i) => new THREE.Vector3().setFromMatrixPosition(boneInverses[i].clone().invert()));
+  const byName = (name) => at[names.indexOf(name)] ?? null;
+  const pelvis = byName('pelvis');
+  const neck = byName('neck_01');
+  const spineLength = neck.distanceTo(pelvis);
+  const up = neck.clone().sub(pelvis).normalize();
+  return { names, at, byName, pelvis, neck, spineLength, up };
+}
+
+const REGION = { skin: 0, shirt: 1, trousers: 2, shoes: 3, belt: 4 };
+const CLOTH_OF = [null, 'shirt', 'trousers', 'shoes', 'belt'];
+const HEM_KIND = { none: 0, collar: 1, sleeve: 2 };
+const COLLAR_BAND = 0.02; // metres of ribbed collar
+
+// What each triangle wears, from the bone its corners mostly follow and where
+// they sit along it (as the old baked figure was dressed). A triangle with
+// any cloth corner wears cloth, so no hem is left as a pale wedge. Corners
+// by the collar and the sleeves also get how far they are past the hem
+// (`hem`, negative on the cloth's side), so the hem can be painted as a clean
+// line through the triangles instead of following their edges.
+function sortBody(mesh, frame) {
+  const position = mesh.geometry.attributes.position;
+  const skinIndex = mesh.geometry.attributes.skinIndex;
+  const skinWeight = mesh.geometry.attributes.skinWeight;
   const v = new THREE.Vector3();
-  const bare = new Uint8Array(position.count);
+  const corner = new Uint8Array(position.count);
+  const hem = new Float32Array(position.count).fill(NaN);
+  const hemKind = new Uint8Array(position.count);
   for (let i = 0; i < position.count; i++) {
-    let lower = 0;
-    let upper = 0;
-    let side = null;
-    for (let k = 0; k < 4; k++) {
-      const w = skinWeight.getComponent(i, k);
-      const n = names[skinIndex.getComponent(i, k)] ?? '';
-      if (/^(lowerarm|hand|thumb|index|middle|ring|pinky)_/.test(n)) lower += w;
-      else if (/^upperarm_[lr]$/.test(n)) {
-        upper += w;
-        side = n.slice(-1);
-      }
-    }
-    if (lower > 0.3) { bare[i] = 1; continue; }
-    if (upper > 0.5 && side) {
-      const shoulder = at(`upperarm_${side}`);
-      const elbow = at(`lowerarm_${side}`);
-      if (!shoulder || !elbow) continue;
-      v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, best)) best = k;
+    const bone = skinIndex.getComponent(i, best);
+    const n = frame.names[bone] ?? '';
+    v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+    const height = v.clone().sub(frame.pelvis).dot(frame.up) / frame.spineLength; // 0 hips, 1 neck
+    let region = REGION.skin;
+    if (/^(foot|ball)_/.test(n)) region = REGION.shoes;
+    else if (/^(thigh|calf)_/.test(n)) region = REGION.trousers;
+    else if (/^(pelvis|spine_0\d)$/.test(n)) region = height < WAIST ? REGION.trousers : REGION.shirt;
+    else if (/^clavicle_/.test(n)) region = REGION.shirt;
+    else if (n === 'neck_01') {
+      hem[i] = (height - 1 - COLLAR) * frame.spineLength; // bind units, about metres
+      hemKind[i] = HEM_KIND.collar;
+      region = hem[i] < 0 ? REGION.shirt : REGION.skin;
+    } else if (/^upperarm_[lr]$/.test(n)) {
+      const shoulder = frame.at[bone];
+      const elbow = frame.byName(`lowerarm_${n.slice(-1)}`);
       const along = elbow.clone().sub(shoulder);
-      const t = v.sub(shoulder).dot(along) / along.lengthSq();
-      if (t > SLEEVE_END) bare[i] = 1;
+      hem[i] = (v.clone().sub(shoulder).dot(along) / along.lengthSq() - SLEEVE) * along.length();
+      hemKind[i] = HEM_KIND.sleeve;
+      region = hem[i] < 0 ? REGION.shirt : REGION.skin;
+    }
+    corner[i] = region;
+  }
+  const triangles = new Uint8Array(position.count / 3);
+  for (let t = 0; t < triangles.length; t++) {
+    const kinds = [corner[t * 3], corner[t * 3 + 1], corner[t * 3 + 2]];
+    const cloth = kinds.filter((r) => r !== REGION.skin);
+    const pool = cloth.length ? cloth : kinds;
+    triangles[t] = pool.find((r) => pool.filter((q) => q === r).length > 1) ?? pool[0];
+  }
+  // A belt: the trousers' triangles along the shirt's hem. (Corners meet by
+  // place, not index.)
+  const key = (i) => `${Math.round(position.getX(i) * 4000)},${Math.round(position.getY(i) * 4000)},${Math.round(position.getZ(i) * 4000)}`;
+  const touching = new Map();
+  for (let i = 0; i < position.count; i++) {
+    const k = key(i);
+    touching.set(k, (touching.get(k) ?? 0) | (1 << triangles[Math.floor(i / 3)]));
+  }
+  const near = (t, region) => [0, 1, 2].some((c) => touching.get(key(t * 3 + c)) & (1 << region));
+  const edge = new Uint8Array(triangles.length);
+  for (let t = 0; t < triangles.length; t++) {
+    if (triangles[t] === REGION.trousers && near(t, REGION.shirt)) edge[t] = REGION.belt;
+  }
+  for (let t = 0; t < triangles.length; t++) if (edge[t]) triangles[t] = edge[t];
+  // Past-the-hem for every corner of a shirt triangle at a hem: a corner
+  // with none of its own counts as well inside the cloth.
+  for (let t = 0; t < triangles.length; t++) {
+    if (triangles[t] !== REGION.shirt) continue;
+    const ids = [t * 3, t * 3 + 1, t * 3 + 2];
+    if (!ids.some((i) => hemKind[i])) continue;
+    const kind = hemKind[ids.find((i) => hemKind[i])];
+    for (const i of ids) {
+      if (!Number.isNaN(hem[i])) continue;
+      hem[i] = corner[i] === REGION.skin ? 0.05 : -0.05;
+      hemKind[i] = kind;
     }
   }
-  keepTriangles(geometry, (a, b, c) => bare[a] + bare[b] + bare[c] < 2);
+  return { triangles, hem, hemKind };
 }
 
-// The bare body under the clothes is never seen, and where a bent joint
-// pushes it through the cloth it shows as patches of skin: its triangles
-// under the shirt (torso, shoulders, the sleeved part of the upper arms),
-// the trousers and the shoes are dropped. Skin that follows the neck or head
-// by more than a little stays, so the collar line never opens.
-function hideCovered(mesh) {
-  const geometry = mesh.geometry;
-  const { bones, boneInverses } = mesh.skeleton;
-  const names = bones.map((b) => b.name.replace(/^.*:/, ''));
-  const bind = boneInverses.map((m) => new THREE.Vector3().setFromMatrixPosition(m.clone().invert()));
-  const at = (name) => bind[names.indexOf(name)];
-  const position = geometry.attributes.position;
-  const skinIndex = geometry.attributes.skinIndex;
-  const skinWeight = geometry.attributes.skinWeight;
+// Cuts a polygon (points { x, y, s }) to the part where s is below `limit`
+// (or above it, with `above`).
+function clipPolygon(points, limit, above = false) {
+  const inside = (p) => (above ? p.s >= limit : p.s <= limit);
+  const out = [];
+  for (let k = 0; k < points.length; k++) {
+    const a = points[k];
+    const b = points[(k + 1) % points.length];
+    if (inside(a)) out.push(a);
+    if (inside(a) !== inside(b)) {
+      const f = (limit - a.s) / (b.s - a.s);
+      out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, s: limit });
+    }
+  }
+  return out;
+}
+
+// Thinner arms, shoulders and chest: each vertex moves toward the lines of the
+// bones it follows, by how much those bones are slimmed.
+function slimBody(mesh, frame) {
+  const position = mesh.geometry.attributes.position;
+  const skinIndex = mesh.geometry.attributes.skinIndex;
+  const skinWeight = mesh.geometry.attributes.skinWeight;
+  // Each slimmed bone's line runs to the next bone along the limb or spine.
+  const next = (n) => {
+    const side = n.slice(-2);
+    if (/^clavicle_/.test(n)) return `upperarm${side}`;
+    if (/^upperarm_/.test(n)) return `lowerarm${side}`;
+    if (/^lowerarm_/.test(n)) return `hand${side}`;
+    if (/^hand_/.test(n)) return `middle_01${side}`;
+    return { spine_02: 'spine_03', spine_03: 'neck_01', neck_01: 'Head' }[n] ?? null;
+  };
+  const lines = frame.names.map((n, i) => {
+    const keep = SLIM[n.replace(/_[lr]$/, '')];
+    const end = keep ? frame.byName(next(n)) : null;
+    if (!end || end.distanceTo(frame.at[i]) < 1e-4) return null;
+    return { line: new THREE.Line3(frame.at[i], end), keep };
+  });
+  // Not mesh.bindMatrixInverse: in the attached bind mode it follows the
+  // mesh's world matrix, which no longer matches once he has been sized.
+  const inverse = mesh.bindMatrix.clone().invert();
   const v = new THREE.Vector3();
-  const covered = new Uint8Array(position.count);
+  const q = new THREE.Vector3();
+  const move = new THREE.Vector3();
   for (let i = 0; i < position.count; i++) {
-    let hidden = 0;
-    let neck = 0;
+    v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+    move.set(0, 0, 0);
     for (let k = 0; k < 4; k++) {
       const w = skinWeight.getComponent(i, k);
-      const n = names[skinIndex.getComponent(i, k)] ?? '';
-      if (/^(neck_01|Head)$/.test(n)) neck += w;
-      else if (/^(pelvis|spine_0[123]|clavicle_[lr]|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr])/.test(n)) hidden += w;
-      else if (/^upperarm_[lr]$/.test(n)) {
-        const shoulder = at(n);
-        const elbow = at(`lowerarm_${n.slice(-1)}`);
-        if (!shoulder || !elbow) continue;
-        v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
-        const along = elbow.clone().sub(shoulder);
-        if (v.sub(shoulder).dot(along) / along.lengthSq() < SLEEVE_END - 0.12) hidden += w;
-      }
+      const l = lines[skinIndex.getComponent(i, k)];
+      if (!w || !l) continue;
+      l.line.closestPointToPoint(v, true, q);
+      move.addScaledVector(q.sub(v), (1 - l.keep) * w);
     }
-    covered[i] = neck < 0.3 && hidden + neck > 0.99 ? 1 : 0;
+    v.add(move).applyMatrix4(inverse);
+    position.setXYZ(i, v.x, v.y, v.z);
   }
-  keepTriangles(geometry, (a, b, c) => !(covered[a] && covered[b] && covered[c]));
+  position.needsUpdate = true;
 }
 
-// The shirt's shoulders flare out in loose flaps (it is a costume piece).
-// Pulled in: no part of the sleeve stands further from the upper arm's bone
-// than the arm's own surface does, plus a little room for the cloth.
-function tuckSleeves(shirt, body) {
-  const radial = (mesh, side, each) => {
-    const { bones, boneInverses } = mesh.skeleton;
-    const names = bones.map((b) => b.name.replace(/^.*:/, ''));
-    const bind = (name) => {
-      const i = names.indexOf(name);
-      return i < 0 ? null : new THREE.Vector3().setFromMatrixPosition(boneInverses[i].clone().invert());
-    };
-    const shoulder = bind(`upperarm_${side}`);
-    const elbow = bind(`lowerarm_${side}`);
-    if (!shoulder || !elbow) return;
-    const axis = elbow.clone().sub(shoulder);
-    const length = axis.length();
-    axis.normalize();
-    const arm = names.indexOf(`upperarm_${side}`);
-    const position = mesh.geometry.attributes.position;
-    const skinIndex = mesh.geometry.attributes.skinIndex;
-    const skinWeight = mesh.geometry.attributes.skinWeight;
-    const inverse = mesh.bindMatrixInverse;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < position.count; i++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) if (skinIndex.getComponent(i, k) === arm) w += skinWeight.getComponent(i, k);
-      if (w < 0.5) continue;
-      v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix).sub(shoulder);
-      const along = v.dot(axis);
-      const t = along / length;
-      if (t < 0.05 || t > 1) continue;
-      const out = v.clone().addScaledVector(axis, -along);
-      each(i, t, out, (r) => {
-        out.setLength(r);
-        v.copy(shoulder).addScaledVector(axis, along).add(out).applyMatrix4(inverse);
-        position.setXYZ(i, v.x, v.y, v.z);
-      });
+// The cloth's shape. Corners in the same place are moved together (the
+// file's triangles do not share corners), so no seam opens:
+// - trouser legs widen to straight legs below the knee;
+// - the cloth is smoothed (Taubin: no shrinking), which takes the body's
+//   muscle out of the shirt and trousers and the toes out of the shoes; a
+//   corner on a hem, beside bare skin, stays put;
+// - the shoes get a flat sole;
+// - the cloth stands off the skin by its `off`, along its new, smooth normals.
+// `scale`: metres per unit of the file.
+function drapeCloth(mesh, triangles, frame, scale) {
+  const position = mesh.geometry.attributes.position;
+  const normal = mesh.geometry.attributes.normal;
+  const skinIndex = mesh.geometry.attributes.skinIndex;
+  const skinWeight = mesh.geometry.attributes.skinWeight;
+  const unit = 1 / scale;
+  const key = (i) => `${Math.round(position.getX(i) * scale * 4000)},${Math.round(position.getY(i) * scale * 4000)},${Math.round(position.getZ(i) * scale * 4000)}`;
+  const spots = []; // { p, cloth, fixed, corners, links }
+  const spotOf = new Int32Array(position.count);
+  const byKey = new Map();
+  for (let i = 0; i < position.count; i++) {
+    const k = key(i);
+    let id = byKey.get(k);
+    if (id === undefined) {
+      id = spots.length;
+      byKey.set(k, id);
+      spots.push({ p: new THREE.Vector3().fromBufferAttribute(position, i), cloth: null, fixed: false, corners: [], links: new Set() });
     }
-    position.needsUpdate = true;
-  };
-  for (const side of ['l', 'r']) {
-    // The arm's thickness, in ten slices from shoulder to elbow.
-    const thick = new Array(10).fill(0);
-    radial(body, side, (i, t, out) => {
-      const slice = Math.min(9, Math.floor(t * 10));
-      thick[slice] = Math.max(thick[slice], out.length());
-    });
-    const most = Math.max(...thick);
-    if (!most) continue;
-    radial(shirt, side, (i, t, out, set) => {
-      const slice = Math.min(9, Math.floor(t * 10));
-      const limit = (thick[slice] || most) * 1.18;
-      if (out.length() > limit) set(limit);
-    });
+    spotOf[i] = id;
+    const spot = spots[id];
+    spot.corners.push(i);
+    const cloth = CLOTH_OF[triangles[Math.floor(i / 3)]];
+    if (!cloth) spot.fixed = true;
+    else if (!spot.cloth || CLOTH[cloth].smooth > CLOTH[spot.cloth].smooth) spot.cloth = cloth;
   }
+  for (let t = 0; t < position.count; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = spotOf[t + k];
+      const b = spotOf[t + ((k + 1) % 3)];
+      if (a !== b) {
+        spots[a].links.add(b);
+        spots[b].links.add(a);
+      }
+    }
+  }
+  const dressed = spots.filter((s) => s.cloth);
+
+  // Straight trouser legs: round each shin, out to HEM at the ankle.
+  const v = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  for (const side of ['l', 'r']) {
+    const knee = frame.byName(`calf_${side}`);
+    const ankle = frame.byName(`foot_${side}`);
+    if (!knee || !ankle) continue;
+    const shin = new THREE.Line3(knee, ankle);
+    const calf = frame.names.indexOf(`calf_${side}`);
+    for (const spot of dressed) {
+      if (spot.cloth !== 'trousers' || spot.fixed) continue;
+      const i = spot.corners[0];
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (skinIndex.getComponent(i, k) === calf) w += skinWeight.getComponent(i, k);
+      if (w < 0.5) continue;
+      v.copy(spot.p).applyMatrix4(mesh.bindMatrix);
+      const t = shin.closestPointToPointParameter(v, true);
+      shin.at(t, q);
+      const out = v.clone().sub(q);
+      const least = HEM * unit * smooth(t);
+      if (out.length() < least) {
+        out.setLength(least);
+        spot.p.copy(q.add(out)).applyMatrix4(mesh.bindMatrix.clone().invert());
+      }
+    }
+  }
+
+  // The waist filled out across the body (not the arms).
+  const shoulders = ['upperarm_l', 'upperarm_r'].map((n) => frame.byName(n));
+  const across = shoulders[0].clone().sub(shoulders[1]);
+  across.addScaledVector(frame.up, -across.dot(frame.up)).normalize();
+  const arms = new Set(['upperarm_l', 'upperarm_r'].map((n) => frame.names.indexOf(n)));
+  for (const spot of dressed) {
+    if (spot.fixed) continue;
+    const i = spot.corners[0];
+    let arm = 0;
+    for (let k = 0; k < 4; k++) if (arms.has(skinIndex.getComponent(i, k))) arm += skinWeight.getComponent(i, k);
+    if (arm > 0.3) continue;
+    v.copy(spot.p).applyMatrix4(mesh.bindMatrix).sub(frame.pelvis);
+    const h = v.dot(frame.up) / frame.spineLength;
+    const k = LOOSE.wider * THREE.MathUtils.clamp((LOOSE.chest - h) / (LOOSE.chest - WAIST), 0, 1)
+      * THREE.MathUtils.clamp((h - LOOSE.hips) / (WAIST - LOOSE.hips), 0, 1);
+    if (k > 0) spot.p.applyMatrix4(mesh.bindMatrix).addScaledVector(across, v.dot(across) * k).applyMatrix4(mesh.bindMatrix.clone().invert());
+  }
+
+  // Smoothing.
+  const most = Math.max(...Object.values(CLOTH).map((c) => c.smooth));
+  const next = dressed.map((s) => s.p.clone());
+  for (let round = 0; round < most * 2; round++) {
+    const factor = round % 2 ? -0.53 : 0.5;
+    dressed.forEach((spot, n) => {
+      next[n].copy(spot.p);
+      if (spot.fixed || round >= CLOTH[spot.cloth].smooth * 2 || !spot.links.size) return;
+      v.set(0, 0, 0);
+      for (const id of spot.links) v.add(spots[id].p);
+      v.multiplyScalar(1 / spot.links.size).sub(spot.p);
+      next[n].addScaledVector(v, factor);
+    });
+    dressed.forEach((spot, n) => spot.p.copy(next[n]));
+  }
+
+  // Flat soles: the lowest part of each shoe pressed level.
+  const inverse = mesh.bindMatrix.clone().invert();
+  const height = (p) => v.copy(p).applyMatrix4(mesh.bindMatrix).sub(frame.pelvis).dot(frame.up);
+  const shoes = dressed.filter((s) => s.cloth === 'shoes');
+  if (shoes.length) {
+    const sole = Math.min(...shoes.map((s) => height(s.p)));
+    for (const spot of shoes) {
+      const h = height(spot.p);
+      if (h < sole + 0.018 * unit) spot.p.applyMatrix4(mesh.bindMatrix).addScaledVector(frame.up, sole - h).applyMatrix4(inverse);
+    }
+  }
+
+  // Smooth normals for the cloth from its new shape, then the push.
+  const face = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const normals = spots.map(() => new THREE.Vector3());
+  for (let t = 0; t < position.count; t += 3) {
+    const [a, b, c] = [spots[spotOf[t]].p, spots[spotOf[t + 1]].p, spots[spotOf[t + 2]].p];
+    face.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); // area-weighted
+    for (let k = 0; k < 3; k++) normals[spotOf[t + k]].add(face);
+  }
+  // The file's winding may face either way: match the file's own normals.
+  let agree = 0;
+  for (let i = 0; i < position.count; i += 7) agree += normals[spotOf[i]].dot(v.fromBufferAttribute(normal, i));
+  const sign = agree < 0 ? -1 : 1;
+  const upperarm = new Set(['upperarm_l', 'upperarm_r'].map((n) => frame.names.indexOf(n)));
+  const loose = (spot) => {
+    if (spot.cloth !== 'shirt') return 0;
+    const i = spot.corners[0];
+    let arm = 0;
+    for (let k = 0; k < 4; k++) if (upperarm.has(skinIndex.getComponent(i, k))) arm += skinWeight.getComponent(i, k);
+    const h = height(spot.p) / frame.spineLength; // 0 hips, 1 neck
+    const waist = 1 - THREE.MathUtils.clamp((h - WAIST) / (LOOSE.chest - WAIST), 0, 1);
+    return arm * LOOSE.sleeve + (1 - arm) * waist * LOOSE.waist;
+  };
+  spots.forEach((spot, id) => {
+    if (!spot.cloth) return;
+    const n = normals[id].normalize().multiplyScalar(sign);
+    if (!spot.fixed) spot.p.addScaledVector(n, (CLOTH[spot.cloth].off + loose(spot)) * unit);
+    for (const i of spot.corners) {
+      position.setXYZ(i, spot.p.x, spot.p.y, spot.p.z);
+      // A hem corner keeps the skin's normal on the skin's side.
+      if (!spot.fixed || CLOTH_OF[triangles[Math.floor(i / 3)]]) normal.setXYZ(i, n.x, n.y, n.z);
+    }
+  });
+  position.needsUpdate = true;
+  normal.needsUpdate = true;
+}
+
+// A tile of fine fabric grain around `hex`, for painting cloth.
+function grainTile(g, hex, amount) {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 32;
+  const t = tile.getContext('2d');
+  const base = new THREE.Color(hex);
+  const image = t.createImageData(32, 32);
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 32 * 32; i++) {
+    // Mostly noise, a little of a diagonal twill.
+    const x = i % 32;
+    const y = Math.floor(i / 32);
+    const n = (random() - 0.5) * amount + ((x + y) % 4 < 2 ? amount * 0.25 : -amount * 0.25);
+    image.data[i * 4] = Math.max(0, Math.min(255, base.r * 255 + n));
+    image.data[i * 4 + 1] = Math.max(0, Math.min(255, base.g * 255 + n));
+    image.data[i * 4 + 2] = Math.max(0, Math.min(255, base.b * 255 + n));
+    image.data[i * 4 + 3] = 255;
+  }
+  t.putImageData(image, 0, 0);
+  return g.createPattern(tile, 'repeat');
+}
+
+// Paints the clothes into a copy of the body's skin texture (by each
+// triangle's place in it), and a roughness map to go with it, so the dressed
+// body is still one material and one draw call.
+function dressBody(mesh, { triangles, hem, hemKind }) {
+  const source = mesh.material.map.image;
+  const w = source.width;
+  const h = source.height;
+  const colour = document.createElement('canvas');
+  colour.width = w;
+  colour.height = h;
+  const g = colour.getContext('2d');
+  g.drawImage(source, 0, 0);
+  const rough = document.createElement('canvas');
+  rough.width = w;
+  rough.height = h;
+  const r = rough.getContext('2d');
+  const grey = (x) => `rgb(${Math.round(x * 255)}, ${Math.round(x * 255)}, ${Math.round(x * 255)})`;
+  r.fillStyle = grey(SKIN_ROUGHNESS);
+  r.fillRect(0, 0, w, h);
+  const uv = mesh.geometry.attributes.uv;
+  const paints = Object.fromEntries(Object.entries(CLOTH).map(([name, c]) => [name, grainTile(g, c.color, c.grain)]));
+  for (const ctx of [g, r]) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.5; // over the seams between pieces of the texture, so no skin shows along them
+  }
+  const draw = (points, cloth, outline) => {
+    if (points.length < 3) return;
+    g.fillStyle = g.strokeStyle = paints[cloth];
+    r.fillStyle = r.strokeStyle = grey(CLOTH[cloth].roughness);
+    for (const ctx of [g, r]) {
+      ctx.beginPath();
+      points.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fill();
+      if (outline) ctx.stroke();
+    }
+  };
+  // A triangle's corners in the texture. Its pieces of texture can wrap past
+  // the edge; each triangle is drawn where its first corner is.
+  const cornersOf = (t) => {
+    const u0 = Math.floor(uv.getX(t * 3));
+    const v0 = Math.floor(uv.getY(t * 3));
+    return [0, 1, 2].map((k) => {
+      const i = t * 3 + k;
+      return { x: (uv.getX(i) - u0) * w, y: (1 - (uv.getY(i) - v0)) * h, s: hem[i] };
+    });
+  };
+  for (let t = 0; t < triangles.length; t++) {
+    const cloth = CLOTH_OF[triangles[t]];
+    if (!cloth) continue;
+    const points = cornersOf(t);
+    const kind = hemKind[t * 3];
+    if (cloth !== 'shirt' || !kind) {
+      draw(points, cloth, true);
+      continue;
+    }
+    // At a hem: cloth up to the line, and at the neck a ribbed band below it.
+    const inside = clipPolygon(points, 0);
+    if (inside.length === 3 && inside.every((p, k) => p === points[k])) draw(points, 'shirt', true);
+    else draw(inside, 'shirt', false);
+    if (kind === HEM_KIND.collar) draw(clipPolygon(inside, -COLLAR_BAND, true), 'collar', false);
+  }
+  const map = new THREE.CanvasTexture(colour);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const roughnessMap = new THREE.CanvasTexture(rough);
+  return { map, roughnessMap };
 }
 
 // A clip fitted to the rig: rotations kept, hip height scaled to this body,
@@ -356,11 +582,10 @@ function slerpDir(a, b, t, out) {
 
 export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
   const fbx = getLoader();
-  const [driver, look, idleFile, clothImage] = await Promise.all([
+  const [driver, look, idleFile] = await Promise.all([
     fbx.loadAsync(`${ASSETS}models/characters/${DRIVER}.fbx`),
     loadBody(fbx, LOOK),
     fbx.loadAsync(`${ASSETS}animations/${IDLE.path}.fbx`),
-    loadImage(`${ASSETS}textures/characters/base/Peasant_2.jpg`),
   ]);
   const idleClip = idleFile.animations[0];
   if (!idleClip) throw new Error(`${IDLE.path}: no animation`);
@@ -381,43 +606,9 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
   }
   driver.animations = [];
 
-  // ---- dress him ----
+  // ---- size, as the fighters are ----
   const meshes = [];
   look.obj.traverse((o) => o.isSkinnedMesh && meshes.push(o));
-  const textures = {};
-  for (const mesh of meshes) {
-    owned.add(mesh.geometry);
-    mesh.castShadow = shadows;
-    mesh.receiveShadow = shadows;
-    const old = mesh.material;
-    if (mesh === look.mesh) {
-      owned.add(old);
-      owned.add(old.map); // the skin texture is made for this body alone
-      hideCovered(mesh);
-      continue;
-    }
-    const part = partOf(mesh);
-    if (part === 'head') {
-      owned.add(old); // eyes, brows and hair keep their (shared, cached) textures
-      continue;
-    }
-    const kind = part === 'feet' ? 'shoes' : part === 'legs' ? 'trousers' : 'shirt';
-    const cloth = CLOTH[kind];
-    textures[kind] ??= greyCloth(clothImage, cloth.contrast);
-    owned.add(textures[kind]);
-    old.dispose(); // its map is the kit's shared, cached outfit texture: left alone
-    mesh.material = new THREE.MeshStandardMaterial({
-      map: textures[kind], color: clothColor(cloth.color), roughness: cloth.roughness, metalness: 0,
-    });
-    mesh.material.name = `referee-${kind}`;
-    owned.add(mesh.material);
-    if (kind === 'shirt') {
-      shortenSleeves(mesh);
-      tuckSleeves(mesh, look.mesh);
-    }
-  }
-
-  // ---- size and bind, as the fighters are ----
   const fit = (obj, scaleOnly) => {
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
@@ -433,22 +624,42 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
   object.add(driver, look.obj);
   object.updateMatrixWorld(true);
 
-  const vp = new THREE.Vector3();
+  // ---- dress him: slimmer, clothes painted on and standing off the skin ----
   const body = look.mesh;
+  for (const mesh of meshes) {
+    owned.add(mesh.geometry);
+    owned.add(mesh.material); // eyes, brows and hair keep their (shared, cached) textures
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+  }
+  {
+    const frame = bindFrame(body);
+    const sorted = sortBody(body, frame);
+    const { triangles } = sorted;
+    slimBody(body, frame);
+    drapeCloth(body, triangles, frame, body.getWorldScale(va).x);
+    const { map, roughnessMap } = dressBody(body, sorted);
+    owned.add(body.material.map); // the plain skin texture, made for this body alone
+    owned.add(map);
+    owned.add(roughnessMap);
+    body.material.map.dispose();
+    body.material.map = map;
+    body.material.roughnessMap = roughnessMap;
+    body.material.roughness = 1;
+    body.material.metalness = 0;
+    body.material.name = 'referee-body';
+    body.material.needsUpdate = true;
+    body.geometry.computeBoundingSphere();
+  }
+
+  const vp = new THREE.Vector3();
   const vertexY = (i) => body.getVertexPosition(i, vp).applyMatrix4(body.matrixWorld).y;
   const count = body.geometry.attributes.position.count;
   let lowest = Infinity;
   for (let i = 0; i < count; i++) lowest = Math.min(lowest, vertexY(i));
   const sole = [];
   for (let i = 0; i < count; i++) if (vertexY(i) < lowest + 0.03) sole.push(i);
-  // Shoes reach below the bare sole.
-  let shoes = lowest;
-  for (const mesh of meshes) {
-    if (mesh === body || partOf(mesh) !== 'feet') continue;
-    const n = mesh.geometry.attributes.position.count;
-    for (let i = 0; i < n; i++) shoes = Math.min(shoes, mesh.getVertexPosition(i, vp).applyMatrix4(mesh.matrixWorld).y);
-  }
-  const soleLift = lowest - shoes;
+  const soleLift = 0; // the shoes are painted on: the sole is the body's
   const retargeter = bindRetarget(bones, look.bones);
   object.updateMatrixWorld(true);
 
