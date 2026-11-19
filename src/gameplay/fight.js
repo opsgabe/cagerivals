@@ -170,6 +170,9 @@ const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAft
 // top has the edge). Full = a ground-and-pound burst (damage, and a stoppage if it finishes them); empty = the
 // bottom fighter scrambles free. If neither wins in `max` seconds the ref stands them up.
 const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
+// A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
+// the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
+const GNP = { punches: 3, every: 0.25, land: 0.55, cock: 0.45, end: 0.12 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
@@ -1046,28 +1049,43 @@ function leaveGround(G, text) {
   sfx.hit('body', 0.3, true);
 }
 
+// Starts a burst of punches; each one does its share of the damage when its fist lands (landPunch).
 function groundAndPound(G) {
-  const { top, bottom } = G;
   G.bursts++; G.c = GROUND.afterBurst;
+  G.burst = { t: 0, landed: 0 };
+  if (G.top === fighters[0] || G.bottom === fighters[0]) flash('GROUND AND POUND!');
+}
+
+function landPunch(G) {
+  const { top, bottom } = G;
   const hp0 = bottom.hp;
-  bottom.hp = Math.max(0, bottom.hp - GROUND.burst * massFactor(top, bottom) * fatigue(top));
+  bottom.hp = Math.max(0, bottom.hp - GROUND.burst / GNP.punches * massFactor(top, bottom) * fatigue(top));
   tally('damage', top, hp0 - bottom.hp);
   spark(bottom.bones.Head.getWorldPosition(V()), false); sfx.hit('head', 0.8, false); shake = 0.1;
-  if (bottom.hp <= 0) { knockOut(top, bottom, true, undefined, 'tko'); endGround(G); standFrom(top, STAND_UP, 1.3); standFrom(bottom, GET_UP); return; }
-  if (top === fighters[0] || bottom === fighters[0]) flash('GROUND AND POUND!');
+  if (bottom.hp <= 0) { knockOut(top, bottom, true, undefined, 'tko'); endGround(G); standFrom(top, STAND_UP, 1.3); standFrom(bottom, GET_UP); }
 }
 
 function updateGround(G, dt) {
   const { top, bottom } = G;
   if (over || resting() || top.ko || bottom.ko) return leaveGround(G);
   G.t += dt;
+  if (G.burst) {
+    G.burst.t += dt;
+    while (G.burst && G.burst.landed < GNP.punches && G.burst.t >= GNP.every * (G.burst.landed + GNP.land)) {
+      G.burst.landed++;
+      landPunch(G);
+      if (!top.ground) return; // that punch stopped the fight
+    }
+    if (G.burst && G.burst.t >= GNP.every * GNP.punches + GNP.end) G.burst = null;
+  }
   // The CPU mashes at a random, human-ish rate.
   if (top !== fighters[0] && Math.random() < G.rate.top * dt) groundMash(top);
   if (bottom !== fighters[0] && Math.random() < G.rate.bottom * dt) groundMash(bottom);
   // A full or empty meter is judged before it drifts back, or a press that fills it would be undone first.
-  if (G.c >= 1) return groundAndPound(G);
+  if (G.c >= 1 && !G.burst) return groundAndPound(G);
   if (G.c <= 0) { emit('groundEscape', { fighter: fighters.indexOf(bottom) }); return leaveGround(G, 'ESCAPED!'); }
   if (G.t > GROUND.max) return leaveGround(G, 'STANDUP!');
+  if (G.burst) G.c = Math.min(G.c, 0.99);
   G.c += (GROUND.rest - G.c) * GROUND.pull * dt;
   top.stamina = Math.max(0, top.stamina - GROUND.drain[0] * dt);
   bottom.stamina = Math.max(0, bottom.stamina - GROUND.drain[1] * dt);
@@ -1814,6 +1832,19 @@ function applyIK(f, opp, dt) {
     const P = mv.partner.bones;
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
+  }
+
+  // Ground and pound: the top fighter's fists hammer down onto the head, hands taking turns.
+  const burst = f.ground?.top === f ? f.ground.burst : null;
+  if (burst) {
+    const whole = GNP.every * GNP.punches + GNP.end;
+    const w = smoothstep(burst.t, 0, 0.08) * (1 - smoothstep(burst.t, whole - 0.1, whole));
+    const i = Math.min(GNP.punches - 1, Math.floor(burst.t / GNP.every)), p = (burst.t - i * GNP.every) / GNP.every;
+    const s = i % 2 ? 'Left' : 'Right';
+    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), shoulder = B[`${s}Arm`].getWorldPosition(V());
+    const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(V().subVectors(shoulder, head).setY(0).normalize(), 0.1);
+    const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, 1);
+    twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], cock.lerp(head, reach), w, UP);
   }
 }
 
