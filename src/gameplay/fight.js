@@ -275,12 +275,13 @@ function buildGlove(bones, side, color, parent) {
   const light = new THREE.Color(color).getHSL({}).l > 0.5;
   const strapMat = new THREE.MeshPhysicalMaterial({ color: light ? 0x161616 : 0xf2f2f2, roughness: 0.6, clearcoat: 0.2 });
   const g = new THREE.Group();
-  const knuckles = new THREE.Mesh(roundedBox(0.1 * s, 0.05 * s, 0.098 * s, 0.022 * s), leather);
-  knuckles.position.set(0, 0.014 * s, 0.072 * s);                     // padding on the back of the hand, ending past the knuckles
-  const palm = new THREE.Mesh(roundedBox(0.106 * s, 0.062 * s, 0.085 * s, 0.022 * s), leather);
-  palm.position.set(0, -0.03 * s, 0.05 * s);
-  const fingers = new THREE.Mesh(roundedBox(0.114 * s, 0.074 * s, 0.06 * s, 0.026 * s), leather);
-  fingers.position.set(0, -0.025 * s, 0.098 * s);                       // rolled section over the curled fingers
+  const px = (side === 'Left' ? -1 : 1) * 0.006 * s; // the hand runs wider on the little-finger side of the middle knuckle
+  const knuckles = new THREE.Mesh(roundedBox(0.112 * s, 0.05 * s, 0.098 * s, 0.022 * s), leather);
+  knuckles.position.set(px, 0.014 * s, 0.072 * s);                     // padding on the back of the hand, ending past the knuckles
+  const palm = new THREE.Mesh(roundedBox(0.116 * s, 0.062 * s, 0.085 * s, 0.022 * s), leather);
+  palm.position.set(px, -0.03 * s, 0.05 * s);
+  const fingers = new THREE.Mesh(roundedBox(0.122 * s, 0.074 * s, 0.06 * s, 0.026 * s), leather);
+  fingers.position.set(px, -0.025 * s, 0.098 * s);                       // rolled section over the curled fingers
   const heel = new THREE.Mesh(roundedBox(0.05 * s, 0.048 * s, 0.065 * s, 0.02 * s), leather);
   heel.position.set((side === 'Left' ? 1 : -1) * 0.032 * s, -0.03 * s, 0.032 * s); // over the ball of the thumb
   const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 28, 1), leather);
@@ -315,13 +316,23 @@ function makeFists(f) {
         const from = k === 1 ? f.bones[`${side}Hand`] : b.parent;
         _d0.copy(b.getWorldPosition(_d1)).sub(from.getWorldPosition(V())).normalize();
         _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
-        const bend = -Math.atan2(V().crossVectors(_d0, _d1).dot(axis), _d0.dot(_d1));
-        rotateWorld(b, qTmp.setFromAxisAngle(axis, bend - THREE.MathUtils.degToRad(FIST.bend[k - 1])));
+        // Set the whole direction, not just the bend about the axis: a joint the clip twists sideways would
+        // otherwise keep following the clip (and the last joint can end up folded back).
+        _d0.addScaledVector(axis, -_d0.dot(axis)).normalize().applyAxisAngle(axis, -THREE.MathUtils.degToRad(FIST.bend[k - 1]));
+        rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
       }
     }
-    // Thumb: aim it from its base to just in front of the middle finger's second joint, across the fingers.
+    // Thumb: straight (so the sleeve along it covers it), aimed from its base to just in front of the middle
+    // finger's second joint, across the fingers.
     const t1 = f.bones[`${side}HandThumb1`], tip = f.bones[`${side}HandThumb4`] ?? f.bones[`${side}HandThumb3`], m2 = f.bones[`${side}HandMiddle2`];
     if (t1 && tip && m2) {
+      for (const k of [2, 3]) {
+        const b = f.bones[`${side}HandThumb${k}`], next = f.bones[`${side}HandThumb${k + 1}`];
+        if (!b || !next) continue;
+        _d0.copy(b.getWorldPosition(_d1)).sub(b.parent.getWorldPosition(V())).normalize();
+        _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
+        rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
+      }
       const base = t1.getWorldPosition(V());
       const want = m2.getWorldPosition(V()).addScaledVector(h.back, -FIST.thumb * h.len).sub(base).normalize();
       rotateWorld(t1, qTmp.setFromUnitVectors(tip.getWorldPosition(V()).sub(base).normalize(), want));
