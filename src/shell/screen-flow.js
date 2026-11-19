@@ -592,7 +592,7 @@ export function createScreenFlow({
       const state = fight.getState();
       if (!fightMode && !state.walkIn) { fightMode = true; setMode('fight'); }
       if (checkState) report(checkState(state, lastRules ?? undefined));
-      if (state.phase === 'fight' || state.phase === 'knockdown') stats.time += step;
+      if (!state.walkIn && (state.phase === 'fight' || state.phase === 'knockdown')) stats.time += step;
       const down = Boolean(state.knockdown);
       if (down && !stats.down) {
         const who = state.knockdown.fighter;
