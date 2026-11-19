@@ -25,8 +25,8 @@ const CAMERA = { position: [0, 5.4, 6.6], target: [0, 1.5, 0] };
 const LENGTH = 42;
 // Seconds into the timeline where each step is shown.
 const SHOW = {
-  start: 0.35, chop: 0.75, fight: 7, knockdown: 12.5, getup: 16, separate: 18.9, break: 23,
-  roundstart: 24.45, ko: 31.5, over: 36.5, draw: 40.5,
+  start: 0.3, chop: 0.6, fight: 7, knockdown: 12.5, getup: 16, separate: 18.9, break: 23,
+  roundstart: 25.6, ko: 31.5, over: 36.5, draw: 40.5,
 };
 
 // The scripted fight: where the fighters are and what the page would say.
