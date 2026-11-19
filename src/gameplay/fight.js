@@ -99,6 +99,9 @@ const MOVES = {
   frontKick:  { anim: 'frontKick', limb: 'RightFoot',    hit: 0.3,  dur: 0.65, dmg: 8,  target: 'body', push: 0.5 },
   spinKick:   { anim: 'spinKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 17, target: 'body', heavy: true },
 };
+// A fighter can keep the guard up through the flinch of a blocked shot (HITS.guard), so a combination can't walk
+// through it on the second punch; any other move drops the guard.
+const guarding = f => !f.move || f.move === HITS.guard;
 const isLegStrike = mv => !!mv?.limb && /Foot|Leg$/.test(mv.limb);
 // Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
 const ZONE = {
@@ -112,10 +115,11 @@ const HITS = {
   headHeavy: { anim: 'hitHeadHeavy', dur: 0.75 },
   body:      { anim: 'hitStomach', dur: 0.7 },
   leg:       { anim: 'hitBody', dur: 0.5 },
-  guard:     { anim: 'blockHit', dur: 0.4 },
+  guard:     { anim: 'blockHit', dur: 0.3 },
 };
 // Graze: the glove only skims the target. Happens when the punch lands at the edge of the glove (distance),
 // off the line it was thrown on (angle), or before full extension / after it starts coming back (timing).
+const KICK_SOAK = 0.4;      // share of a head kick's damage that gets through a high guard
 const GRAZE_EDGE = 0.5;     // share of the glove radius left touching: past this, only the edge connects
 const GRAZE_EARLY = 0.05;   // seconds before the measured peak that still counts as full extension
 const GRAZED = { anim: 'hitHeadLight', dur: 0.25 };
@@ -937,7 +941,9 @@ function resolveHit(att, def, contact) {
   }
   // Landed on a raised guard. High guard: the gloves, or the forearms and elbows over the chest (a head shot
   // that drops onto a blocking fighter's chest is smothered). Body guard: elbows down over the ribs and stomach.
-  const guarded = def.blocking && (contact.zone === 'arm'
+  // A head kick on a high guard lands on the gloves and forearms: soaked up, but it hurts more than a punch (KICK_SOAK).
+  const soaked = def.blocking && def.guard !== 'body' && isLegStrike(mv) && mv.target === 'head' && contact.zone === 'head';
+  const guarded = def.blocking && (soaked || contact.zone === 'arm'
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const countered = !!att.counterStrike;
@@ -946,7 +952,7 @@ function resolveHit(att, def, contact) {
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
   if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!'); }
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? (soaked ? KICK_SOAK : 0.15) : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   const hp0 = def.hp;
   def.hp = Math.max(0, def.hp - dmg);
   // Round stats: landed = past the guard (grazes too), significant = clean. Shots on the guard or arms land nothing,
@@ -1278,7 +1284,7 @@ function cpuThink(cpu, you, dt) {
     else { cpu.guard = kind === 'bodyGuard' ? 'body' : 'high'; cpu.blockUntil = simTime + 0.55; } // hold it through the strike
     cpu.defense = null;
   }
-  cpu.blocking = simTime < (cpu.blockUntil ?? 0) && !cpu.move && !cpu.dodge;
+  cpu.blocking = simTime < (cpu.blockUntil ?? 0) && guarding(cpu) && !cpu.dodge;
   if (cpu.think > 0) return;
   cpu.think = 0.3 + Math.random() * 0.45;
   // Follow a landed shot with another, like a real combination.
@@ -1346,8 +1352,8 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
-    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (f.move) f.blocking = false; }
+    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && guarding(f); f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
+    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (!guarding(f)) f.blocking = false; }
   }
   if (locked || f.dodge || f.check) f.blocking = false;
   if (f.dodge && (f.dodge.t += dt) >= dodgeDuration(f.dodge)) f.dodge = null;
@@ -1773,7 +1779,7 @@ function applyIK(f, opp, dt) {
 
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
   // gloves down in front of the stomach with the elbows tucked over the ribs.
-  f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
+  f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && guarding(f) ? dt : -dt) * 10, 0, 1);
   // The resting guard and elbow tuck ease back in after a strike or hit reaction instead of snapping on.
   f.restWeight = THREE.MathUtils.clamp((f.restWeight ?? 1) + (mv ? -dt * 30 : dt * 5), 0, 1);
   const rest = smoothstep(f.restWeight, 0, 1);
