@@ -1,6 +1,7 @@
-// The broadcast scorebug: one dark bar low on the screen with both fighters'
-// names and records, the CAGE RIVALS mark, the round clock, the round and a
-// pip for each scheduled round, and a small tab under it with the bout name.
+// The broadcast scorebug: one thin dark bar low on the screen with both
+// fighters' names and records, the CR mark, the round clock in its own cell,
+// the round and a pip for each scheduled round, a thin corner-colour edge at
+// each end, and a small gold tab under it with the bout name.
 // The red corner is always on the left and blue on the right, whichever
 // fighter the player picked. It builds its own DOM inside the parent it is
 // given, never blocks clicks or taps meant for the canvas, and only writes to
@@ -32,8 +33,8 @@ const URGENT_SECONDS = 10;
 const SCALES = [0.85, 1, 1.15];
 const MOST_PIPS = 5;
 
-// The two slots, left to right. The word is shown on the corner stripe so a
-// corner is never told apart by colour alone.
+// The two slots, left to right. Red is always left; the bar's label says the
+// corners in words, so a corner is never told apart by colour alone.
 const SLOTS = [
   { corner: 'red', word: 'RED', letter: 'R', spoken: 'Red' },
   { corner: 'blue', word: 'BLUE', letter: 'B', spoken: 'Blue' },

@@ -339,7 +339,11 @@ exitButton.hidden = true;
 // Out of the Tab order: Escape does the same, and a focused button would
 // swallow the fight's keys. A click or tap still works.
 exitButton.tabIndex = -1;
+// A mouse press would still focus it (a press dragged off before release
+// focuses without clicking), and then every fight key would stop at #ui.
+exitButton.addEventListener('mousedown', (event) => event.preventDefault());
 exitButton.addEventListener('click', () => {
+  exitButton.blur();
   if (flow.screen === 'fight') flow.pause();
   else if (onlineMatch.active) onlineMatch.askLeave();
   else flow.toMenu();
@@ -486,9 +490,25 @@ function openControls(button) {
   controlsPanel.setBindings(controlsBindings(Boolean(flow?.online)));
   controlsPanel.open(button);
 }
-// The fight screen's own reminder line: pause, plus the module's first few keys.
-const prompts = [{ keys: ['Esc'], action: 'Pause' }, ...fightControls.slice(0, 3)];
-const onlinePrompts = [{ keys: ['Esc'], action: 'Menu' }, ...onlineFightControls.slice(0, 3)];
+// The fight screen's own reminder line: pause, then the module's single-key
+// attacks and guard in a word or two each ("Jab", not the whole list of
+// modifiers, which the Controls dialog has). Keys the module does not list
+// are left out.
+const PROMPT_KEYS = ['Q', 'E', 'R', 'F', 'C', 'Space'];
+function shortAction(text) {
+  const words = String(text ?? '').split(/[(;,]/)[0].trim().replace(/^hold to /i, '');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+function promptLine(first, rows) {
+  const line = [first];
+  for (const key of PROMPT_KEYS) {
+    const row = rows.find((r) => Array.isArray(r.keys) && r.keys.length === 1 && r.keys[0] === key);
+    if (row) line.push({ keys: [key], action: shortAction(row.action) });
+  }
+  return line;
+}
+const prompts = promptLine({ keys: ['Esc'], action: 'Pause' }, fightControls);
+const onlinePrompts = promptLine({ keys: ['Esc'], action: 'Menu' }, onlineFightControls);
 
 // Pause and its dialogs. The pause menu closes on its own only through
 // Resume, Restart or Leave; Settings and Controls open on top of it.

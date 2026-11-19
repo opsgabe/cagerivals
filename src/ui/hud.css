@@ -68,7 +68,7 @@
 
 .cr-bar {
   width: 100%;
-  max-width: min(42vw, 420px);
+  max-width: min(38vw, 340px);
   min-width: 0;
 }
 
@@ -83,37 +83,49 @@
 .cr-bar-name {
   display: flex;
   align-items: center;
-  gap: var(--cr-space-2);
+  gap: 6px;
   min-width: 0;
-  margin-bottom: var(--cr-space-1);
+  margin-bottom: 3px;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-0);
+  font-size: 14px;
   font-stretch: condensed;
   font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: 0.05em;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 .cr-bar-blue .cr-bar-name {
-  justify-content: flex-end;
+  flex-direction: row-reverse;
 }
 
+/* The bar's coloured end already says the corner; the tag is only a small
+   letter-spaced word beside the name. */
 .cr-bar-tag {
   flex: none;
-  background: var(--cr-scrim);
-  text-shadow: none;
+  padding: 0 0 0 5px;
+  border-left-width: 2px;
+  background: none;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
+
+.cr-bar-blue .cr-bar-tag {
+  padding: 0 5px 0 0;
+  border-left: 0;
+  border-right: 2px solid var(--cr-blue);
 }
 
 .cr-bar-you {
   flex: none;
-  padding: 0 5px;
-  border: 1px solid var(--cr-line-strong);
-  border-radius: var(--cr-radius);
-  background: var(--cr-scrim);
-  color: var(--cr-text);
-  font-size: 0.85em;
-  letter-spacing: 0.06em;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cr-text);
+  color: var(--cr-bg);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
   text-transform: uppercase;
   text-shadow: none;
 }
@@ -129,45 +141,45 @@
   text-overflow: ellipsis;
 }
 
-.cr-bar-blue .cr-bar-text {
-  text-align: right;
-}
-
 .cr-bar-who {
   text-transform: uppercase;
 }
 
-.cr-bar-label {
-  color: var(--cr-text);
-  font-weight: 600;
-}
-
+/* The model label and the height and weight are in the menu and the result;
+   during the fight the bar shows the name alone. */
+.cr-bar-label,
 .cr-bar-stats {
-  color: var(--cr-dim);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  display: none;
 }
 
+/* ---- Health ---- */
+
+/* A thin slanted track, its corner colour as a sliver at the outer end. */
 .cr-bar-track,
 .cr-bar-stamina {
   position: relative;
   overflow: hidden;
-  background: var(--cr-scrim);
+  background: rgba(4, 5, 8, 0.62);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset, 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
-/* The health bar carries its corner colour as a block at the outer end. */
 .cr-bar-track {
-  height: 16px;
-  border: 1px solid var(--cr-line-strong);
-  border-radius: var(--cr-radius);
+  height: 11px;
+  border-radius: 2px;
+  transform: skewX(-14deg);
+}
+
+.cr-bar-blue .cr-bar-track,
+.cr-bar-blue .cr-bar-stamina {
+  transform: skewX(14deg);
 }
 
 .cr-bar-red .cr-bar-track {
-  border-left: 4px solid var(--cr-red);
+  border-left: 3px solid var(--cr-red);
 }
 
 .cr-bar-blue .cr-bar-track {
-  border-right: 4px solid var(--cr-blue);
+  border-right: 3px solid var(--cr-blue);
 }
 
 .cr-bar-fill,
@@ -185,33 +197,53 @@
   transform-origin: right center;
 }
 
-/* The fill is always the exact health, so it never animates. */
+/* The fill is always the exact health, so it never animates. Its colour
+   follows how much is left: gold, then amber, then red. A light line along
+   the top gives it some shape. */
 .cr-bar-fill {
-  background: var(--cr-gold);
+  background: linear-gradient(180deg, #ffe08a 0%, #f0bb45 45%, #c88f1f 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset;
 }
 
-/* A pale copy that follows late, so a hit shows how much it took. Only the
-   ghost moves; it sits under the fill, so a gain never shows it. */
-.cr-bar-ghost {
-  background: var(--cr-text);
-  opacity: 0.6;
-  transition: transform 600ms ease-out 250ms;
+.cr-bar[data-level="mid"] .cr-bar-fill {
+  background: linear-gradient(180deg, #ffc27a 0%, #f2913a 45%, #c96a18 100%);
 }
+
+.cr-bar[data-level="low"] .cr-bar-fill {
+  background: linear-gradient(180deg, #ff8a80 0%, #ee4a42 45%, #b52a24 100%);
+  animation: cr-bar-low 900ms ease-in-out infinite alternate;
+}
+
+@keyframes cr-bar-low {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.45); }
+}
+
+/* A red copy that holds for a moment and then drains, so a hit shows how
+   much it took. Only the ghost moves; it sits under the fill, so a gain
+   never shows it. */
+.cr-bar-ghost {
+  background: linear-gradient(180deg, #ff9d94, #e0443c);
+  opacity: 0.85;
+  transition: transform 520ms cubic-bezier(0.5, 0, 0.75, 0) 380ms;
+}
+
+/* ---- Stamina ---- */
 
 .cr-bar-stamina {
-  height: 6px;
+  height: 4px;
   margin-top: 3px;
-  border: 1px solid var(--cr-line);
-  border-radius: 2px;
+  border-radius: 1px;
+  transform: skewX(-14deg);
 }
 
 .cr-bar-sfill {
-  background: var(--cr-good);
+  background: linear-gradient(180deg, #8ae6ad, #3fa96b);
   transition: transform 100ms linear;
 }
 
 .cr-bar-tired .cr-bar-sfill {
-  background: var(--cr-danger);
+  background: linear-gradient(180deg, #ff8a80, #d8423a);
 }
 
 /* Maximum stamina lost for the rest of the fight, at the end near the centre. */
@@ -221,7 +253,7 @@
   bottom: 0;
   right: 0;
   width: 0;
-  background: var(--cr-line-strong);
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 2px, transparent 2px 4px);
 }
 
 .cr-bar-blue .cr-bar-lost {
@@ -297,6 +329,11 @@
 
 .cr-hud-live .cr-hud-clock-on {
   visibility: visible;
+}
+
+/* The scorebug has the clock: no spacer between the bars. */
+.cr-hud-clock:not(.cr-hud-clock-on) {
+  min-width: 0;
 }
 
 .cr-hud-round {
@@ -409,24 +446,30 @@
   display: none;
 }
 
-/* One short line of keys the page chose, e.g. Esc pause and B camera. */
+/* One short line of keys the page chose, e.g. Esc pause and Q jab. It fades
+   out once the fight has run a while and comes back on pause. */
 .cr-hud-prompts {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--cr-space-1) var(--cr-space-4);
+  gap: 2px var(--cr-space-3);
   max-width: 100%;
-  padding: var(--cr-space-1) var(--cr-space-3);
-  border-radius: var(--cr-radius);
-  background: var(--cr-scrim);
-  color: var(--cr-dim);
+  padding: 3px var(--cr-space-2);
+  border-radius: 3px;
+  background: rgba(4, 5, 8, 0.66);
+  color: #c4c9d4;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step--1);
+  font-size: 11px;
   font-stretch: condensed;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  line-height: 1.5;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
   text-transform: uppercase;
+  transition: opacity 700ms var(--cr-ease);
+}
+
+.cr-hud-prompts-quiet {
+  opacity: 0;
 }
 
 .cr-hud-prompt {
@@ -436,11 +479,23 @@
 }
 
 .cr-hud-prompt-action {
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 .cr-hud-prompts kbd.cr-key {
-  font-size: 12px;
+  min-width: 1.5em;
+  padding: 0 4px;
+  border-bottom-width: 1px;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* Narrow screens keep the first four. */
+@media (max-width: 600px) {
+  .cr-hud-prompt:nth-child(n+5) {
+    display: none;
+  }
 }
 
 /* Touch screens have no keys to point at. */
@@ -484,9 +539,8 @@
   }
 
   .cr-bar-name .cr-bar-tag {
-    padding: 0 4px 0 5px;
-    font-size: 11px;
-    letter-spacing: 0.04em;
+    font-size: 9px;
+    letter-spacing: 0.08em;
   }
 
   .cr-bar-stats {
@@ -494,11 +548,11 @@
   }
 
   .cr-bar-track {
-    height: 12px;
+    height: 9px;
   }
 
   .cr-bar-stamina {
-    height: 5px;
+    height: 3px;
   }
 }
 
@@ -519,10 +573,18 @@
   transition: none;
 }
 
+:root[data-reduce-motion="true"] .cr-bar-fill {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduce-motion="false"]) .cr-hud,
   :root:not([data-reduce-motion="false"]) .cr-bar-ghost,
   :root:not([data-reduce-motion="false"]) .cr-bar-sfill {
     transition: none;
+  }
+
+  :root:not([data-reduce-motion="false"]) .cr-bar-fill {
+    animation: none;
   }
 }

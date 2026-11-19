@@ -50,6 +50,13 @@
 const FLASH_MS = 800;
 const START_FLASH_MS = 1200;
 const METER_STEPS = 10;
+// The key prompt line fades out once the fight has run this long, and again
+// this long after a resume.
+const PROMPTS_QUIET_MS = 8000;
+const PROMPTS_RESUME_MS = 4000;
+// Health at or under these shares turns the bar amber, then red.
+const HEALTH_MID = 50;
+const HEALTH_LOW = 25;
 const SEP = ' · ';
 // The live region is emptied first and filled a moment later, so a screen
 // reader still speaks a line that is the same as the last one ('Fight' on a
@@ -130,7 +137,7 @@ function buildBar({ side, tag }) {
     root, who, you, label, stats, ghost, fill, stamina, sfill, lost,
     // What is on screen now, so render() can skip values that did not change.
     name: null, labelText: null, statsText: null, isYou: null,
-    health: null, energy: null, lostShare: null, tired: null,
+    health: null, level: null, energy: null, lostShare: null, tired: null,
   };
 }
 
@@ -209,6 +216,7 @@ export function createHud(parent) {
   let downFighter = 0;
   let downCount = 0;
   let downCells = 0;
+  let promptsTimer = 0;
 
   // ---- What the live region already said for this fight ----
   let wasDown = false;
@@ -279,6 +287,18 @@ export function createHud(parent) {
     if (saidEnd) return;
     saidEnd = true;
     announce(METHOD_SPOKEN[method] || 'Fight over');
+  }
+
+  // The prompt line shows at the start of a fight and on pause, then fades.
+  function quietPrompts(afterMs) {
+    if (promptsTimer) clearTimeout(promptsTimer);
+    promptsTimer = 0;
+    prompts.classList.remove('cr-hud-prompts-quiet');
+    if (afterMs === null) return;
+    promptsTimer = setTimeout(() => {
+      promptsTimer = 0;
+      prompts.classList.add('cr-hud-prompts-quiet');
+    }, afterMs);
   }
 
   function clearFlash() {
@@ -377,6 +397,11 @@ export function createHud(parent) {
       bar.fill.style.transform = scale;
       bar.ghost.style.transform = scale;
     }
+    const level = health > HEALTH_MID ? 'high' : health > HEALTH_LOW ? 'mid' : 'low';
+    if (bar.level !== level) {
+      bar.level = level;
+      bar.root.dataset.level = level;
+    }
     const energy = halfSteps(fighter.stamina);
     if (bar.energy !== energy) {
       bar.energy = energy;
@@ -471,6 +496,7 @@ export function createHud(parent) {
         clearFlash();
         flash('FIGHT!', PRIORITY.start, START_FLASH_MS);
         announce('Fight');
+        quietPrompts(PROMPTS_QUIET_MS);
         break;
       case 'exhausted':
         if (event.fighter === 0) flash('GASSED OUT!', PRIORITY.exhausted);
@@ -578,6 +604,7 @@ export function createHud(parent) {
       bar.labelText = null;
       bar.statsText = null;
       bar.health = null;
+      bar.level = null;
       bar.energy = null;
       bar.lostShare = null;
       bar.tired = null;
@@ -619,12 +646,14 @@ export function createHud(parent) {
     if (shown.paused === paused) return;
     shown.paused = paused;
     element.classList.toggle('cr-hud-paused', paused);
+    quietPrompts(paused ? null : PROMPTS_RESUME_MS);
   }
 
   // Clears the message line, the notice and the live region. The bars keep
   // their last values until the next render(), so a rematch does not blink.
   function reset() {
     clearFlash();
+    quietPrompts(null);
     clearAnnouncement();
     ended = false;
     over = false;
