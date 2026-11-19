@@ -79,6 +79,8 @@
 
 .cr-result-corner[hidden],
 .cr-result-method[hidden],
+.cr-result-note[hidden],
+.cr-result-status[hidden],
 .cr-result-fighters[hidden] {
   display: none;
 }
@@ -114,6 +116,18 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
+}
+
+/* One plain line under the method online: whose result counts, or why the
+   match ended. Sentence case, unlike the broadcast lines above it. */
+.cr-result-note {
+  margin: 0;
+  max-width: 44ch;
+  padding-left: var(--cr-space-2);
+  border-left: 2px solid var(--cr-line-strong);
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
 }
 
 /* ---- Fighter stats ---- */
@@ -262,6 +276,28 @@
   min-width: 9rem;
 }
 
+/* .cr-btn sets its own display, which beats the plain [hidden] rule. */
+.cr-result-actions > .cr-btn[hidden] {
+  display: none;
+}
+
+/* Online: where the rematch stands, to the left of the buttons. */
+.cr-result-status {
+  flex: 1 1 14rem;
+  align-self: center;
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+/* The opponent asked for a rematch: the button gets an outer gold ring as
+   well as its new words, 'Accept rematch'. It sits outside the focus
+   outline, so the two still look different. */
+.cr-result-actions > .cr-result-offer {
+  box-shadow: 0 0 0 5px var(--cr-surface), 0 0 0 7px var(--cr-gold);
+}
+
 /* Medium widths: the headline sits above the stats. */
 @media (max-width: 860px) {
   .cr-result-inner {
@@ -291,9 +327,24 @@
   }
 }
 
-/* A phone turned sideways is wide enough for the headline beside the stats
-   but too short to stack them, so it keeps the desktop rows. */
-@media (max-height: 480px) and (min-width: 561px) {
+/* Short windows (an 800x600 laptop window, a phone turned sideways) are
+   wide enough for the headline beside the stats but too short to stack them,
+   so they keep the desktop rows and tighter spacing. That keeps the buttons,
+   and the focused Rematch, inside the panel without scrolling. */
+@media (max-height: 640px) and (min-width: 561px) {
+  .cr-result {
+    max-height: 55vh;
+    max-height: 55dvh;
+    padding-top: var(--cr-space-3);
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
+  }
+
+  .cr-result-fighter {
+    padding: var(--cr-space-2);
+  }
+}
+
+@media (max-height: 640px) and (min-width: 561px) {
   .cr-result-inner {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
     grid-template-areas:
@@ -327,6 +378,11 @@
   .cr-result-actions > .cr-btn {
     width: 100%;
     min-width: 0;
+  }
+
+  .cr-result-status {
+    flex: none;
+    align-self: stretch;
   }
 }
 

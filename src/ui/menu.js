@@ -55,6 +55,9 @@ function channel() {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
+    get size() {
+      return listeners.size;
+    },
     // A copy, so a listener that unsubscribes itself does not skip the next one.
     emit(...args) {
       for (const listener of [...listeners]) listener(...args);
@@ -93,6 +96,7 @@ export function createMenu(parent, roster) {
   const settingsChannel = channel();
   const controlsChannel = channel();
   const retryChannel = channel();
+  const backChannel = channel();
   const pickers = pickersFor(roster);
   const selects = [];   // [corner index][picker key] -> <select>, shown pickers only
   const allSelects = [];
@@ -295,7 +299,12 @@ export function createMenu(parent, roster) {
 
   for (const fight of fightButtons) fight.addEventListener('click', guarded(() => fightChannel.emit(getChoices())));
   chooseButton.addEventListener('click', guarded(showSetup));
-  backButton.addEventListener('click', guarded(showHome));
+  // A page with its own landing screen (the home hub) takes Back itself;
+  // without a listener Back returns to this menu's own HOME view.
+  backButton.addEventListener('click', guarded(() => {
+    if (backChannel.size > 0) backChannel.emit(backButton);
+    else showHome();
+  }));
   tourButton.addEventListener('click', guarded(() => tourChannel.emit()));
   // The button goes along so the dialog can hand focus back to it; Safari does
   // not focus a button on click, so document.activeElement is not enough.
@@ -379,5 +388,7 @@ export function createMenu(parent, roster) {
     onSettings: (cb) => settingsChannel.add(cb),
     onControls: (cb) => controlsChannel.add(cb),
     onRetry: (cb) => retryChannel.add(cb),
+    // Back in SETUP. With a listener, Back no longer opens HOME by itself.
+    onBack: (cb) => backChannel.add(cb),
   };
 }

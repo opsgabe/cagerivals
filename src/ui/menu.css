@@ -14,7 +14,7 @@
   box-sizing: border-box;
   padding: max(var(--cr-space-5), env(safe-area-inset-top)) max(var(--cr-space-4), env(safe-area-inset-right))
     max(var(--cr-space-5), env(safe-area-inset-bottom)) max(var(--cr-space-4), env(safe-area-inset-left));
-  background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.66) 45%, rgba(5, 6, 10, 0.9));
+  background: linear-gradient(rgba(var(--cr-shade-rgb), 0.86), rgba(var(--cr-shade-rgb), 0.66) 45%, rgba(var(--cr-shade-rgb), 0.9));
   color: var(--cr-text);
   font-family: var(--cr-font-text);
 }
@@ -24,8 +24,8 @@
    the column's own width (48px margin + 420px), so on a mid-size window the
    right edge of the column is not left over the bare arena. */
 .cr-menu[data-view="home"] {
-  background: linear-gradient(90deg, rgba(5, 6, 10, 0.88), rgba(5, 6, 10, 0.66) max(34%, 480px),
-    rgba(5, 6, 10, 0) max(62%, 720px));
+  background: linear-gradient(90deg, rgba(var(--cr-shade-rgb), 0.88), rgba(var(--cr-shade-rgb), 0.66) max(34%, 480px),
+    rgba(var(--cr-shade-rgb), 0) max(62%, 720px));
 }
 
 .cr-menu *,
@@ -366,7 +366,7 @@
   }
 
   .cr-menu[data-view="home"] {
-    background: linear-gradient(rgba(5, 6, 10, 0.86), rgba(5, 6, 10, 0.66) 45%, rgba(5, 6, 10, 0.9));
+    background: linear-gradient(rgba(var(--cr-shade-rgb), 0.86), rgba(var(--cr-shade-rgb), 0.66) 45%, rgba(var(--cr-shade-rgb), 0.9));
   }
 
   .cr-menu-home {
