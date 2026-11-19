@@ -47,6 +47,8 @@
 //   anyone, match 'completed'       result screen with the room's result and
 //                                   the rematch vote, as if nothing happened
 
+import { BREAK_SECONDS, ROUND_SECONDS, RULE_OPTIONS } from '../services/config.js';
+
 const CORNERS = ['red', 'blue'];
 const KO_METHODS = ['ko', 'countout', 'tko', 'submission', 'decision'];
 // How long the all-clear ('Rook is back') stays on the HUD chip, in ticks.
@@ -72,6 +74,9 @@ export function createOnlineMatch({
   // confirm({ title, message, confirmLabel }): resolves true or false.
   // leaveRoom(): leaves the room the way the lobby does; resolves when done.
   // loadingText: the HUD line while an online fight loads.
+  // recordResult({ matchId, myCorner, result }): optional; counts the room's
+  //   result in this player's record (once per match) and returns the
+  //   record to show, such as '4-1-0', or ''.
   ui,
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
@@ -174,6 +179,7 @@ export function createOnlineMatch({
     const id = match.id;
     flow.startFight(order, {
       skipWalk: roomMatch.rules?.walkouts === false,
+      rules: fightRules(roomMatch.rules),
       online: {
         opponentName: match.oppName,
         loadingText: ui.loadingText,
@@ -186,13 +192,23 @@ export function createOnlineMatch({
     updateConnection();
   }
 
+  // The fight's rules from the room's frozen ones. A room from before rounds
+  // were a rule fights the default number.
+  function fightRules(rules) {
+    const rounds = RULE_OPTIONS.rounds.includes(rules?.rounds) ? rules.rounds : RULE_OPTIONS.rounds[0];
+    return { rounds, roundSeconds: ROUND_SECONDS, breakSeconds: BREAK_SECONDS };
+  }
+
   // What this screen keeps about the room's current match.
   function matchRecord(next, me) {
     return {
       id: next.match.id,
       myCorner: me.corner,
+      myId: me.id,
       myName: me.displayName,
+      oppId: opponentOf(next)?.id ?? null,
       oppName: opponentOf(next)?.displayName ?? 'Opponent',
+      rules: next.match.rules ?? null,
       loadout: next.match.loadout,
       released: false,
     };
@@ -259,6 +275,7 @@ export function createOnlineMatch({
     const winnerIndex = rawWinner === 0 || rawWinner === 1 ? rawWinner : null;
     const round = Number.isInteger(told?.round) && told.round >= 1 ? told.round : 1;
     if (told?.method === 'draw') return { winnerIndex: null, method: 'decision', round };
+    if (told?.method === 'decision') return { winnerIndex, method: 'decision', round };
     const given = typeof told?.method === 'string' ? told.method : info.method;
     if (winnerIndex === null) return { winnerIndex, method: given === 'decision' ? 'decision' : 'no-contest', round };
     return { winnerIndex, method: KO_METHODS.includes(given) ? given : 'ko', round };
@@ -275,18 +292,55 @@ export function createOnlineMatch({
         knockdowns: info.knockdowns?.[index] ?? 0,
       };
     }
-    const result = await send(() => service.rooms.reportResult(id, {
+    const report = {
       winner: winnerIndex === null ? null : cornerAt(winnerIndex),
       method,
       round,
       timeSeconds: Math.round(Math.max(0, Number(info.timeSeconds) || 0) * 10) / 10,
       stats,
-    }));
+    };
+    const told = state.result && typeof state.result === 'object' ? state.result : null;
+    if (told && Number.isFinite(told.time)) report.roundTimeSeconds = Math.round(Math.max(0, told.time) * 10) / 10;
+    const decision = method === 'decision' ? decisionByCorner(told?.decision) : null;
+    if (decision) report.decision = decision;
+    const result = await send(() => service.rooms.reportResult(id, report));
     // On success the room's snapshot brings the result; nothing else to do.
     if (!result.ok && match?.id === id && !officialShown) {
       console.warn('[online] reportResult failed:', result.error?.message);
       resultPanel.setOnline({ ...rematchView(), rematch: 'unavailable', canRematch: false, reason: result.error?.message });
     }
+  }
+
+  // The judges' verdict from this screen's fight (fight index order: 0 is
+  // this player) in the room's corner order, or null.
+  function decisionByCorner(decision) {
+    if (!decision || !Array.isArray(decision.cards)) return null;
+    const swap = cornerAt(0) === 'blue';
+    const winner = decision.winner === 0 || decision.winner === 1 ? cornerAt(decision.winner) : null;
+    return {
+      winner,
+      kind: decision.kind,
+      cards: decision.cards.map((card) => (swap ? [card[1], card[0]] : [card[0], card[1]])),
+    };
+  }
+
+  // The room's result in the fight contract's shape, for the result panel:
+  // decision.winner and the cards stay by corner (0 and the first number are
+  // red). Null for a method no fight reports (forfeit, no-contest).
+  function contractResult(result) {
+    const draw = result.method === 'decision' && result.winner === null;
+    const method = draw ? 'draw' : result.method;
+    if (!['ko', 'tko', 'countout', 'submission', 'decision', 'draw'].includes(method)) return null;
+    const shaped = { method, round: result.round };
+    const decision = result.decision;
+    if (decision && Array.isArray(decision.cards)) {
+      shaped.decision = {
+        winner: decision.winner === null ? null : cornerIndex(decision.winner),
+        kind: decision.kind,
+        cards: decision.cards,
+      };
+    }
+    return shaped;
   }
 
   // The fighters as this screen saw them, each with the corner it really stood in.
@@ -358,11 +412,20 @@ export function createOnlineMatch({
     const winner = result.winner === null ? null : result.winner === match.myCorner ? 0 : 1;
     const note = noteFor(result, winner);
     const draw = winner === null && result.method === 'decision';
+    let record = '';
+    try {
+      record = ui.recordResult?.({ matchId: match.id, myCorner: match.myCorner, result }) ?? '';
+    } catch (error) {
+      console.error('[online] the record could not be kept:', error);
+    }
+    const shaped = contractResult(result);
     resultPanel.show({
       winner,
       headline: winner === null ? (draw ? 'DRAW' : 'NO CONTEST') : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
       method: result.method,
-      time: clock(result.timeSeconds),
+      result: shaped,
+      record,
+      time: clock(shaped && Number.isFinite(result.roundTimeSeconds) ? result.roundTimeSeconds : result.timeSeconds),
       note,
       fighters: fightersFor(result.stats),
       online: rematchView(),
@@ -580,6 +643,11 @@ export function createOnlineMatch({
     },
     get matchId() {
       return match?.id ?? null;
+    },
+    // Who is who in the match on this screen, for the scorebug, or null:
+    // { id, myCorner, myId, myName, oppId, oppName, loadout, rules }.
+    get presentation() {
+      return match ? { ...match } : null;
     },
     handleRoom,
     rematch,

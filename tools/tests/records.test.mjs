@@ -304,3 +304,25 @@ test('outcomeFor reads a contract result for either corner', () => {
     assert.equal(outcomeFor({ winner: name, method: 'ko' }, name), 'no-contest', name);
   }
 });
+
+test('two tabs writing at once never lose each other\'s fight for good', () => {
+  const storage = fakeStorage();
+  const host = createRecordBook({ storage });
+  const guest = createRecordBook({ storage });
+  // The guest reads storage, then the host writes, then the guest writes
+  // from what it read: storage loses the host's fight for a moment.
+  guest.get('guest');
+  const before = storage.items.get(RECORDS_KEY);
+  host.recordMatch(match('m1', 'loss', 'private', 'host'));
+  if (before === undefined) storage.items.delete(RECORDS_KEY);
+  else storage.items.set(RECORDS_KEY, before);
+  guest.recordMatch(match('m1', 'win', 'private', 'guest'));
+  assert.equal(JSON.parse(storage.items.get(RECORDS_KEY)).players.host, undefined, 'the race happened');
+
+  // The host's next read finds its fight missing and writes it again.
+  assert.deepEqual(host.get('host').private, { wins: 0, losses: 1, draws: 0 });
+  const saved = JSON.parse(storage.items.get(RECORDS_KEY)).players;
+  assert.deepEqual(saved.host.private, [0, 1, 0]);
+  assert.deepEqual(saved.guest.private, [1, 0, 0]);
+  assert.deepEqual(guest.get('host').private, { wins: 0, losses: 1, draws: 0 });
+});

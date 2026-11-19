@@ -108,6 +108,11 @@ export function createScreenFlow({
   onPause = () => {}, // (paused) called when the fight is paused or resumed
   onFightLoaded = () => {}, // (fight) called once a loaded fight is adopted, e.g. to compile its shaders
   onChange = () => {}, // (screen) called after every change of screen
+  onFightEvent = () => {}, // (event) every event the fight sends, after the HUD has seen it
+  onFightFrame = () => {}, // (state, dtSeconds) after each fight update, while the fight runs
+  // (summary, state) => summary: the page's last word on an offline result
+  // before the panel shows it (its record, say). Called once per finished fight.
+  decorateResult = (summary) => summary,
 }) {
   // main.js sets the viewer up before calling this, so that is the tour's
   // starting state. It is kept while other screens borrow the camera and lights.
@@ -133,6 +138,7 @@ export function createScreenFlow({
   let paused = false;
   let inputAllowed = true; // false while a page dialog is open over the fight
   let lastChoices = null; // what the latest startFight asked for, for Try again
+  let lastRules = null; // the rules the latest startFight passed to createFight, or null
   // The online fight's settings and callbacks, or null for a fight on this device:
   // { opponentName, loadingText, onLoaded, onFailed, onOver, released, ended }.
   let online = null;
@@ -256,7 +262,7 @@ export function createScreenFlow({
   // Starts the last fight again after a failed load.
   function retry() {
     if (!lastChoices) return false;
-    startFight(lastChoices);
+    startFight(lastChoices, { rules: lastRules });
     return true;
   }
 
@@ -264,11 +270,14 @@ export function createScreenFlow({
   // [red, blue] in the roster's shape. With skipWalk the camera waits at the
   // cage gate and the fight begins as soon as it has loaded.
   //
+  // `rules` ({ rounds, roundSeconds, breakSeconds }, see fight-contract.js)
+  // goes to createFight as it is; null leaves it out, for the old one-round fight.
+  //
   // `online` makes it an online fight (see the top of this file). choices is
   // then [this player, opponent]: index 0 is always the one played here. An
   // online fight may start from any screen, since a rematch the room agreed
   // replaces the fight on the result screen; the old fight is disposed first.
-  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null } = {}) {
+  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null, rules = null } = {}) {
     if (!onlineOptions && (screen === 'walkout' || screen === 'fight' || screen === 'result')) return;
     rememberTour();
     // Unpaused first, so an open menu closes before its fight is replaced.
@@ -277,6 +286,7 @@ export function createScreenFlow({
     online = onlineOptions ? { ...onlineOptions, released: false, ended: false } : null;
     holding = false;
     lastChoices = choices;
+    lastRules = rules;
     const id = loadId;
     const loadingText = online?.loadingText || LOADING_TEXT;
     menu.setError('');
@@ -319,7 +329,7 @@ export function createScreenFlow({
       }, () => {});
     });
     loading = loading
-      .then(() => (id === loadId ? timeLimit(createFight({ scene, arena, fighters: choices })) : null))
+      .then(() => (id === loadId ? timeLimit(createFight(rules ? { scene, arena, fighters: choices, rules } : { scene, arena, fighters: choices })) : null))
       .then((made) => {
         if (id === loadId) adopt(made);
         // Otherwise the player left while it was loading.
@@ -372,6 +382,11 @@ export function createScreenFlow({
           stats.endedAt = stats.time;
         }
         hud.handleEvent(event);
+        try {
+          onFightEvent(event);
+        } catch (error) {
+          console.error('[shell] the page event handler failed:', error);
+        }
       });
       removeFightListener = typeof remove === 'function' ? remove : null;
     }
@@ -496,14 +511,20 @@ export function createScreenFlow({
   }
 
   // What the result panel shows, from the fight's last state and the page's counts.
+  // A fight with rounds also hands over its own result (how, which round,
+  // the judges' cards); the time is then the time into that round.
   function summarize(state) {
     const winner = state.winner === 0 || state.winner === 1 ? state.winner : null;
-    const method = winner === null ? 'Fight over' : METHODS[stats.method] ?? 'Knockout';
+    const result = state.result && typeof state.result === 'object' ? state.result : null;
+    const draw = winner === null && result?.method === 'draw';
+    const method = winner === null ? (draw ? 'Draw' : 'Fight over') : METHODS[stats.method] ?? 'Knockout';
+    const intoRound = result && Number.isFinite(result.time) ? result.time : null;
     return {
       winner,
-      headline: winner === null ? 'NO CONTEST' : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
+      headline: winner === null ? (draw ? 'DRAW' : 'NO CONTEST') : winner === 0 ? 'YOU WIN' : 'YOU LOSE',
       method,
-      time: clock(stats.endedAt ?? stats.time),
+      result,
+      time: clock(intoRound ?? stats.endedAt ?? stats.time),
       fighters: state.fighters.map((f, i) => ({
         corner: i === 0 ? 'red' : 'blue',
         name: f.name,
@@ -568,7 +589,7 @@ export function createScreenFlow({
       const step = Math.min(Math.max(dtSeconds, 0), MAX_FIGHT_STEP);
       fight.update(step);
       const state = fight.getState();
-      if (checkState) report(checkState(state));
+      if (checkState) report(checkState(state, lastRules ?? undefined));
       if (state.phase === 'fight' || state.phase === 'knockdown') stats.time += step;
       const down = Boolean(state.knockdown);
       if (down && !stats.down) {
@@ -577,10 +598,17 @@ export function createScreenFlow({
       }
       stats.down = down;
       hud.render(state);
+      try {
+        onFightFrame(state, step);
+      } catch (error) {
+        // The page's extras (scorebug, referee) never take the fight down.
+        if (!reported.has('frame')) console.error('[shell] the page frame handler failed:', error);
+        reported.add('frame');
+      }
       if (state.phase === 'over' && screen === 'fight') {
         go('result');
         if (online) tellOver(state);
-        else resultPanel?.show(summarize(state));
+        else resultPanel?.show(decorateResult(summarize(state), state));
       } else if (state.phase !== 'over' && screen === 'result' && !online) go('fight');
     } catch (error) {
       fail(error);
@@ -665,6 +693,8 @@ export function createScreenFlow({
     get menuOpen() { return paused; },
     // [red, blue] as the latest fight was asked for, or null before the first.
     get lastChoices() { return lastChoices; },
+    // The rules the latest fight was given, or null.
+    get lastRules() { return lastRules; },
     // True while the current fight is an online one (until the menu or the tour).
     get online() { return Boolean(online); },
     // The camera to draw the next frame with.

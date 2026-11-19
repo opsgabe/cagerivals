@@ -32,6 +32,10 @@
 // oldest dropped first, so it cannot grow forever. A match id older than that
 // would count again, which no real retry ever reaches.
 //
+// Two tabs that write at almost the same moment cannot lose each other's
+// fights for good: what one tab wrote is checked on its next read and written
+// again if the other tab's write dropped it.
+//
 // Storage that holds something else (an older shape, broken JSON) is left
 // exactly as it is, never overwritten: the book runs in memory and says so
 // through persistent and reason. One player whose saved record cannot be read
@@ -97,6 +101,11 @@ export function createRecordBook(options) {
   // Changes made here that storage does not hold yet, oldest first:
   // { id, match, mode, outcome } for a fight, { id, clear: true } for a clear.
   let pending = [];
+  // Fights written here that no later read of storage has confirmed yet.
+  // Another tab that read storage just before this one wrote, and writes
+  // just after, would drop them; the next read finds that out and they go
+  // back to pending, to be written again.
+  let written = [];
   // Why storage is not being used right now, or null: one for opening or
   // reading it, one for the last write, which only a write that works clears.
   let problem = null;
@@ -168,6 +177,9 @@ export function createRecordBook(options) {
       if (change.clear) delete bad[change.id];
       return apply(good, change) || change.clear;
     });
+    const lost = written.filter((change) => !Object.hasOwn(bad, change.id) && apply(good, change));
+    written = [];
+    pending.push(...lost);
     players = good;
     unreadable = bad;
     problem = null;
@@ -190,6 +202,7 @@ export function createRecordBook(options) {
       writeProblem = `storage could not be written: ${errorText(error)}`;
       return false;
     }
+    written.push(...writable.filter((change) => !change.clear));
     pending = pending.filter((change) => Object.hasOwn(unreadable, change.id));
     writeProblem = null;
     return true;
@@ -204,6 +217,8 @@ export function createRecordBook(options) {
 
   function get(playerId) {
     load();
+    // A fight another tab's write dropped is written again straight away.
+    if (pending.some((change) => !change.clear && !Object.hasOwn(unreadable, change.id))) save();
     const player = playerOf(players, String(playerId)) ?? emptyPlayer();
     const overall = [0, 1, 2].map((slot) => MODES.reduce((sum, mode) => sum + player[mode][slot], 0));
     return {

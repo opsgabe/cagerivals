@@ -34,7 +34,7 @@ async function activePair(env) {
 }
 
 // A new page on the same tab session, with the controller wired to it.
-function reloadTab(env, name, session) {
+function reloadTab(env, name, session, extraUi = {}) {
   const tab = env.tab(`${name}-reloaded`, { session });
   const noop = () => {};
   const panels = [];
@@ -59,7 +59,7 @@ function reloadTab(env, name, session) {
     hud: quiet,
     pauseMenu: quiet,
     resultPanel,
-    ui: { exit: noop, confirm: async () => false, leaveRoom: noop },
+    ui: { exit: noop, confirm: async () => false, leaveRoom: noop, ...extraUi },
     now: () => env.clock.t,
     setTimer: tab.timers.set,
     clearTimer: tab.timers.clear,
@@ -119,5 +119,31 @@ test('a page that reloads on the result screen shows the result again, without l
   assert.equal(room(host).status, 'match');
   assert.equal(room(host).match.status, 'completed');
   assert.equal(page.panels.at(-1).headline, 'YOU WIN');
+  env.disposeAll();
+});
+
+test('a decision shows the judges cards by corner and counts once in the record', async () => {
+  const env = createEnv();
+  const { host, guest, sessions, id } = await activePair(env);
+  const decision = { winner: 'blue', kind: 'split', cards: [[29, 28], [28, 29], [27, 30]] };
+  await host.service.rooms.reportResult(id, {
+    winner: 'blue', method: 'decision', round: 3, timeSeconds: 180, roundTimeSeconds: 60, decision,
+  });
+  await env.advance(1000);
+  guest.freeze();
+  const recorded = [];
+  const page = reloadTab(env, 'guest', sessions.guest, {
+    recordResult: (info) => { recorded.push(info); return '1-0-0'; },
+  });
+  await env.advance(3000);
+  const shown = page.panels.at(-1);
+  assert.equal(shown.headline, 'YOU WIN');
+  assert.equal(shown.time, '1:00', 'the time into the last round');
+  assert.equal(shown.record, '1-0-0');
+  // Corner order, with the winner as a corner index (1 is blue).
+  assert.deepEqual(shown.result, { method: 'decision', round: 3, decision: { winner: 1, kind: 'split', cards: decision.cards } });
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].myCorner, 'blue');
+  assert.equal(recorded[0].matchId, id);
   env.disposeAll();
 });

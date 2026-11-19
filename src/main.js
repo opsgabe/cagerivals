@@ -10,6 +10,14 @@
 // through the game service (src/services/), and src/shell/online-match.js
 // runs an online match through the same screens.
 //
+// Fights have rounds: the offline setup and a private room's rules pick 1, 3
+// or 5 rounds of ROUND_SECONDS, and the page hands the fight those rules.
+// During a fight the broadcast scorebug has the names, records and the round
+// clock (the HUD then leaves its own clock out), the break panel shows
+// between rounds, and the referee works the cage. A finished fight counts
+// once in this player's record (src/services/records.js), shown on the home
+// hub and the result panel.
+//
 // Keys the page owns (every other key belongs to the fight):
 //   Enter    skip the walkout (a tap does the same), rematch on the result screen
 //   Escape   pause or resume a fight; close the top dialog; back out of the
@@ -36,6 +44,7 @@ import * as THREE from 'three';
 import { createArena } from './arena/arena.js';
 import { createLighting } from './arena/lighting.js';
 import { createCameraRig } from './arena/camera-views.js';
+import { createReferee } from './arena/referee.js';
 import { createPostFx } from './arena/post-fx.js';
 import { TARGET_FPS, chooseTier, createGovernor, probeGraphicsName } from './quality.js';
 import * as fightSource from './shell/fight-source.js';
@@ -44,6 +53,8 @@ import { createScreenFlow } from './shell/screen-flow.js';
 import { createOnlineMatch } from './shell/online-match.js';
 import { createGameService } from './services/index.js';
 import { GAME_VERSION, parseRoomCode } from './services/contract.js';
+import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
+import { createRecordBook, formatRecord, outcomeFor } from './services/records.js';
 import { createMenu } from './ui/menu.js';
 import { createHome, createNameDialog } from './ui/home.js';
 import { createOnlineHub } from './ui/online.js';
@@ -55,6 +66,8 @@ import { createSettings } from './ui/settings.js';
 import { createControlsPanel } from './ui/controls.js';
 import { createPauseMenu } from './ui/pause.js';
 import { createResultPanel } from './ui/result.js';
+import { createScorebug } from './ui/scorebug.js';
+import { createRoundBreak } from './ui/round-break.js';
 
 const { createFight, roster } = fightSource;
 // Only the bindings that actually do something in this fight module, if it says.
@@ -114,6 +127,14 @@ renderer.shadowMap.autoUpdate = false;
 let shadowsStale = true;
 const fixedParts = new Set(scene.children);
 const hasMovingParts = () => scene.children.some((child) => child.visible && !fixedParts.has(child));
+
+// The referee is the page's, not the fight's: one figure kept across fights
+// and rematches. He sits in the scene, outside the arena's group, so the
+// fight backdrop (a picture of the arena alone) never has him painted in,
+// and he only shows on the walkout, fight and result screens.
+const referee = createReferee({ arena, tier });
+referee.setVisible(false);
+scene.add(referee.group);
 cameraRig.setView(cameraRig.names.includes(params.get('view')) ? params.get('view') : 'overview');
 const triple = (name) => (params.get(name) ?? '').split(',').map(Number);
 if (triple('cam').length === 3 && triple('target').length === 3 && ![...triple('cam'), ...triple('target')].some(Number.isNaN)) {
@@ -328,6 +349,11 @@ for (const problem of checkRoster(roster)) console.warn(`[shell] roster contract
 for (const problem of checkControls(fightSource.controls)) console.warn(`[shell] controls contract: ${problem}`);
 const menu = createMenu(ui, roster);
 const hud = createHud(ui);
+const scorebug = createScorebug(ui);
+// One clock on screen: the scorebug's. The HUD keeps its bars and messages,
+// and the result panel says the round and time once the fight is over.
+hud.setClock(false);
+const roundBreak = createRoundBreak(ui);
 
 // ---- Game service ----------------------------------------------------------
 // One service for the page. Today it is the local fake: rooms reach other tabs
@@ -335,6 +361,10 @@ const hud = createHud(ui);
 // leaves the room, and a reload must be able to step back into it. The fake
 // itself tells the room the tab is going away when the page hides.
 const service = createGameService({ roster });
+// Fight records, kept in this browser by player id: offline fights and
+// private matches each count once.
+const records = createRecordBook();
+const myRecord = () => records.get(service.identity.get().id);
 const SERVICE_STATUS = service.kind === 'local'
   ? { kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' }
   : { kind: 'online', text: '' };
@@ -362,6 +392,7 @@ const returnTo = { choose: null, online: null };
 function refreshIdentity() {
   const { displayName } = service.identity.get();
   home.setIdentity({ displayName });
+  home.setRecord(formatRecord(myRecord().overall));
   onlineHub.setIdentity({ displayName });
 }
 
@@ -494,11 +525,149 @@ function closeDialogs() {
   for (let top = topDialog(), guard = 0; top && guard < 10; top = topDialog(), guard++) top.close();
 }
 
+// ---- Rounds: rules, scorebug, break panel, records ----------------------------
+// The rules an offline fight gets, from the setup's Rounds picker. Online the
+// room's frozen rules go to the fight instead (src/shell/online-match.js).
+const offlineRules = () => ({ rounds: menu.getRounds(), roundSeconds: ROUND_SECONDS, breakSeconds: BREAK_SECONDS });
+
+// Who is in the fight on screen, set at each walkout: the corner of fight
+// index 0 and 1, and the names shown on the scorebug and the break panel.
+const fightCast = { corners: ['red', 'blue'], names: ['You', 'CPU'] };
+let offlineMatchId = null; // a fresh id at every 'start' of an offline fight
+let offlineCount = 0;
+let roundJustStarted = false; // from the fight's events, for the referee's next frame
+let roundJustEnded = false;
+
+// 'LIGHTWEIGHT BOUT' when both fighters weigh in the same, an open weight
+// bout when they do not, nothing when the roster has no weight classes.
+function boutName(choices) {
+  const weights = (choices ?? []).map((choice) => choice?.weight).filter(Boolean);
+  if (weights.length < 2) return '';
+  return weights[0] === weights[1] ? `${weights[0]} bout` : 'Open weight bout';
+}
+
+// Names, records, corners and the bout for the fight about to start.
+// Offline the player is red against the CPU; online both display names, in
+// the corners the room gave them, with each player's private record.
+function presentFight() {
+  const me = service.identity.get();
+  const match = flow.online ? onlineMatch.presentation : null;
+  let shownRecords = ['', ''];
+  if (match) {
+    fightCast.corners = match.myCorner === 'blue' ? ['blue', 'red'] : ['red', 'blue'];
+    fightCast.names = [match.myName, match.oppName];
+    shownRecords = [formatRecord(records.get(match.myId).private), match.oppId ? formatRecord(records.get(match.oppId).private) : ''];
+    scorebug.setBout(boutName(match.loadout));
+  } else {
+    // The same words as the HUD and the fight: the player against the CPU.
+    fightCast.corners = ['red', 'blue'];
+    fightCast.names = ['You', 'CPU'];
+    shownRecords = [formatRecord(records.get(me.id).offline), ''];
+    scorebug.setBout(boutName(flow.lastChoices));
+  }
+  scorebug.setCorners(fightCast.corners);
+  scorebug.setFighters(fightCast.names.map((name, i) => ({ name, record: shownRecords[i] })));
+}
+
+// The break panel at the bell, for every round but the last (the last goes
+// to the judges and the result panel).
+function showBreak(event) {
+  const state = flow.fight?.getState();
+  if (!state || state.phase !== 'break') return;
+  roundBreak.show({
+    round: event.round,
+    rounds: state.rounds,
+    fighters: state.fighters.map((f, i) => ({
+      name: fightCast.names[i], health: f.health, stamina: f.stamina, maxStamina: f.maxStamina,
+    })),
+    stats: event.stats,
+    corners: fightCast.corners,
+  });
+  roundBreak.render(state);
+}
+
+function onFightEvent(event) {
+  if (event?.type === 'start') {
+    roundBreak.hide();
+    referee.reset();
+    if (!flow.online) offlineMatchId = `offline-${Date.now().toString(36)}-${++offlineCount}`;
+  } else if (event?.type === 'roundStart') {
+    roundBreak.hide();
+    roundJustStarted = true;
+  } else if (event?.type === 'roundEnd') {
+    roundJustEnded = true;
+    showBreak(event);
+  }
+}
+
+function onFightFrame(state) {
+  if (flow.screen !== 'fight') return;
+  scorebug.render(state);
+  roundBreak.render(state);
+}
+
+// The finished offline fight counts once in the player's record, and the
+// result panel gets the names the scorebug showed and the record after it.
+// A result the fight contract finds fault with is shown but not counted.
+function decorateResult(summary, state) {
+  const result = state.result && typeof state.result === 'object' ? state.result : { winner: state.winner };
+  const faults = checkState(state, flow.lastRules ?? undefined).filter((line) => line.includes('result'));
+  const me = service.identity.get();
+  if (faults.length === 0 && offlineMatchId) {
+    const told = records.recordMatch({ matchId: offlineMatchId, playerId: me.id, mode: 'offline', outcome: outcomeFor(result, 0) });
+    if (!told.ok) console.warn(`[records] ${told.reason}`);
+  }
+  return {
+    ...summary,
+    record: formatRecord(records.get(me.id).offline),
+    fighters: summary.fighters.map((fighter, i) => ({ ...fighter, name: fightCast.names[i] ?? fighter.name })),
+  };
+}
+
+// The referee's picture of the fight, from the state the fight reports.
+function refereeView(state, walking) {
+  const camera = flow.activeCamera;
+  if (!state || walking) return { phase: 'loading', fighters: null, knockdown: null, winner: null, camera };
+  const placed = Array.isArray(state.fighters) && state.fighters.length === 2
+    && state.fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z));
+  const view = {
+    phase: state.phase,
+    fighters: placed ? state.fighters.map((f) => ({ x: f.x, z: f.z, down: Boolean(f.down) })) : null,
+    knockdown: state.knockdown ?? null,
+    winner: state.winner ?? null,
+    roundJustStarted,
+    roundJustEnded,
+    camera,
+  };
+  roundJustStarted = false;
+  roundJustEnded = false;
+  return view;
+}
+
+const REFEREE_SCREENS = ['walkout', 'fight', 'result'];
+let refereeShown = false;
+function stepReferee(dt) {
+  const want = REFEREE_SCREENS.includes(flow.screen) && Boolean(flow.fight);
+  if (want !== refereeShown) {
+    refereeShown = want;
+    referee.setVisible(want);
+  }
+  if (!want || flow.paused) return;
+  let state = null;
+  try {
+    state = flow.fight.getState();
+  } catch {
+    state = null;
+  }
+  referee.update(dt, refereeView(state, flow.screen === 'walkout'));
+}
+
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
   menu: landingPanels, hud, createFight, roster, checkFight, checkState, checkEvent,
   resultPanel, labelOf,
+  onFightEvent, onFightFrame, decorateResult,
   showViewerChrome(visible) { controls.hidden = !visible; },
   toggleFrameCounter() { changeSetting('frameCounter', !showFps); },
   toggleGlow() { changeSetting('glow', postFx.enabled ? 'off' : 'on'); },
@@ -526,7 +695,20 @@ flow = createScreenFlow({
     exitButton.setAttribute('aria-label', screen === 'fight'
       ? (online ? 'Open the match menu' : 'Pause the fight')
       : online ? 'Leave the match' : 'Cancel and go back to the menu');
-    if (screen === 'walkout') hud.setFighterLabels((flow?.lastChoices ?? []).map(labelOf));
+    if (screen === 'walkout') {
+      hud.setFighterLabels((flow?.lastChoices ?? []).map(labelOf));
+      presentFight();
+      roundBreak.hide();
+      referee.reset();
+    }
+    // The scorebug has the round and clock during a fight (see hud.setClock
+    // below). The break panel only belongs over a fight.
+    if (screen === 'fight') {
+      scorebug.show();
+    } else {
+      scorebug.hide();
+      roundBreak.hide();
+    }
     hud.setPrompts(screen === 'fight' ? (online ? onlinePrompts : prompts) : []);
     // A fight that begins while the player is away (alt-tabbed during the
     // walkout) starts paused. An online fight cannot wait for them.
@@ -538,7 +720,7 @@ flow = createScreenFlow({
 // A fight on this device always gets the offline HUD and pause menu back.
 function startOfflineFight(choices) {
   onlineMatch.resetPresentation();
-  flow.startFight(choices);
+  flow.startFight(choices, { rules: offlineRules() });
 }
 menu.onFight((choices) => startOfflineFight(choices ?? menu.getChoices()));
 menu.onTour(() => flow.toTour());
@@ -715,6 +897,13 @@ const onlineMatch = createOnlineMatch({
     loadingText: `Loading fighters... ${HONESTY_LINE}`,
     confirm: (options) => confirmDialog(ui, options),
     leaveRoom,
+    // The room's result counts once in this player's private record.
+    recordResult({ matchId, myCorner, result }) {
+      const playerId = service.identity.get().id;
+      const told = records.recordMatch({ matchId, playerId, mode: 'private', outcome: outcomeFor(result, myCorner) });
+      if (!told.ok) console.warn(`[records] ${told.reason}`);
+      return formatRecord(records.get(playerId).private);
+    },
     // Back from a match to a landing panel, with a line for the player.
     exit(name, message) {
       landing = name;
@@ -857,13 +1046,17 @@ const isTextField = (node) => node instanceof Element && node.matches('input, te
 document.addEventListener('focusin', (event) => flow.setInputAllowed(!isTextField(event.target)));
 document.addEventListener('focusout', () => flow.setInputAllowed(true));
 
+// The referee owns geometry and textures; a page that is really going away
+// frees them. One kept for the back button keeps him.
+window.addEventListener('pagehide', (event) => { if (!event.persisted) referee.dispose(); });
+
 // For tests and for trying things from the browser console.
 window.cageRivalsShell = {
   get screen() { return flow.screen; },
   get fight() { return flow.fight; },
   get paused() { return flow.paused; },
   get menuOpen() { return flow.menuOpen; },
-  startFight: (choices = menu.getChoices(), options) => flow.startFight(choices, options),
+  startFight: (choices = menu.getChoices(), options) => flow.startFight(choices, { rules: offlineRules(), ...options }),
   toMenu: () => flow.toMenu(),
   toTour: () => flow.toTour(),
   skip: () => flow.skip(),
@@ -874,6 +1067,10 @@ window.cageRivalsShell = {
   get landing() { return landing; },
   get online() { return flow.online; },
   get onlineMatchId() { return onlineMatch.matchId; },
+  // Rounds: the break panel, the player's record and the referee, for tests.
+  get breakOpen() { return roundBreak.isOpen; },
+  record: () => myRecord(),
+  get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
   screens: () => ({ screen: flow.screen, landing, online: flow.online }),
   currentRoom: () => service.rooms.current(),
   service: Object.freeze({
@@ -890,7 +1087,7 @@ const firstScreen = ['menu', 'tour', 'fight'].includes(asked)
   ? asked
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
-else if (firstScreen === 'fight') flow.startFight(roster.defaults, { skipWalk: true });
+else if (firstScreen === 'fight') flow.startFight(roster.defaults, { skipWalk: true, rules: offlineRules() });
 else {
   if (invitedCode) landing = 'online';
   flow.toMenu();
@@ -933,7 +1130,9 @@ renderer.setAnimationLoop((now) => {
   timer.update(now);
   // The screen moves its camera or runs the fight; then the frame is drawn
   // through whichever camera that screen uses.
-  flow.update(timer.getDelta(), now);
+  const dt = timer.getDelta();
+  flow.update(dt, now);
+  stepReferee(dt);
   arena.update(timer.getElapsed(), flow.activeCamera);
   postFx.setCamera(flow.activeCamera);
   if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;
