@@ -28,7 +28,7 @@ const PRESETS = {
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.18, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 100, fill: 20, spill: 12, ringside: 30, accent: 140, rim: 260,
+    key: 100, fill: 20, spill: 12, ringside: 30, accent: 140, rim: 440,
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
     beam: true, bloom: 0.45,
   },
@@ -92,8 +92,8 @@ export function createLighting(scene, renderer, arena, postFx) {
   // backs. They come in low enough that they only graze the canvas, and their
   // range stops at the far side of the cage so the stands are left alone.
   const RIM = { out: 9, y: cageTop + 6, aim: cageTop + 1.4, range: 24 };
-  const rimA = spot(0xc4d6ff, RIM.out, RIM.y, -RIM.out, 0.42, 0.6, 0, RIM.aim, 0, RIM.range);
-  const rimB = spot(0xc4d6ff, -RIM.out, RIM.y, RIM.out, 0.42, 0.6, 0, RIM.aim, 0, RIM.range);
+  const rimA = spot(0xc4d6ff, RIM.out, RIM.y, -RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
+  const rimB = spot(0xc4d6ff, -RIM.out, RIM.y, RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
 
   // Which lights each quality tier may use. A light that is off costs nothing,
   // so the cheaper tiers shade every pixel with fewer lights. The rims are the
