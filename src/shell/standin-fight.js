@@ -19,9 +19,49 @@
 //
 // Add standin=fast to the page address for a 12 second fight with one
 // knockdown, for tests.
+//
+// Rounds. createFight takes the contract's optional `rules`
+// ({ rounds, roundSeconds, breakSeconds }). The contract asks for all three;
+// the stand-in forgives a missing one and uses the round clock's default
+// (3 rounds of 60 seconds, 15 second breaks).
+// - Without rules the fight is as it always was: one round, no clock, and the
+//   script finishes it off after LAST_BELL seconds. getState() still reports
+//   rounds 1 and, once it is over, a result, since both are harmless extras.
+// - With rules the clock runs down from the first update(). At 0:00 the
+//   round ends, the fighters go back to their spawn spots and rest: each gets
+//   BREAK.health health back (up to 100) and a full tank of stamina, and is
+//   no longer exhausted (a maxStamina lost to exhaustion stays lost). The
+//   fight keys W A S D and Space do nothing during the break; B and M still
+//   work, since they do not touch the fight. After the last round the
+//   placeholder judges (standin-scoring.js) score each round and the fight
+//   is 'over' at once with a decision or a draw. The late finish-off is off,
+//   so the bell is what ends a fight nobody finished.
+// - The clock keeps running through a knockdown count, as in real MMA. A
+//   count still running at 0:00 is saved by the bell: the round ends, the
+//   fighter gets up ('getUp' with saved: true) and recovers in the break.
+//   Within one frame the bell is heard before the count, so a count that
+//   would run out in the same frame as the bell is saved too.
+// - A knockout during a round ends the fight there, with no 'roundEnd'.
+//
+// Script words, from createFight's `script` option ('fast', 'decision', both
+// as a list or 'fast,decision'), or when that is missing from the page
+// address (standin=fast, standin=decision, standin=fast,decision):
+//   fast      the quick test fight. With rules, rounds last at most 8
+//             seconds and breaks at most 2, so tests stay short; shorter
+//             rules are kept, so the state never shows more time than the
+//             rules allow. Without 'decision' it still ends in a knockout.
+//   decision  nobody can be knocked out: health stops at DECISION.floor, and
+//             a downed fighter, red included, always beats the count, so the
+//             fight goes the distance and the judges decide it. It needs
+//             rules: without them there is no bell to end the fight, so the
+//             word is ignored and the old finish-off after LAST_BELL applies.
+// The judges' small differences come from a seeded generator, so the same
+// fight always gives the same cards.
 
 import * as THREE from 'three';
 import { bakeFigure, loadCharacter } from '../arena/people-bake.js';
+import { createRoundClock, normalizeRules } from './round-clock.js';
+import { decide, scoreFight } from './standin-scoring.js';
 
 const male = (n) => `Character_Male_${n}`;
 const female = (n) => `Character_${n}_Female`;
@@ -89,6 +129,21 @@ const FAST_SCRIPT = [
   ['hit', 0, 10, 45], ['hit', 1, 12, 5], ['parry', 1, 0, 0], ['hit', 0, 10, 70], ['hit', 0, 10, 0],
   ['check', 1, 0, 0], ['takedownDefended', 1, 0, 0], ['takedown', 0, 8, 0], ['hit', 0, 40, 0], ['hit', 0, 100, 0],
 ];
+// The fast fight that goes the distance, one list per round, each played
+// over and over until the bell. Red takes round 1 with a knockdown, round 2
+// is close (blue lands more, red lands harder and takes him down), so the
+// judges can split on it, and blue takes round 3.
+const FAST_DECISION_SCRIPT = [
+  [['hit', 0, 8, 50], ['hit', 1, 5, 5], ['hit', 0, 8, 60], ['hit', 0, 8, 0], ['hit', 1, 5, 0], ['hit', 0, 7, 0]],
+  [['hit', 1, 5, 5], ['hit', 1, 5, 5], ['takedown', 0, 7, 0], ['hit', 1, 4, 5], ['hit', 0, 7, 0], ['hit', 1, 5, 0]],
+  [['hit', 1, 8, 20], ['hit', 0, 5, 5], ['hit', 1, 8, 20], ['hit', 1, 6, 5], ['parry', 0, 0, 0], ['hit', 1, 7, 0]],
+];
+const FAST_TIMING = { roundSeconds: 8, breakSeconds: 2 }; // the longest rounds and breaks with 'fast'
+const BREAK = { health: 10 }; // health back in each break; stamina is refilled
+const SIGNIFICANT = 6; // a hit doing at least this much damage counts as significant
+const DECISION = { floor: 8, rise: 1 / 3 }; // lowest health, and the slowest a downed fighter fills his meter
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+const STAT_KINDS = ['strikes', 'significant', 'knockdowns', 'takedowns', 'damage'];
 
 // Repeatable random numbers in 0..1.
 function seeded(seed) {
@@ -163,11 +218,31 @@ async function buildFigure(choice, fallback, load) {
   return { root, tilt, height, model, owned: [geometry, texture, body.material, band.geometry, band.material] };
 }
 
-export async function createFight({ scene, arena, fighters: picks } = {}) {
+// The script words asked for: the `script` option when given, else the page address.
+function scriptWords(script) {
+  const given = script !== undefined
+    ? [script].flat()
+    : new URLSearchParams(globalThis.location?.search ?? '').getAll('standin');
+  return new Set(given.flatMap((word) => String(word).split(',')).map((word) => word.trim()));
+}
+
+export async function createFight({ scene, arena, fighters: picks, rules, script } = {}) {
   if (!scene || !arena?.bounds || !arena.spawnPoints?.red || !arena.spawnPoints?.blue) {
     throw new Error('The stand-in fight needs a scene and an arena with bounds and spawn points.');
   }
-  const fast = new URLSearchParams(globalThis.location?.search ?? '').get('standin') === 'fast';
+  const words = scriptWords(script);
+  const fast = words.has('fast');
+  // Bad rules throw here, so createFight rejects with an Error, as the contract asks.
+  const given = normalizeRules(rules);
+  const timed = given !== null;
+  // Without a bell nothing would end a fight nobody can lose, so 'decision' needs rules.
+  const decision = timed && words.has('decision');
+  // Fast mode only ever shortens the rules, so states stay inside what the page asked for.
+  const bell = createRoundClock(timed && fast ? {
+    ...given,
+    roundSeconds: Math.min(given.roundSeconds, FAST_TIMING.roundSeconds),
+    breakSeconds: Math.min(given.breakSeconds, FAST_TIMING.breakSeconds),
+  } : given);
   const { floorY } = arena.bounds;
   const limit = arena.bounds.inradius - EDGE;
   const spawns = [arena.spawnPoints.red, arena.spawnPoints.blue];
@@ -196,11 +271,13 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
   const listeners = new Set();
   const held = new Set();
   const nudge = { x: 0, z: 0 };
-  // The fight so far, all set by reset(). `step` counts the exchanges, `down`
-  // is { fighter, by, t, progress, rate } during a count, `closed` turns true
-  // once the fighters have walked in, and `theta` is the direction from the
-  // centre to the red fighter's mark.
-  let rng, clock, step, koLeft, nextExchange, phase, winner, down, closed, theta;
+  // The fight so far, all set by reset(). `step` counts the exchanges and
+  // `roundStep` those of this round, `down` is { fighter, by, t, progress,
+  // rate } during a count, `closed` turns true once the fighters have walked
+  // in, and `theta` is the direction from the centre to the red fighter's
+  // mark. `stats` is this round's tally, `history` the finished rounds', and
+  // `result` how the fight ended, shown once the phase is 'over'.
+  let rng, clock, step, roundStep, koLeft, nextExchange, phase, winner, down, closed, theta, stats, history, result;
   let camAngle = 0;
   let style = 'Medium';
   let muted = false;
@@ -219,8 +296,18 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     emit({ type: 'exhausted', fighter: index });
   }
 
+  const emptyStats = () => Object.fromEntries(STAT_KINDS.map((kind) => [kind, [0, 0]]));
+  const tally = (kind, index, amount = 1) => { stats[kind][index] += amount; };
+  // A copy for the 'roundEnd' event and the judges, in whole numbers.
+  const snapshot = () => Object.fromEntries(STAT_KINDS.map((kind) => [kind, stats[kind].map(Math.round)]));
+
   // What happens next. Every call uses the same count of random numbers.
   function plan() {
+    if (fast && decision) {
+      const list = FAST_DECISION_SCRIPT[(bell.round - 1) % FAST_DECISION_SCRIPT.length];
+      const [kind, attacker, damage, drain] = list[roundStep % list.length];
+      return { kind, attacker, damage, drain, cost: 8, gap: 0.6, sprawled: true };
+    }
     if (fast) {
       const [kind, attacker, damage, drain] = FAST_SCRIPT[step] ?? ['hit', 0, 100, 0];
       return { kind, attacker, damage, drain, cost: 8, gap: 0.6, sprawled: true };
@@ -234,7 +321,8 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     if (rolls[1] < 0.1) kind = 'parry';
     else if (rolls[1] < 0.18) kind = 'check';
     else if (rolls[1] < 0.27) kind = defender.stamina < defender.maxStamina * 0.4 ? 'takedown' : 'takedownDefended';
-    const late = clock > LAST_BELL;
+    // With a clock the bell ends the fight instead ('decision' only works with one).
+    const late = !timed && clock > LAST_BELL;
     if (late) attacker = fighters[0].health >= fighters[1].health ? 0 : 1;
     const pick = ([low, high], roll) => low + (high - low) * roll;
     return {
@@ -249,16 +337,23 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     const a = fighters[attacker];
     const d = fighters[defender];
     step++;
+    roundStep++;
     nextExchange = clock + gap;
     a.lunge = 1;
     spend(a, attacker, cost);
     if (kind !== 'hit') {
       emit(kind === 'takedownDefended' ? { type: kind, attacker, defender, sprawled } : { type: kind, attacker, defender });
       if (kind !== 'takedown') return;
+      tally('takedowns', attacker);
+    } else {
+      tally('strikes', attacker);
+      if (damage >= SIGNIFICANT) tally('significant', attacker);
     }
     const wasTired = d.exhausted;
+    const before = d.health;
     d.recoil = 1;
-    d.health = Math.max(0, d.health - damage);
+    d.health = Math.max(decision ? Math.min(before, DECISION.floor) : 0, before - damage);
+    tally('damage', attacker, before - d.health);
     spend(d, defender, drain);
     if (d.health <= 0) knockOut(attacker, defender);
     else if (kind === 'hit' && wasTired) knockDown(defender, attacker);
@@ -266,21 +361,28 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
 
   function knockDown(index, by) {
     // The CPU fills its meter at a steady rate; a slow one does not beat the count.
-    const rate = fast ? 1 / 2.6 : 0.17 + rng() * 0.17;
+    // With 'decision' everybody gets up in time, red included, without mashing.
+    let rate = fast ? 1 / 2.6 : 0.17 + rng() * 0.17;
+    if (decision) rate = Math.max(rate, DECISION.rise);
     down = { fighter: index, by, t: 0, progress: 0, rate };
     fighters[index].fallen = true;
     phase = 'knockdown';
+    tally('knockdowns', by);
     emit({ type: 'knockdown', fighter: index });
   }
 
   // `method` is 'countout' when a knockdown count ran out, otherwise 'ko'.
+  // The result is kept back until the phase is 'over'.
   function knockOut(by, loser, method = 'ko') {
     down = null;
     fighters[loser].fallen = true;
     winner = by;
     phase = 'ko';
     koLeft = KO_SECONDS;
-    emit({ type: 'ko', winner: by, loser, method });
+    // To the millisecond, so adding up frames does not show as 3.100000000000002.
+    const time = Math.round(bell.elapsed * 1000) / 1000;
+    result = { winner: by, method, round: bell.round, time };
+    emit({ type: 'ko', winner: by, loser, method, round: bell.round, time });
   }
 
   function mash() {
@@ -291,7 +393,7 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
   function stepCount(dt) {
     const f = fighters[down.fighter];
     down.t += dt;
-    if (down.fighter === 1) down.progress = Math.min(1, down.progress + down.rate * dt);
+    if (down.fighter === 1 || decision) down.progress = Math.min(1, down.progress + down.rate * dt);
     else if (down.progress < 1) down.progress = Math.max(0, down.progress - KNOCKDOWN.decay * dt);
     if (down.progress >= 1) {
       const index = down.fighter;
@@ -307,8 +409,57 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     }
   }
 
+  // ---- rounds ----
+  // Back to the marks, ready to walk in again when the next round starts.
+  function toCorners() {
+    closed = false;
+    nextExchange = Infinity;
+    held.clear();
+    Object.assign(nudge, ORIGIN);
+    theta = Math.atan2(spawns[0].z - centre.z, spawns[0].x - centre.x);
+    fighters.forEach((f, i) => Object.assign(f, { x: spawns[i].x, z: spawns[i].z, fallen: false, lunge: 0, recoil: 0 }));
+  }
+
+  function endRound({ round, last }) {
+    // Saved by the bell: a count still running at 0:00 stops there.
+    const saved = down?.fighter;
+    down = null;
+    const tallied = snapshot();
+    history.push(tallied);
+    toCorners();
+    // The phase is settled before anything is sent, so a listener that reads
+    // getState() sees the break, or the end of the fight, straight away.
+    let verdict = null;
+    if (last) {
+      verdict = decide(scoreFight(history, SEED));
+      winner = verdict.winner;
+      phase = 'over';
+      result = {
+        winner, method: winner === null ? 'draw' : 'decision', round, time: bell.roundSeconds, decision: verdict,
+      };
+    } else {
+      phase = 'break';
+      for (const f of fighters) {
+        f.health = Math.min(100, f.health + BREAK.health);
+        f.stamina = f.maxStamina;
+        f.exhausted = false;
+      }
+    }
+    emit({ type: 'roundEnd', round, stats: tallied });
+    if (saved !== undefined) emit({ type: 'getUp', fighter: saved, saved: true });
+    if (verdict) emit({ type: 'decision', ...verdict });
+  }
+
+  function startRound(round) {
+    stats = emptyStats();
+    roundStep = 0;
+    phase = 'fight';
+    emit({ type: 'roundStart', round });
+  }
+
   // ---- movement and looks ----
   function move(dt) {
+    if (phase === 'break') return; // they stand on their marks until the next round
     if (phase === 'fight' && closed) theta += WALK.circle * dt;
     if (phase === 'fight' && closed && !fighters[0].fallen) {
       // W is away from the camera, D is to its right.
@@ -388,8 +539,10 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
 
   function reset() {
     rng = seeded(SEED);
-    [clock, step, koLeft, nextExchange] = [0, 0, 0, Infinity];
+    bell.restart();
+    [clock, step, roundStep, koLeft, nextExchange] = [0, 0, 0, 0, Infinity];
     [phase, winner, down, closed] = ['fight', null, null, false];
+    [stats, history, result] = [emptyStats(), [], null];
     Object.assign(nudge, ORIGIN);
     theta = Math.atan2(spawns[0].z - centre.z, spawns[0].x - centre.x);
     fighters.forEach((f, i) => Object.assign(f, {
@@ -415,7 +568,8 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
     // Auto-repeat does not count: a key that was let go by setInputEnabled or
     // a lost focus walks again only when it is pressed again.
     if (event.repeat) return;
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) held.add(event.code);
+    // Nobody steps during the break; the camera and sound keys still work.
+    if (MOVE_KEYS.includes(event.code) && phase !== 'break') held.add(event.code);
     if (event.code === 'KeyB') {
       const styles = Object.keys(CAMERA_STYLES);
       style = styles[(styles.indexOf(style) + 1) % styles.length];
@@ -431,6 +585,12 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
 
   reset();
 
+  // 'start', then with a clock the first round's bell.
+  function begin() {
+    emit({ type: 'start' });
+    if (timed) emit({ type: 'roundStart', round: 1 });
+  }
+
   return {
     camera,
     update(dt) {
@@ -439,10 +599,20 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
         started = true;
         // The page has set the picture's real shape by now; frame the shot for it.
         film(0, true);
-        emit({ type: 'start' });
+        begin();
       }
-      const seconds = Math.min(Math.max(dt, 0), 0.05);
+      // A missing or broken dt moves nothing, as in the round clock, so one
+      // bad frame cannot leave the script's own clock stuck at NaN for good.
+      const seconds = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
       clock += seconds;
+      // The clock runs through rounds, counts and breaks, and stops for a
+      // knockout. The bell comes first, so a count still running at 0:00 is saved.
+      if (phase === 'fight' || phase === 'knockdown' || phase === 'break') {
+        for (const ring of bell.step(seconds)) {
+          if (ring.type === 'roundEnd') endRound(ring);
+          else startRound(ring.round);
+        }
+      }
       if (phase === 'fight' || phase === 'knockdown') {
         for (const f of fighters) {
           if (f.fallen) continue;
@@ -461,12 +631,15 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       film(seconds);
     },
     getState() {
-      return {
-        phase, round: 1, timeLeft: null, winner,
+      const state = {
+        phase, round: bell.round, rounds: bell.rounds, timeLeft: bell.timeLeft, winner,
         knockdown: down && { fighter: down.fighter, secondsLeft: Math.max(0, KNOCKDOWN.count - down.t), progress: down.progress },
         fighters: fighters.map(({ name, label, health, stamina, maxStamina, exhausted, height, mass }) => (
           { name, label, health, stamina, maxStamina, exhausted, height, mass })),
+        result: phase === 'over' ? result : null,
       };
+      if (phase === 'break') state.breakLeft = bell.breakLeft;
+      return state;
     },
     onEvent(cb) {
       listeners.add(cb);
@@ -476,7 +649,7 @@ export async function createFight({ scene, arena, fighters: picks } = {}) {
       if (disposed) return;
       reset();
       started = true;
-      emit({ type: 'start' });
+      begin();
     },
     // Off and on both let go of every key and drop the red fighter's nudge, so
     // a key held while a menu was open does not keep walking him afterwards.

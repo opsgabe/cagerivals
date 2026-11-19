@@ -4,7 +4,9 @@
 // here. checkFight, checkRoster and the other checks return a list of
 // problems in plain words, empty when everything matches. Some parts are
 // optional (roster.pickers, fight.setInputEnabled, the module's `controls`,
-// a fighter's label and a knockout's method); the page manages without them.
+// a fighter's label, a knockout's method, and everything to do with rounds:
+// the rules option, rounds, breakLeft, result and the round events); the page
+// manages without them.
 
 /**
  * One fighter as picked in the menu. Every value is a string taken from the
@@ -57,10 +59,48 @@
  */
 
 /**
+ * How long the fight is, passed to createFight as `rules`. Optional: a module
+ * that ignores it, or is not given it, fights one round with no clock, as
+ * before rounds existed. When the page passes rules it passes all three
+ * fields, so a module never has to guess a default (checkRules holds the page
+ * to that). A module may still forgive a missing field, as the stand-in does.
+ * @typedef {object} Rules
+ * @property {1|3|5} rounds         rounds scheduled, one of ROUND_COUNTS
+ * @property {number} roundSeconds  length of each round, e.g. 60
+ * @property {number} breakSeconds  rest between rounds, e.g. 15
+ */
+
+/**
+ * How the fight ended, in getState() once the phase is 'over'.
+ * @typedef {object} FightResult
+ * @property {0|1|null} winner   the same as FightState.winner; null for a draw
+ * @property {string} method     one of RESULT_METHODS: 'ko', 'tko', 'countout', 'submission', 'decision' or 'draw'
+ * @property {number} round      the round it ended in, 1-based
+ * @property {number} time       seconds into that round when it ended; a fight that went the distance shows the full round
+ * @property {Decision} [decision]  only when the judges decided it ('decision' or 'draw')
+ */
+
+/**
+ * The judges' verdict when a fight goes the distance.
+ * @typedef {object} Decision
+ * @property {0|1|null} winner   null for a draw
+ * @property {'unanimous'|'split'|'majority'|'draw'} kind  one of DECISION_KINDS
+ * @property {[number, number][]} cards  three judges' totals, each [red, blue] as whole numbers
+ * The winner and kind must be what the cards say (see readCards). Each card
+ * adds up 10-point must rounds with no point deductions, so over n rounds
+ * each fighter has 7n to 10n and the two together 17n to 20n.
+ */
+
+/**
  * @typedef {object} FightState
- * @property {'fight'|'knockdown'|'ko'|'over'} phase  'ko' while the knockout plays out, 'over' when the result can be shown
- * @property {number} round                           1 for now
- * @property {number|null} timeLeft                   seconds, or null when there is no clock
+ * @property {'fight'|'knockdown'|'ko'|'over'|'break'} phase  'ko' while the knockout plays out, 'over' when the result
+ *   can be shown, 'break' for the rest between rounds. Fight keys do nothing during a break.
+ * @property {number} round                           1-based; 1 when there are no rounds
+ * @property {number|null} timeLeft                   seconds left in the round, from roundSeconds down to 0, or null when there is no clock
+ * @property {number} [rounds]                        optional: rounds scheduled; round never goes past it
+ * @property {number} [breakLeft]                     optional: seconds left in the break, only while the phase is 'break'
+ * @property {FightResult|null} [result]              optional: how the fight ended. Null or left out while it is
+ *   still going; it may appear during 'ko' and must be there by 'over' in a module that reports `rounds`.
  * @property {0|1|null} winner                        0 is red, 1 is blue; null until someone wins, and at the end of a fight nobody won
  * @property {{ fighter: 0|1, secondsLeft: number, progress: number }|null} knockdown  progress runs 0 to 1
  * @property {FighterState[]} fighters                index 0 is red and the player, index 1 is blue and the CPU
@@ -73,8 +113,14 @@
  *   exhausted { fighter }        that fighter ran out of stamina
  *   parry, check, takedown       shown as a word on screen
  *   takedownDefended { sprawled }
- *   ko { winner, method? }       method is optional: one of KO_METHODS, e.g. 'countout'
- *                                when a knockdown count ran out; the page reads it as 'ko' when missing
+ *   ko { winner, method?, round?, time? }  method is optional: one of KO_METHODS, e.g. 'countout'
+ *                                when a knockdown count ran out; the page reads it as 'ko' when missing.
+ *                                round and time are optional: the round it happened in and the seconds into it
+ *   roundStart { round }         a round began; with rules, round 1 comes right after 'start'
+ *   roundEnd { round, stats? }   the bell; stats is optional, each kind of work as [red, blue]
+ *                                counts (strikes, significant, knockdowns, takedowns, controlSeconds, ...)
+ *   decision { winner, kind, cards }  the judges' verdict after the last round (see Decision); winner
+ *                                may be null for a draw. The phase reaches 'over' after it, as after a ko.
  *   cameraStyle { style }        the name of the new camera style
  *   mute { muted }
  *   knockdown, getUp             optional; the count is drawn from getState()
@@ -93,10 +139,18 @@
  */
 
 /**
- * What createFight({ scene, arena, fighters }) resolves to. `arena` is an
- * Arena and `fighters` is [red, blue] as FighterChoice. It resolves when
- * everything is loaded and both fighters stand on their spawn points, and
- * rejects with an Error.
+ * What createFight({ scene, arena, fighters, rules }) resolves to. `arena` is
+ * an Arena, `fighters` is [red, blue] as FighterChoice and `rules` is an
+ * optional Rules. It resolves when everything is loaded and both fighters
+ * stand on their spawn points, and rejects with an Error.
+ * Rounds, for a module that takes rules:
+ * - The clock runs from the first update(). Each round ends with 'roundEnd'
+ *   at 0:00, then the phase is 'break' with breakLeft counting down, then
+ *   'roundStart' for the next round. A finish during a round ends the fight
+ *   there and then; there is no 'roundEnd' for that round.
+ * - After the last round's 'roundEnd' comes 'decision', and then the phase
+ *   is 'over' with result.method 'decision' or 'draw'.
+ * - restart() starts again from round 1 with a full clock and empty cards.
  * The module adds its own key listeners in createFight and removes them in
  * dispose. Its keys are W A S D, Shift, Space, Q, E, R, F, C, V, H, B and M.
  * Enter, Escape, G and P belong to the page; the module leaves them alone.
@@ -134,10 +188,11 @@
  *   The page may call it again with the value it already has; that should change nothing.
  */
 
-export const PHASES = ['fight', 'knockdown', 'ko', 'over'];
+export const PHASES = ['fight', 'knockdown', 'ko', 'over', 'break'];
 
 export const EVENT_TYPES = [
   'start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute',
+  'roundStart', 'roundEnd', 'decision',
 ];
 
 // The fields the page reads from each event besides `type`, and what kind of
@@ -154,15 +209,29 @@ export const EVENT_FIELDS = {
   ko: { winner: 'index' },
   cameraStyle: { style: 'string' },
   mute: { muted: 'boolean' },
+  roundStart: { round: 'round' },
+  roundEnd: { round: 'round' },
+  decision: { winner: 'indexOrNull', kind: 'decisionKind', cards: 'cards' },
 };
 
 // Fields an event may leave out, checked only when they are there.
 export const OPTIONAL_EVENT_FIELDS = {
-  ko: { method: 'string' },
+  ko: { method: 'string', round: 'round', time: 'seconds' },
+  roundEnd: { stats: 'stats' },
 };
 
 // How a fight can end. The page has words for these; it reads any other method, or none, as 'ko'.
-export const KO_METHODS = ['ko', 'countout', 'decision', 'submission', 'tko'];
+export const KO_METHODS = ['ko', 'countout', 'decision', 'submission', 'tko', 'draw'];
+// What result.method may be once the fight is over.
+export const RESULT_METHODS = ['ko', 'tko', 'countout', 'submission', 'decision', 'draw'];
+// How the judges can split. A split draw (one judge each way, one even), a
+// majority draw (two even) and a unanimous draw (all even) are all 'draw';
+// the cards tell them apart.
+export const DECISION_KINDS = ['unanimous', 'split', 'majority', 'draw'];
+// How many rounds a fight can be scheduled for.
+export const ROUND_COUNTS = [1, 3, 5];
+// The number of judges, so the number of cards in a decision.
+export const JUDGES = 3;
 
 // The menu's pickers, in the order it shows them, and the roster table each one reads.
 export const PICKERS = ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'];
@@ -191,19 +260,175 @@ const needNumber = (problems, value, path, low, high) => need(
   problems, value, path, (v) => isNumber(v) && v >= low && v <= high, `a number from ${low} to ${high}`,
 );
 
+const isRound = (v) => Number.isInteger(v) && v >= 1;
+const isCards = (v) => Array.isArray(v) && v.length === JUDGES
+  && v.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((n) => Number.isInteger(n) && n >= 0));
+// Each kind of work as a [red, blue] pair of counts.
+const isStats = (v) => isObject(v)
+  && Object.values(v).every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((n) => isNumber(n) && n >= 0));
+const CARDS_WANTED = `${JUDGES} [red, blue] pairs of whole numbers`;
+
 /**
- * Checks one getState() result.
+ * What a set of cards says, by the rule every scorer follows: each judge
+ * votes for whoever is ahead on their card, or scores it even.
+ *   all three for one fighter                       unanimous
+ *   two for one fighter, one for the other          split
+ *   two for one fighter, one scored it even         majority
+ *   anything else (no fighter has two judges)       draw, winner null
+ * @param {[number, number][]} cards  three [red, blue] totals
+ * @returns {{ winner: 0|1|null, kind: 'unanimous'|'split'|'majority'|'draw' }}
+ */
+export function readCards(cards) {
+  const votes = [0, 0];
+  let even = 0;
+  for (const [red, blue] of cards) {
+    if (red > blue) votes[0]++;
+    else if (blue > red) votes[1]++;
+    else even++;
+  }
+  const winner = votes[0] >= 2 ? 0 : votes[1] >= 2 ? 1 : null;
+  if (winner === null) return { winner, kind: 'draw' };
+  return { winner, kind: votes[winner] === 3 ? 'unanimous' : even === 1 ? 'majority' : 'split' };
+}
+
+// Whether one card could come from `rounds` rounds of the 10-point must
+// system: every round gives someone 10 and the other 7 to 10.
+const cardFits = ([red, blue], rounds) => red >= 7 * rounds && red <= 10 * rounds
+  && blue >= 7 * rounds && blue <= 10 * rounds && red + blue >= 17 * rounds && red + blue <= 20 * rounds;
+const MOST_ROUNDS = Math.max(...ROUND_COUNTS);
+
+/**
+ * Checks the rules a page passes to createFight. Leaving them out is fine.
+ * @param {Rules} [rules]
+ * @returns {string[]} problems, empty when the rules match the contract
+ */
+export function checkRules(rules) {
+  if (rules === undefined || rules === null) return [];
+  if (!isObject(rules)) return [`rules should be an object, but is ${show(rules)}`];
+  const problems = [];
+  need(problems, rules.rounds, 'rules.rounds', (v) => ROUND_COUNTS.includes(v), `one of ${ROUND_COUNTS.join(', ')}`);
+  need(problems, rules.roundSeconds, 'rules.roundSeconds', (v) => isNumber(v) && v > 0, 'seconds, more than 0');
+  need(problems, rules.breakSeconds, 'rules.breakSeconds', (v) => isNumber(v) && v >= 0, 'seconds, 0 or more');
+  return problems;
+}
+
+// Checks a decision, from getState().result or a 'decision' event. `rounds`
+// is how many rounds were fought when that is known (result.round); a
+// 'decision' event does not say, so its cards only have to fit some fight
+// length up to the longest scheduled.
+function checkDecision(problems, decision, path, winner, rounds) {
+  if (!isObject(decision)) {
+    problems.push(`${path} should be { winner, kind, cards }, but is ${show(decision)}`);
+    return;
+  }
+  need(problems, decision.winner, `${path}.winner`, (v) => v === null || isIndex(v), '0, 1 or null');
+  need(problems, decision.kind, `${path}.kind`, (v) => DECISION_KINDS.includes(v), `one of ${DECISION_KINDS.join(', ')}`);
+  need(problems, decision.cards, `${path}.cards`, isCards, CARDS_WANTED);
+  if (decision.kind === 'draw' && decision.winner !== null && decision.winner !== undefined) {
+    problems.push(`${path}.winner should be null when the kind is 'draw'`);
+  }
+  if (DECISION_KINDS.includes(decision.kind) && decision.kind !== 'draw' && decision.winner === null) {
+    problems.push(`${path}.winner should be 0 or 1 for a ${decision.kind} decision`);
+  }
+  if (winner !== undefined && decision.winner !== undefined && decision.winner !== winner) {
+    problems.push(`${path}.winner is ${show(decision.winner)}, but the fight's winner is ${show(winner)}`);
+  }
+  if (!isCards(decision.cards)) return;
+  // The verdict has to be what the cards say, or the screen would show one
+  // thing and the cards another.
+  const said = readCards(decision.cards);
+  const shown = JSON.stringify(decision.cards);
+  if (decision.winner !== undefined && decision.winner !== said.winner) {
+    problems.push(`${path}.winner is ${show(decision.winner)}, but the cards ${shown} give ${show(said.winner)}`);
+  }
+  if (DECISION_KINDS.includes(decision.kind) && decision.kind !== said.kind) {
+    problems.push(`${path}.kind is ${show(decision.kind)}, but the cards ${shown} make it ${show(said.kind)}`);
+  }
+  if (isRound(rounds)) {
+    for (const [i, card] of decision.cards.entries()) {
+      if (!cardFits(card, rounds)) {
+        problems.push(`${path}.cards[${i}] is ${JSON.stringify(card)}, which ${rounds} round${rounds === 1 ? '' : 's'} of 10-point scoring cannot give`);
+      }
+    }
+  } else {
+    const lengths = Array.from({ length: MOST_ROUNDS }, (_, i) => i + 1);
+    if (!lengths.some((n) => decision.cards.every((card) => cardFits(card, n)))) {
+      problems.push(`${path}.cards ${shown} cannot come from 10-point scoring of one fight of 1 to ${MOST_ROUNDS} rounds`);
+    }
+  }
+}
+
+// Checks getState().result, which is only read once the phase is 'over'.
+function checkResult(problems, state, rules) {
+  const { result } = state;
+  const reportsRounds = state.rounds !== undefined;
+  if (result === undefined || result === null) {
+    if (state.phase === 'over' && reportsRounds) problems.push("getState().result is missing, but the phase is 'over'");
+    return;
+  }
+  if (!isObject(result)) {
+    problems.push(`getState().result should be null or an object, but is ${show(result)}`);
+    return;
+  }
+  if (state.phase !== 'over' && state.phase !== 'ko') problems.push(`getState().result should only be set once the fight is decided, but the phase is ${show(state.phase)}`);
+  need(problems, result.winner, 'getState().result.winner', (v) => v === null || isIndex(v), '0, 1 or null');
+  if (result.winner !== undefined && result.winner !== state.winner) {
+    problems.push(`getState().result.winner is ${show(result.winner)}, but getState().winner is ${show(state.winner)}`);
+  }
+  need(problems, result.method, 'getState().result.method', (v) => RESULT_METHODS.includes(v), `one of ${RESULT_METHODS.join(', ')}`);
+  need(problems, result.round, 'getState().result.round', isRound, 'a whole number, 1 or more');
+  if (isRound(result.round) && isRound(state.rounds) && result.round > state.rounds) {
+    problems.push(`getState().result.round is ${result.round}, past the ${state.rounds} rounds scheduled`);
+  }
+  const top = isNumber(rules?.roundSeconds) ? rules.roundSeconds : Infinity;
+  need(problems, result.time, 'getState().result.time', (v) => isNumber(v) && v >= 0 && v <= top + 1e-6,
+    top === Infinity ? 'seconds, 0 or more' : `seconds from 0 to ${top}`);
+  if (result.method === 'draw' && result.winner !== null) problems.push("getState().result.winner should be null when the method is 'draw'");
+  if (result.method !== 'draw' && result.winner === null) problems.push(`getState().result.winner should be 0 or 1 when the method is ${show(result.method)}`);
+  const judged = result.method === 'decision' || result.method === 'draw';
+  if (judged) {
+    if (result.decision === undefined) problems.push(`getState().result.decision is missing, but the method is ${show(result.method)}`);
+    else checkDecision(problems, result.decision, 'getState().result.decision', result.winner, result.round);
+  } else if (result.decision !== undefined) {
+    problems.push(`getState().result.decision should only be there for a decision or a draw, not ${show(result.method)}`);
+  }
+}
+
+/**
+ * Checks one getState() result. The round fields (rounds, breakLeft, result)
+ * are optional and only checked when they are there, so a state from before
+ * rounds existed still has no problems.
  * @param {FightState} state
+ * @param {Rules} [rules]  the rules the fight was given, if any; timeLeft and result.time are then held to roundSeconds
  * @returns {string[]} problems, empty when the state matches the contract
  */
-export function checkState(state) {
+export function checkState(state, rules) {
   const problems = [];
   if (!isObject(state)) return [`getState() should return an object, but returned ${show(state)}`];
   need(problems, state.phase, 'getState().phase', (v) => PHASES.includes(v), `one of ${PHASES.join(', ')}`);
-  need(problems, state.round, 'getState().round', (v) => Number.isInteger(v) && v >= 1, 'a whole number, 1 or more');
-  need(problems, state.timeLeft, 'getState().timeLeft', (v) => v === null || (isNumber(v) && v >= 0), 'seconds or null');
+  need(problems, state.round, 'getState().round', isRound, 'a whole number, 1 or more');
+  const longest = isNumber(rules?.roundSeconds) ? rules.roundSeconds : Infinity;
+  need(problems, state.timeLeft, 'getState().timeLeft', (v) => v === null || (isNumber(v) && v >= 0 && v <= longest + 1e-6),
+    longest === Infinity ? 'seconds or null' : `seconds from 0 to ${longest}, or null`);
   need(problems, state.winner, 'getState().winner', (v) => v === null || isIndex(v), '0, 1 or null');
   if (state.phase === 'ko' && state.winner === null) problems.push("getState().winner should be 0 or 1 while the phase is 'ko'");
+
+  if (state.rounds !== undefined) {
+    need(problems, state.rounds, 'getState().rounds', isRound, 'a whole number, 1 or more');
+    if (isRound(state.rounds) && isRound(state.round) && state.round > state.rounds) {
+      problems.push(`getState().round is ${state.round}, past the ${state.rounds} rounds scheduled`);
+    }
+  }
+  if (state.phase === 'break') {
+    need(problems, state.breakLeft, 'getState().breakLeft', (v) => isNumber(v) && v >= 0, "seconds, 0 or more, while the phase is 'break'");
+    if (isRound(state.rounds) && isRound(state.round) && state.round >= state.rounds) {
+      problems.push(`getState().phase is 'break' after round ${state.round} of ${state.rounds}; there is no round left to rest for`);
+    }
+    if (state.knockdown) problems.push("getState().knockdown should be null while the phase is 'break'");
+  } else if (state.breakLeft !== undefined && state.breakLeft !== null) {
+    problems.push(`getState().breakLeft should only be set while the phase is 'break', but the phase is ${show(state.phase)}`);
+  }
+  checkResult(problems, state, rules);
 
   const down = state.knockdown;
   if (down === undefined) problems.push('getState().knockdown is missing');
@@ -291,13 +516,20 @@ export function checkEvent(event) {
   const problems = [];
   const tests = {
     index: [isIndex, '0 or 1'],
+    indexOrNull: [(v) => v === null || isIndex(v), '0, 1 or null'],
     boolean: [(v) => typeof v === 'boolean', 'true or false'],
     string: [(v) => typeof v === 'string' && v !== '', 'some text'],
+    round: [isRound, 'a whole number, 1 or more'],
+    seconds: [(v) => isNumber(v) && v >= 0, 'seconds, 0 or more'],
+    decisionKind: [(v) => DECISION_KINDS.includes(v), `one of ${DECISION_KINDS.join(', ')}`],
+    cards: [isCards, CARDS_WANTED],
+    stats: [isStats, 'a table of [red, blue] counts, such as { strikes: [12, 9] }'],
   };
   for (const [key, kind] of Object.entries(fields)) need(problems, event[key], `event '${event.type}' field ${key}`, ...tests[kind]);
   for (const [key, kind] of Object.entries(OPTIONAL_EVENT_FIELDS[event.type] ?? {})) {
     if (event[key] !== undefined) need(problems, event[key], `event '${event.type}' field ${key}`, ...tests[kind]);
   }
+  if (event.type === 'decision' && problems.length === 0) checkDecision(problems, event, "event 'decision'");
   return problems;
 }
 
