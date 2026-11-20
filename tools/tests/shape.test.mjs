@@ -273,24 +273,26 @@ test('shapeName says Stock, a preset or Custom, counting only the roster\'s slid
   for (const preset of SHAPE_PRESETS) assert.equal(shapeName(preset.shape, SHAPE_KEYS), preset.label);
   assert.equal(shapeName({ ...SHAPE_PRESETS[1].shape, arms: 9 }, SHAPE_KEYS), 'Custom');
   // With only two sliders, a preset is judged on those two.
-  assert.equal(shapeName({ arms: 4, legs: 3 }, ['legs', 'arms']), 'Athletic');
+  assert.equal(shapeName({ arms: 5 }, ['legs', 'arms']), 'Athletic');
   assert.equal(shapeName({ neck: 5 }, ['legs', 'arms']), 'Stock', 'a slider the module ignores changes nothing');
   assert.deepEqual(shapeKeysFor(['neck', 'wings', 'build']), ['build', 'neck']);
   assert.deepEqual(shapeKeysFor(undefined), []);
   for (const preset of SHAPE_PRESETS) assert.deepEqual(checkShape(preset.shape), [], `${preset.label} is a valid shape`);
 });
 
-test('presets stay in proportion: a heavy waist never leads, the athlete keeps a V', () => {
+test('presets stay in proportion: only Stocky has a thick waist, the athlete keeps a V', () => {
   const by = Object.fromEntries(SHAPE_PRESETS.map((p) => [p.id, p.shape]));
   assert.deepEqual(SHAPE_PRESETS.map((p) => [p.id, p.label]),
     [['lean', 'Lean'], ['athletic', 'Athletic'], ['stocky', 'Stocky'], ['heavy', 'Heavy']]);
   for (const preset of SHAPE_PRESETS) {
     const s = preset.shape;
-    assert.ok(Math.abs(s.waist) <= 6, `${preset.label}: waist ${s.waist} stays a small part of the look`);
-    // The waist slider moves half as much as the chest one, so an equal setting still keeps the V.
-    if (s.waist > 0) assert.ok(s.waist <= s.chest && s.waist < s.legs, `${preset.label}: the waist never grows past the chest or legs`);
+    assert.deepEqual(Object.keys(s), SHAPE_KEYS, `${preset.label} sets every slider`);
+    // A thick waist only comes with thick legs and a full chest (body-shape.test.mjs checks the waist stays
+    // narrower than the chest on the body itself).
+    if (s.waist > 0) assert.ok(s.waist <= s.legs && s.chest >= s.waist - 2, `${preset.label}: the waist never leads the chest or legs`);
   }
-  assert.ok(by.heavy.waist <= 5 && by.heavy.build >= 8, 'Heavy is heavy through build, not a thick waist');
+  assert.equal(by.stocky.waist, Math.max(...SHAPE_PRESETS.map((p) => p.shape.waist)), 'Stocky has the thickest waist');
+  assert.ok(by.heavy.waist <= 0 && by.heavy.build >= 8, 'Heavy is heavy through build, not a thick waist');
   // Each preset has its own role, so clicking from one to the next shows a change.
   const top = (key) => Math.max(...SHAPE_PRESETS.map((p) => p.shape[key]));
   for (const key of ['build', 'chest', 'arms', 'legs']) assert.equal(by.heavy[key], top(key), `Heavy leads on ${key}`);
@@ -302,8 +304,8 @@ test('presets stay in proportion: a heavy waist never leads, the athlete keeps a
   assert.equal(by.athletic.waist, Math.min(...SHAPE_PRESETS.map((p) => p.shape.waist)), 'and the narrowest waist');
   assert.ok(by.stocky.shoulders < by.athletic.shoulders && by.stocky.shoulders < by.heavy.shoulders, 'Stocky: narrower shoulders');
   assert.ok(by.stocky.waist > 0 && by.stocky.legs > by.athletic.legs, 'Stocky: a thick waist and legs');
-  for (const key of SHAPE_KEYS) {
-    assert.ok(by.lean[key] < 0, `Lean is narrow everywhere: ${key}`);
-    assert.ok(by.heavy[key] > 0, `Heavy is big everywhere: ${key}`);
-  }
+  assert.ok(by.stocky.shoulders <= -8 && by.stocky.neck - by.heavy.neck >= 8, 'Stocky: shoulders well in, the traps all its own');
+  assert.ok(by.athletic.build <= 2 && by.athletic.legs <= 2, 'Athletic: the V carries it, not build or legs');
+  for (const key of SHAPE_KEYS) assert.ok(by.lean[key] < 0, `Lean is narrow everywhere: ${key}`);
+  for (const key of ['build', 'shoulders', 'chest', 'arms', 'forearms', 'legs']) assert.ok(by.heavy[key] > 0, `Heavy is big: ${key}`);
 });
