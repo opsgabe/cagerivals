@@ -259,11 +259,14 @@ function applyMotionPreference(prefs) {
 }
 
 // HUD size: the scorebug has its own scale; the HUD's bars and key line
-// follow a page-wide value the HUD styles read.
+// follow a page-wide value the HUD styles read. The size name goes on the
+// page too, so hud.css can cut the key line sooner when it is drawn large.
 const HUD_SCALES = { small: 0.85, normal: 1, large: 1.15 };
 function applyHudSize(prefs) {
-  const scale = HUD_SCALES[prefs.hudSize] ?? 1;
+  const size = Object.hasOwn(HUD_SCALES, prefs.hudSize) ? prefs.hudSize : 'normal';
+  const scale = HUD_SCALES[size];
   document.documentElement.style.setProperty('--cr-hud-scale', String(scale));
+  document.documentElement.dataset.hudSize = size;
   scorebug.setScale(scale);
 }
 
@@ -504,9 +507,9 @@ function openControls(button) {
 // The fight screen's own reminder line: pause, then the module's single-key
 // attacks and guard in a word or two each ("Jab", not the whole list of
 // modifiers, which the Controls dialog has), then striking out of the guard
-// as one "Space Q/E/R" entry. Keys the module does not list are left out.
-// Narrow screens cut the line from the end (hud.css), so the extra entry
-// only shows where there is room for it.
+// as one short "Space Q/E/R Strike" entry. Keys the module does not list are
+// left out. Narrow screens cut the line from the end (hud.css), so the extra
+// entry only shows where there is room for it on one row.
 const PROMPT_KEYS = ['Q', 'E', 'R', 'F', 'C', 'Space'];
 function shortAction(text) {
   const words = String(text ?? '').split(/[(;,]/)[0].trim().replace(/^hold to /i, '');
@@ -520,7 +523,7 @@ function promptLine(first, rows) {
     if (row) line.push({ keys: [key], action: shortAction(row.action) });
   }
   const guardStrike = rows.find((r) => sameKeys(r, ['Space', 'Q']));
-  if (guardStrike) line.push({ keys: ['Space', 'Q/E/R'], action: shortAction(guardStrike.action) });
+  if (guardStrike) line.push({ keys: ['Space', 'Q/E/R'], action: 'Strike' });
   return line;
 }
 const prompts = promptLine({ keys: ['Esc'], action: 'Pause' }, fightControls);

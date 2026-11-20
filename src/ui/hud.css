@@ -494,8 +494,32 @@
   text-align: center;
 }
 
-/* Narrow screens keep the first four, a phone held upright the first three,
-   so the line never wraps under the scorebug. */
+/* The line is cut from the end so it never wraps under the scorebug. Widths
+   each count needs at HUD size Normal (Large in brackets): all eight 830px
+   (950px), seven 660px (780px), six 580px (640px), five 540px at Large, four
+   fit from 421px and three at 360px. Small fits wherever Normal does. */
+@media (max-width: 1023px) {
+  .cr-hud-prompt:nth-child(n+8) {
+    display: none;
+  }
+}
+
+@media (max-width: 799px) {
+  :root[data-hud-size="large"] .cr-hud-prompt:nth-child(n+7) {
+    display: none;
+  }
+}
+
+@media (max-width: 699px) {
+  .cr-hud-prompt:nth-child(n+7) {
+    display: none;
+  }
+
+  :root[data-hud-size="large"] .cr-hud-prompt:nth-child(n+6) {
+    display: none;
+  }
+}
+
 @media (max-width: 600px) {
   .cr-hud-prompt:nth-child(n+5) {
     display: none;
