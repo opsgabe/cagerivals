@@ -125,6 +125,9 @@ const MOVES = {
   frontKick:  { anim: 'frontKick', limb: 'RightFoot',    hit: 0.3,  dur: 0.65, dmg: 8,  target: 'body', push: 0.5 },
   spinKick:   { anim: 'spinKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 17, target: 'body', heavy: true },
 };
+// A fighter can keep the guard up through the flinch of a blocked shot (HITS.guard), so a combination can't walk
+// through it on the second punch; any other move drops the guard.
+const guarding = f => !f.move || f.move === HITS.guard;
 const isLegStrike = mv => !!mv?.limb && /Foot|Leg$/.test(mv.limb);
 // Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
 const ZONE = {
@@ -138,10 +141,11 @@ const HITS = {
   headHeavy: { anim: 'hitHeadHeavy', dur: 0.75 },
   body:      { anim: 'hitStomach', dur: 0.7 },
   leg:       { anim: 'hitBody', dur: 0.5 },
-  guard:     { anim: 'blockHit', dur: 0.4 },
+  guard:     { anim: 'blockHit', dur: 0.3 },
 };
 // Graze: the glove only skims the target. Happens when the punch lands at the edge of the glove (distance) or
 // off the line it was thrown on (angle).
+const KICK_SOAK = 0.4;      // share of a head kick's damage that gets through a high guard
 const GRAZE_EDGE = 0.5;     // share of the glove radius left touching: past this, only the edge connects
 const GRAZED = { anim: 'hitHeadLight', dur: 0.25 };
 // A missed strike overextends: control comes back this much later, and the opponent can counter in the gap.
@@ -188,6 +192,14 @@ const DUCK = { drop: 0.28, lean: 0.35, dur: 0.65, in: 0.25, out: 0.7 };
 const dodgeDuration = d => (d.dir === 'down' ? DUCK.dur : DODGE.dur);
 // Getting hit while gassed out knocks you down: mash Space to fill the meter before the count runs out.
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAfter: 40 };
+// The ground game: a finished takedown holds the final pose while both fighters mash Space. control runs 0..1:
+// the top fighter's presses push it up, the bottom fighter's pull it down, and it drifts back toward `rest` (the
+// top has the edge). Full = a ground-and-pound burst (damage, and a stoppage if it finishes them); empty = the
+// bottom fighter scrambles free. If neither wins in `max` seconds the ref stands them up.
+const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
+// A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
+// the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
+const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.62, end: 0.14 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
@@ -579,7 +591,7 @@ function flash(text, callout = false) {
 
 // Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
 const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-  sprinting: false, down: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
+  sprinting: false, down: null, ground: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
 const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
 function toSpawn(f, i) {
   const spawn = spawnOf(i);
@@ -1039,7 +1051,9 @@ function resolveHit(att, def, contact) {
   }
   // Landed on a raised guard. High guard: the gloves, or the forearms and elbows over the chest (a head shot
   // that drops onto a blocking fighter's chest is smothered). Body guard: elbows down over the ribs and stomach.
-  const guarded = def.blocking && (contact.zone === 'arm'
+  // A head kick on a high guard lands on the gloves and forearms: soaked up, but it hurts more than a punch (KICK_SOAK).
+  const soaked = def.blocking && def.guard !== 'body' && isLegStrike(mv) && mv.target === 'head' && contact.zone === 'head';
+  const guarded = def.blocking && (soaked || contact.zone === 'arm'
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const countered = !!att.counterStrike;
@@ -1050,7 +1064,7 @@ function resolveHit(att, def, contact) {
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
   if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!', true); }
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
+  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? (soaked ? KICK_SOAK : 0.15) : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   const hp0 = def.hp;
   def.hp = Math.max(0, def.hp - dmg);
   trace('hit', { fighter: slot(att), moveId: att.moveId, zone: contact.zone, box: contact.box.name, depth: contact.depth, graze, guarded, clean, countered, dmg, hp: def.hp });
@@ -1105,6 +1119,90 @@ function knockDown(f, by) {
   shake = 0.16;
   sfx.crowdSwell(1.2, 1.5);
   setTimeout(() => sfx.fall(4), 550); // the clip's back hits the canvas about here
+}
+
+// ---------- Ground game ----------
+// The takedown clips end with the attacker on top and the victim on their back. Instead of standing both up, hold
+// that pose (the clips are frozen at their last frame) and let the two fight for it: see GROUND.
+function beginGround(top, bottom) {
+  if (top.ko || bottom.ko || over || resting()) return standFrom(top, STAND_UP, 1.3);
+  const G = { top, bottom, c: GROUND.start, t: 0, bursts: 0, rate: { top: 3.5 + Math.random() * 2, bottom: 3 + Math.random() * 2.4 } };
+  top.ground = bottom.ground = G;
+  for (const f of [top, bottom]) { f.move.dur = Infinity; f.whiff = 0; f.actions[f.move.anim].timeScale = 0; }
+  // A bell (or anything else that ends the move) stands each one up on their own.
+  top.move.onEnd = f => standFrom(f, STAND_UP, 1.3);
+  bottom.move.onEnd = f => standFrom(f, GET_UP);
+  emit('groundStart', { top: fighters.indexOf(top) });
+  if (!over) say('GROUND', groundHint(G));
+}
+const groundHint = G => {
+  const mine = fighters[0].ground === G ? (fighters[0] === G.top ? G.c : 1 - G.c) : null;
+  if (mine === null) return G.bursts ? 'GROUND AND POUND!' : 'ON THE GROUND';
+  const bar = '■'.repeat(Math.round(mine * 10)).padEnd(10, '□');
+  return `${fighters[0] === G.top ? 'MASH SPACE TO KEEP HIM DOWN' : 'MASH SPACE TO ESCAPE'} ${bar}`;
+};
+
+function groundMash(f) {
+  const G = f.ground;
+  if (!G || G.t < GROUND.settle) return;
+  const other = opponentOf(f), power = GROUND.press * massFactor(f, other) * (0.7 + 0.3 * f.stamina / f.staminaCap);
+  G.c = THREE.MathUtils.clamp(G.c + (f === G.top ? power : -power), 0, 1);
+  G.shake = Math.min(1, (G.shake ?? 0) + 0.3); // the pose heaves harder the more they mash
+}
+
+function endGround(G) { G.top.ground = G.bottom.ground = null; if (!over) say(''); }
+
+function leaveGround(G, text) {
+  const { top, bottom } = G;
+  endGround(G);
+  standFrom(bottom, GET_UP);
+  standFrom(top, STAND_UP, 1.3);
+  if (text && (top === fighters[0] || bottom === fighters[0])) flash(text);
+  sfx.hit('body', 0.3, true);
+}
+
+// Starts a burst of punches; each one does its share of the damage when its fist lands (landPunch).
+function groundAndPound(G) {
+  G.bursts++; G.c = GROUND.afterBurst;
+  G.burst = { t: 0, landed: 0 };
+  if (G.top === fighters[0] || G.bottom === fighters[0]) flash('GROUND AND POUND!');
+}
+
+function landPunch(G) {
+  const { top, bottom } = G;
+  const hp0 = bottom.hp;
+  bottom.hp = Math.max(0, bottom.hp - GROUND.burst / GNP.punches * massFactor(top, bottom) * fatigue(top));
+  tally('damage', top, hp0 - bottom.hp);
+  spark(bottom.bones.Head.getWorldPosition(V()), false); sfx.hit('head', 0.8, false); shake = 0.1;
+  if (bottom.hp <= 0) { knockOut(top, bottom, true, undefined, 'tko'); endGround(G); standFrom(top, STAND_UP, 1.3); standFrom(bottom, GET_UP); }
+}
+
+function updateGround(G, dt) {
+  const { top, bottom } = G;
+  if (over || resting() || top.ko || bottom.ko) return leaveGround(G);
+  G.t += dt;
+  G.shake = Math.max(0, (G.shake ?? 0) - 2.5 * dt);
+  if (G.burst) {
+    G.burst.t += dt;
+    while (G.burst && G.burst.landed < GNP.punches && G.burst.t >= GNP.every * (G.burst.landed + GNP.land)) {
+      G.burst.landed++;
+      landPunch(G);
+      if (!top.ground) return; // that punch stopped the fight
+    }
+    if (G.burst && G.burst.t >= GNP.every * GNP.punches + GNP.end) G.burst = null;
+  }
+  // The CPU mashes at a random, human-ish rate.
+  if (top !== fighters[0] && Math.random() < G.rate.top * dt) groundMash(top);
+  if (bottom !== fighters[0] && Math.random() < G.rate.bottom * dt) groundMash(bottom);
+  // A full or empty meter is judged before it drifts back, or a press that fills it would be undone first.
+  if (G.c >= 1 && !G.burst) return groundAndPound(G);
+  if (G.c <= 0) { emit('groundEscape', { fighter: fighters.indexOf(bottom) }); return leaveGround(G, 'ESCAPED!'); }
+  if (G.t > GROUND.max) return leaveGround(G, 'STANDUP!');
+  if (G.burst) G.c = Math.min(G.c, 0.99);
+  G.c += (GROUND.rest - G.c) * GROUND.pull * dt;
+  top.stamina = Math.max(0, top.stamina - GROUND.drain[0] * dt);
+  bottom.stamina = Math.max(0, bottom.stamina - GROUND.drain[1] * dt);
+  if (!over && G.t > GROUND.settle) say('GROUND', groundHint(G));
 }
 
 function mash(f) {
@@ -1201,7 +1299,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
     setMove(att, {
       anim: pair.att, speed: TD_SPEED, dur: pair.standing ? att.actions[pair.att].getClip().duration / TD_SPEED : length + 0.15,
       locked: true, immune: true, grab: true, partner: def, tdPair: pairKey, paired: true, control: true, grabAt,
-      onEnd: f => standFrom(f, pair.standing ? null : STAND_UP, pair.standing ? 0 : 1.3),
+      onEnd: f => (pair.standing ? standFrom(f, null, 0) : beginGround(f, def)),
     });
     setMove(def, {
       anim: pair.vic, speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: impact, paired: true,
@@ -1250,7 +1348,7 @@ function shovedOff(f, by) {
 // backOff: the top fighter ends on the opponent's hips, so ease back that far while standing up.
 // next null: the clip already ended standing, so the fighter goes back to the stance.
 function standFrom(f, next, backOff = 0) {
-  f.pair = null;
+  f.pair = null; f.ground = null;
   if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
   const from = snapshotPose(f);
   const hips = f.bones.Hips.getWorldPosition(V());
@@ -1359,7 +1457,7 @@ function cpuThink(cpu, you, dt) {
     else { cpu.guard = kind === 'bodyGuard' ? 'body' : 'high'; cpu.blockUntil = simTime + 0.55; } // hold it through the strike
     cpu.defense = null;
   }
-  cpu.blocking = simTime < (cpu.blockUntil ?? 0) && !cpu.move && !cpu.dodge;
+  cpu.blocking = simTime < (cpu.blockUntil ?? 0) && guarding(cpu) && !cpu.dodge;
   if (cpu.intent === 'in' && d <= (cpu.standAt ?? 0)) cpu.intent = 'stay'; // arrived: don't walk on to the next think
   if (cpu.think > 0) return;
   cpu.think = 0.3 + Math.random() * 0.45;
@@ -1429,8 +1527,8 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
-    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (f.move) f.blocking = false; }
+    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && guarding(f); f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
+    else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (!guarding(f)) f.blocking = false; }
   }
   if (locked || f.dodge || f.check) f.blocking = false;
   if (f.dodge && (f.dodge.t += dt) >= dodgeDuration(f.dodge)) f.dodge = null;
@@ -1445,6 +1543,7 @@ function updateFighter(f, opp, dt, input) {
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
   if (f.down) updateDown(f, dt);
+  if (f.ground?.top === f) updateGround(f.ground, dt);
   const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
@@ -1924,7 +2023,7 @@ function applyLimbs(f, opp, dt) {
 
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
   // gloves down in front of the stomach with the elbows tucked over the ribs.
-  f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && !mv ? dt : -dt) * 10, 0, 1);
+  f.guardWeight = THREE.MathUtils.clamp((f.guardWeight ?? 0) + (f.blocking && guarding(f) ? dt : -dt) * 10, 0, 1);
   // The resting guard and elbow tuck ease back in after a strike or hit reaction instead of snapping on.
   f.restWeight = THREE.MathUtils.clamp((f.restWeight ?? 1) + (mv ? -dt * 30 : dt * 5), 0, 1);
   const rest = smoothstep(f.restWeight, 0, 1);
@@ -1959,6 +2058,36 @@ function applyLimbs(f, opp, dt) {
     const P = mv.partner.bones;
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
+  }
+
+  // The held ground pose never goes dead: both breathe, and the harder anyone mashes Space the more the pair
+  // heaves and bucks (the bottom fighter bridges, the top rides it). Small rolls on top of the frozen clip.
+  if (f.ground && f.move?.dur === Infinity) {
+    const G = f.ground, top = G.top === f, k = G.shake ?? 0, ph = G.t * (top ? 2.1 : 1.8) + (top ? 0 : 1.3);
+    const fwd = V().subVectors(G.bottom.root.position, G.top.root.position).setY(0).normalize();
+    const across = V().crossVectors(UP, fwd).normalize();
+    const breathe = Math.sin(ph) * 0.04, heave = Math.sin(G.t * 21 + (top ? 0 : 2)) * 0.07 * k;
+    rotateWorld(B.Spine, qTmp.setFromAxisAngle(across, breathe + heave * 0.6));
+    rotateWorld(B.Spine2, qTmp.setFromAxisAngle(across, breathe * 0.8 + heave * 0.6));
+    rotateWorld(B.Hips, qTmp.setFromAxisAngle(fwd, heave * (top ? 0.5 : 1)));
+    if (!top) { rotateWorld(B.Head, qTmp.setFromAxisAngle(across, -0.06 * k)); }
+  }
+
+  // Ground and pound: the top fighter's fists hammer down onto the head, hands taking turns.
+  const burst = f.ground?.top === f ? f.ground.burst : null;
+  if (burst) {
+    const whole = GNP.every * GNP.punches + GNP.end;
+    const w = smoothstep(burst.t, 0, 0.08) * (1 - smoothstep(burst.t, whole - 0.1, whole));
+    // Sit up out of the takedown's hunch so the fists have room to wind up: the spine rolls back about the axis
+    // across the body, a little in each segment, and the head stays on the victim.
+    const side = V().crossVectors(UP, V().subVectors(f.ground.bottom.bones.Hips.getWorldPosition(V()), B.Hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize()).normalize();
+    for (const [n, a] of [['Spine', 0.16], ['Spine1', 0.2], ['Spine2', 0.2]]) rotateWorld(B[n], qTmp.setFromAxisAngle(side, a * w));
+    const i = Math.min(GNP.punches - 1, Math.floor(burst.t / GNP.every)), p = (burst.t - i * GNP.every) / GNP.every;
+    const s = i % 2 ? 'Left' : 'Right';
+    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), shoulder = B[`${s}Arm`].getWorldPosition(V());
+    const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(V().subVectors(shoulder, head).setY(0).normalize(), 0.1);
+    const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, 1);
+    twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], cock.lerp(head, reach), w, UP);
   }
 }
 
@@ -2631,6 +2760,7 @@ function onKeyDown(e) {
   if (e.code === 'KeyM' && !e.repeat) { const muted = sfx.toggleMute(); emit('mute', { muted }); flash(muted ? 'SOUND OFF' : 'SOUND ON'); }
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
+  if (e.code === 'Space' && !e.repeat && fighters[0]?.ground) groundMash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
   if (e.code === 'KeyH') { showHitboxes = !showHitboxes; for (const f of fighters) f.debug.group.visible = showHitboxes; }
   if (e.code === 'KeyB') {
@@ -2772,7 +2902,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, setTrace: fn => { tracer = fn; },
+    fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, groundMash, setTrace: fn => { tracer = fn; },
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } },
   };
