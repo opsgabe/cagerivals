@@ -287,7 +287,7 @@ function buildGlove(bones, side, color, parent) {
   const px = (side === 'Left' ? -1 : 1) * 0.006; // the hand runs wider on the little-finger side of the middle knuckle
   box(0.1, 0.084, 0.114, 0.03, px, -0.008, 0.067);              // shell: back of the hand to the palm side of the curled fingers
   box(0.106, 0.042, 0.083, 0.02, px, 0.016, 0.0865);           // knuckle pad, rolled over the front of the fist
-  box(0.05, 0.05, 0.07, 0.02, (side === 'Left' ? 1 : -1) * 0.028, -0.026, 0.036); // over the ball of the thumb
+  box(0.052, 0.056, 0.076, 0.02, (side === 'Left' ? 1 : -1) * 0.028, -0.029, 0.039); // over the ball of the thumb
   const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 32, 1), leather);
   cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.12, 1, 0.8); cuff.position.set(0, 0, -0.006 * s);
   const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.049 * s, 0.049 * s, 0.036 * s, 32, 1), strapMat);
