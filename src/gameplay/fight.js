@@ -73,11 +73,15 @@ const ROOT_MOTION = new Set(['tdAtt', 'tdVic', 'tdAtt2', 'tdVic2']); // paired c
 // (tools/strike-harness/takedown-probe.mjs align: the separation with the attacker's hands closest to the
 // victim's thighs, within 5 cm of the best for any height or sex). standing: the attacker's clip ends standing
 // (it plays out); otherwise it ends on the mat and is cut to a stand-up at the drive's end.
+// double (the default) is the one that reaches the ground game: the attacker ends on top, so beginGround holds the pose.
+// Its drive is long (2.4 m), so its gap is 0.19 m above the raw-clip fit (b -0.335): the shot then starts later in the clip,
+// the pair travels less toward the centre (the attacker pinned at the fence ends 0.35 m in, not 0.70, after the stand-up)
+// and the hands, which the IK closes on the thighs, still arrive.
 const TD_PAIRS = {
   double2: { att: 'tdAtt2', vic: 'tdVic2', gap: [0.78, 0], standing: true },
-  double: { att: 'tdAtt', vic: 'tdVic', gap: [0.707, -0.335], standing: false },
+  double: { att: 'tdAtt', vic: 'tdVic', gap: [0.707, -0.15], standing: false },
 };
-const TD_DEFAULT = 'double2';
+const TD_DEFAULT = 'double';
 
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
 // and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
@@ -2053,10 +2057,10 @@ function applyLimbs(f, opp, dt) {
 
   if (rest > 0.001) for (const s of ['Left', 'Right']) tuckElbow(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], POSTURE.elbows * f.squareWeight * rest);
 
-  // Double-leg: hands reach for and hold the opponent's thighs until the slam.
+  // Double-leg: hands reach for and hold the opponent's thighs through the slam (they follow the legs down, then let go).
   if (mv?.grab) {
     const k = f.t / (mv.partner.tds[mv.tdPair].impact / TD_SPEED);
-    const w = 0.9 * smoothstep(k, 0.1, 0.45) * (1 - smoothstep(k, 0.85, 1.05));
+    const w = 0.9 * smoothstep(k, 0.1, 0.45) * (1 - smoothstep(k, 1.0, 1.3));
     const P = mv.partner.bones;
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
