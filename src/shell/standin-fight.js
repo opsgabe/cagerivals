@@ -110,7 +110,9 @@ const BAND = { from: 0.5, to: 0.6, gap: 0.012 }; // the waist band, as shares of
 const APART = 1.6; // metres between the fighters once they have closed
 const EDGE = 0.4; // how far inside the arena's bounds they stay
 const WALK = { approach: 1.3, follow: 2.2, nudge: 1.4, nudgeReach: 1.5, circle: 0.2 };
-const STAMINA = { rest: 2.3, tired: 6, cut: 10, floor: 40, recoverAt: 30, afterGetUp: 55 };
+// recover: the share of the (trimmed) maxStamina an exhausted fighter needs
+// back to fight again, the same rule as the real fight (src/gameplay/fight.js).
+const STAMINA = { rest: 2.3, tired: 6, cut: 10, floor: 40, recover: 0.2, afterGetUp: 55 };
 const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, land: 0.6 };
 // Each exchange: health and stamina the defender loses, stamina the attacker
 // spends, and seconds until the next one. Each is a range the script picks from.
@@ -617,7 +619,7 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
         for (const f of fighters) {
           if (f.fallen) continue;
           f.stamina = Math.min(f.maxStamina, f.stamina + (f.exhausted ? STAMINA.tired : STAMINA.rest) * seconds);
-          if (f.exhausted && f.stamina >= STAMINA.recoverAt) f.exhausted = false;
+          if (f.exhausted && f.stamina >= STAMINA.recover * f.maxStamina) f.exhausted = false;
         }
       }
       if (phase === 'fight' && clock >= nextExchange) exchange();

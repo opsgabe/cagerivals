@@ -483,3 +483,26 @@ test('each fighter reports where he stands on the mat and whether he is down', a
   assert.ok(sawDown, 'the knockout shows a fighter down');
   fight.dispose();
 });
+
+// The 'decision' fight with rules gasses fighters out often enough that one
+// climbs back on his own (during a count), not only through a break or a get-up.
+test('a gassed fighter recovers at 20% of his max stamina, as in the real fight', async () => {
+  const fight = await createFight({ scene: new Scene(), arena: ARENA, fighters: [{}, {}], rules: RULES, script: 'decision' });
+  let recoveries = 0;
+  let before = fight.getState();
+  for (let frame = 0; frame < 30 * 400 && before.phase !== 'over'; frame++) {
+    fight.update(1 / 30);
+    const now = fight.getState();
+    now.fighters.forEach((f, i) => {
+      const was = before.fighters[i];
+      // Only the slow climb back counts, not a full tank at the break or the stamina for getting up.
+      if (!was.exhausted || f.exhausted || f.stamina - was.stamina > 1) return;
+      recoveries++;
+      assert.ok(was.stamina < 0.2 * f.maxStamina && f.stamina >= 0.2 * f.maxStamina,
+        `recovered at ${f.stamina.toFixed(2)} of ${f.maxStamina}`);
+    });
+    before = now;
+  }
+  fight.dispose();
+  assert.ok(recoveries > 0, 'someone gasses out and climbs back on his own');
+});
