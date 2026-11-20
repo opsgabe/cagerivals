@@ -16,6 +16,7 @@
 import { buildOctagon } from '../../../src/arena/octagon.js';
 import { mergeStatic } from '../../../src/arena/merge-static.js';
 import { createReferee } from '../../../src/arena/referee.js';
+import { SPACING } from '../../../src/arena/referee-spacing.js';
 import { bakeReferee } from '../../../src/arena/referee-poses.js';
 import { loadCharacter } from '../../../src/arena/people-bake.js';
 import { TIERS } from '../../../src/quality.js';
@@ -114,16 +115,28 @@ export async function build({ THREE, config, materials }) {
   const root = new THREE.Group();
   root.add(cage.group);
 
-  // Stand-in fighters: capsules that lie down, away from the other one, when down.
+  // Stand-in fighters: a capsule while he stands; once down, the shape the real fighter lies in (the knockdown
+  // clip's hips over his root, head behind him, legs out toward the other one), drawn from the same measured
+  // capsules the referee keeps clear of (SPACING.body.parts). In the holder's frame, which faces the other
+  // fighter, `along` (the way he fell) is -z and `side` is +x.
   const fighterMeshes = [0xc0182b, 0x1d4fd6].map((color) => {
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.2, 1.36, 4, 12),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.7 }),
-    );
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.36, 4, 12), material);
     body.position.y = 0.88;
-    const tilt = new THREE.Group().add(body);
-    const holder = new THREE.Group().add(tilt);
-    holder.userData.tilt = tilt;
+    const lying = new THREE.Group();
+    for (const [a, b, r] of SPACING.body.parts) {
+      const from = new THREE.Vector3(a[1], 0, -a[0]);
+      const to = new THREE.Vector3(b[1], 0, -b[0]);
+      const length = from.distanceTo(to);
+      const part = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(length, 0.001), 4, 10), material);
+      part.position.copy(from).lerp(to, 0.5).setY(r);
+      part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize());
+      lying.add(part);
+    }
+    lying.visible = false;
+    const holder = new THREE.Group().add(body, lying);
+    holder.userData.standing = body;
+    holder.userData.lying = lying;
     root.add(holder);
     return holder;
   });
@@ -152,8 +165,8 @@ export async function build({ THREE, config, materials }) {
       const other = view.fighters[1 - i];
       holder.position.set(f.x, floorY, f.z);
       holder.rotation.y = Math.atan2(other.x - f.x, other.z - f.z);
-      holder.userData.tilt.rotation.x = f.down ? -1.5 : 0;
-      holder.userData.tilt.position.y = f.down ? 0.2 : 0;
+      holder.userData.standing.visible = !f.down;
+      holder.userData.lying.visible = Boolean(f.down);
     });
     const sent = { ...view, fighters: positions ? view.fighters : null, camera: camHint };
     if (sent.phase !== lastPhase) {
