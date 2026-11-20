@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Open via the dev server (http://localhost:8123/repo/tools/shorts-test.html). Fight shorts on one fighter, posed
      like fight.js poses it. ?pose=idle|stance|guard|kick|kickMid|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
-     ?weight=Lightweight|Middleweight|Heavyweight ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
+     ?weight=Lightweight|Middleweight|Heavyweight ?shape=Lean|Athletic|Stocky|Heavy (the body sliders) ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
      ?paint=1 (keep the painted shorts, in red) ?poke=1 (count skin showing through) · drag to orbit · Space pauses. -->
 <meta charset="utf-8"><title>Fight shorts test</title>
 <script type="importmap">
@@ -20,10 +20,18 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { KIT_TO_MIXAMO, bindRetarget, loadBody, retarget } from '../src/characters/base-character.js';
+import { shapeBody } from '../src/characters/body-shape.js';
 import { buildShorts, hidePaintedShorts } from '../src/characters/fight-shorts.js';
 
 const q = new URLSearchParams(location.search), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
+// The body-slider presets of ui/body-sliders.js (that module draws a menu, so its table is copied here).
+const SHAPES = {
+  Lean: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -6, legs: -5, neck: -4 },
+  Athletic: { build: 3, shoulders: 10, chest: 8, arms: 4, forearms: 2, waist: -6, legs: 3, neck: 1 },
+  Stocky: { build: 3, shoulders: -5, chest: 3, arms: 3, forearms: 8, waist: 3, legs: 6, neck: 10 },
+  Heavy: { build: 10, shoulders: 7, chest: 10, arms: 9, forearms: 5, waist: 5, legs: 10, neck: 5 },
+};
 const WEIGHTS = { Lightweight: 0.3, Middleweight: 0.55, Heavyweight: 0.9 };
 // The same clips fight.js plays (its CLIPS paths); stance: the widest point of a side step.
 const CLIPS = {
@@ -88,9 +96,11 @@ const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
 obj.scale.setScalar(height / h); obj.position.y = -box.min.y * (height / h);
 const lb = new THREE.Box3().setFromObject(look.obj), lh = lb.max.y - lb.min.y;
 look.obj.scale.multiplyScalar(height / lh); look.obj.position.y -= lb.min.y * (height / lh);
+// The body sliders reshape the visible mesh after its height is set, as fight.js does.
+if (SHAPES[q.get('shape')]) look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, SHAPES[q.get('shape')], b => KIT_TO_MIXAMO[boneKey(b)]));
 const root = new THREE.Group(); root.add(obj, look.obj); scene.add(root); root.updateMatrixWorld(true);
 const retargeter = bindRetarget(bones, look.bones);
-if (!q.get('paint')) hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts); // the 1-line change loadBody needs
+if (!q.get('paint')) hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts);
 const shorts = buildShorts({ bones: look.bones, body: look.mesh, color, trim: q.get('trim') ?? undefined });
 look.obj.add(shorts.group);
 shorts.group.visible = q.get('shorts') !== '0';
@@ -178,12 +188,16 @@ function poke({ size = 320, dist = 1.6, show = null } = {}) {   // show: leave v
 
 const info = document.getElementById('info');
 function report() {
-  renderer.info.reset(); renderer.render(scene, camera);
-  const calls = renderer.info.render.calls, all = renderer.info.render.triangles;
-  return { pose, time: +time.toFixed(2), shortsTriangles: shorts.triangles, shortsDrawCalls: 1, sceneCalls: calls, sceneTriangles: all, ...(q.get('poke') ? poke() : {}) };
+  // The shorts' cost: what the scene draws with them minus what it draws without (both meshes, shadow pass off the count).
+  const draw = () => { renderer.info.reset(); renderer.render(scene, camera); return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
+  const was = shorts.group.visible; shorts.group.visible = false; const bare = draw(); shorts.group.visible = true; const dressed = draw(); shorts.group.visible = was;
+  return {
+    pose, time: +time.toFixed(2), shortsTriangles: shorts.triangles, shortsDrawCalls: dressed.calls - bare.calls, shortsDrawnTriangles: dressed.triangles - bare.triangles,
+    sceneCalls: dressed.calls, sceneTriangles: dressed.triangles, ...(q.get('poke') ? poke() : {}),
+  };
 }
 const r0 = report();
-info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, 1 draw call` + (r0.poking !== undefined ? `\npoke: ${r0.poking} px in ${r0.views} of 24 views` : '');
+info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, ${r0.shortsDrawCalls} draw calls (${r0.shortsDrawnTriangles} drawn)` + (r0.poking !== undefined ? `\npoke: ${r0.poking} px in ${r0.views} of 24 views` : '');
 window.shortsTest = { THREE, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
 document.getElementById('pause').onclick = () => { paused = !paused; };
 addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });
