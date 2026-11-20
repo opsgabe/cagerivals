@@ -197,6 +197,8 @@ const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAft
 // top has the edge). Full = a ground-and-pound burst (damage, and a stoppage if it finishes them); empty = the
 // bottom fighter scrambles free. If neither wins in `max` seconds the ref stands them up.
 const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
+// How much the held pose moves (radians): breathe at rest, heave at `rate` rad/s scaled by the work each side is doing.
+const GROUND_WORK = { top: 0.35, bottom: 0.7, breathe: 0.07, heave: 0.16, rate: 8 };
 // A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
 // the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
 const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.62, end: 0.14 };
@@ -2060,17 +2062,18 @@ function applyLimbs(f, opp, dt) {
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
   }
 
-  // The held ground pose never goes dead: both breathe, and the harder anyone mashes Space the more the pair
-  // heaves and bucks (the bottom fighter bridges, the top rides it). Small rolls on top of the frozen clip.
+  // The held ground pose never goes dead: both breathe, and the pair always works against each other. The bottom
+  // fighter bucks and tries to turn even when nobody mashes (GROUND_WORK), the top rides it, and the harder anyone
+  // mashes Space (G.shake) the more the pair heaves. Rolls on top of the frozen clip.
   if (f.ground && f.move?.dur === Infinity) {
-    const G = f.ground, top = G.top === f, k = G.shake ?? 0, ph = G.t * (top ? 2.1 : 1.8) + (top ? 0 : 1.3);
+    const G = f.ground, top = G.top === f, k = Math.max(G.shake ?? 0, top ? GROUND_WORK.top : GROUND_WORK.bottom), ph = top ? 0 : 1.7;
     const fwd = V().subVectors(G.bottom.root.position, G.top.root.position).setY(0).normalize();
     const across = V().crossVectors(UP, fwd).normalize();
-    const breathe = Math.sin(ph) * 0.04, heave = Math.sin(G.t * 21 + (top ? 0 : 2)) * 0.07 * k;
+    const breathe = Math.sin(G.t * 2.6 + ph) * GROUND_WORK.breathe, heave = Math.sin(G.t * GROUND_WORK.rate + ph) * GROUND_WORK.heave * k;
     rotateWorld(B.Spine, qTmp.setFromAxisAngle(across, breathe + heave * 0.6));
     rotateWorld(B.Spine2, qTmp.setFromAxisAngle(across, breathe * 0.8 + heave * 0.6));
     rotateWorld(B.Hips, qTmp.setFromAxisAngle(fwd, heave * (top ? 0.5 : 1)));
-    if (!top) { rotateWorld(B.Head, qTmp.setFromAxisAngle(across, -0.06 * k)); }
+    if (!top) { rotateWorld(B.Head, qTmp.setFromAxisAngle(across, -0.1 * k)); }
   }
 
   // Ground and pound: the top fighter's fists hammer down onto the head, hands taking turns.
