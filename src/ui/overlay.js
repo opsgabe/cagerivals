@@ -64,11 +64,14 @@ function focusNode(node) {
 }
 
 // Where focus goes when a dialog opens: an element marked data-autofocus,
-// else the first control in the body, then the actions, else the panel itself
-// so Tab still starts inside the dialog.
+// else the first control in the body, else the panel itself so Tab still
+// starts inside the dialog. The actions are not a fallback: they sit under
+// the body, and focusing one on a long dialog (the key list) scrolled the
+// panel down to it. The panel is at the top, so nothing scrolls, and the next
+// Tab goes to the first control.
 function focusInitial(record) {
   const marked = Array.from(record.panel.querySelectorAll('[data-autofocus]')).find(isVisible);
-  const target = marked ?? focusablesIn(record.body)[0] ?? focusablesIn(record.actions)[0] ?? record.panel;
+  const target = marked ?? focusablesIn(record.body)[0] ?? record.panel;
   focusNode(target);
 }
 

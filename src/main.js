@@ -842,6 +842,8 @@ const laterOk = document.createElement('button');
 laterOk.type = 'button';
 laterOk.className = 'cr-btn cr-btn-primary';
 laterOk.textContent = 'OK';
+// The dialog has no control in its body, so Enter would otherwise land on the panel.
+laterOk.dataset.autofocus = '';
 laterOk.addEventListener('click', () => laterDialog.close());
 laterDialog.actions.append(laterOk);
 home.onUnavailable((section, button) => {

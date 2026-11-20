@@ -260,7 +260,24 @@ export function createMenu(parent, roster) {
   setupActions.append(setupFight, backButton);
   errors.setup = errorBlock();
 
-  setup.append(setupHead, corners, rules, setupActions, errors.setup.box);
+  // FIGHT and Back stay pinned to the bottom of the screen while the corners
+  // scroll, so an open Body section never pushes them out of sight. The error
+  // sits in the same footer, beside FIGHT. DOM order is as before, so Tab goes
+  // the same way.
+  const setupFooter = el('div', 'cr-menu-setup-footer');
+  setupFooter.append(setupActions, errors.setup.box);
+
+  setup.append(setupHead, corners, rules, setupFooter);
+
+  // The footer's height changes with the error line and the screen width, and
+  // a focused slider must stay clear of it, so the stylesheet is told how tall
+  // it is (its own estimate stands where ResizeObserver is missing).
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const height = setupFooter.offsetHeight;
+      if (height > 0) element.style.setProperty('--cr-setup-footer', `${height}px`);
+    }).observe(setupFooter);
+  }
 
   element.append(home, setup);
   parent.append(element);
