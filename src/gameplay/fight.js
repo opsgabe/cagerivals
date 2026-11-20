@@ -1036,6 +1036,7 @@ function groundMash(f) {
   if (!G || G.t < GROUND.settle) return;
   const other = opponentOf(f), power = GROUND.press * massFactor(f, other) * (0.7 + 0.3 * f.stamina / f.staminaCap);
   G.c = THREE.MathUtils.clamp(G.c + (f === G.top ? power : -power), 0, 1);
+  G.shake = Math.min(1, (G.shake ?? 0) + 0.3); // the pose heaves harder the more they mash
 }
 
 function endGround(G) { G.top.ground = G.bottom.ground = null; if (!over) say(''); }
@@ -1069,6 +1070,7 @@ function updateGround(G, dt) {
   const { top, bottom } = G;
   if (over || resting() || top.ko || bottom.ko) return leaveGround(G);
   G.t += dt;
+  G.shake = Math.max(0, (G.shake ?? 0) - 2.5 * dt);
   if (G.burst) {
     G.burst.t += dt;
     while (G.burst && G.burst.landed < GNP.punches && G.burst.t >= GNP.every * (G.burst.landed + GNP.land)) {
@@ -1832,6 +1834,19 @@ function applyIK(f, opp, dt) {
     const P = mv.partner.bones;
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
     twoBoneIK(B.RightArm, B.RightForeArm, B.RightHand, midpoint(P.LeftUpLeg, P.LeftLeg), w, DOWN);
+  }
+
+  // The held ground pose never goes dead: both breathe, and the harder anyone mashes Space the more the pair
+  // heaves and bucks (the bottom fighter bridges, the top rides it). Small rolls on top of the frozen clip.
+  if (f.ground && f.move?.dur === Infinity) {
+    const G = f.ground, top = G.top === f, k = G.shake ?? 0, ph = G.t * (top ? 2.1 : 1.8) + (top ? 0 : 1.3);
+    const fwd = V().subVectors(G.bottom.root.position, G.top.root.position).setY(0).normalize();
+    const across = V().crossVectors(UP, fwd).normalize();
+    const breathe = Math.sin(ph) * 0.04, heave = Math.sin(G.t * 21 + (top ? 0 : 2)) * 0.07 * k;
+    rotateWorld(B.Spine, qTmp.setFromAxisAngle(across, breathe + heave * 0.6));
+    rotateWorld(B.Spine2, qTmp.setFromAxisAngle(across, breathe * 0.8 + heave * 0.6));
+    rotateWorld(B.Hips, qTmp.setFromAxisAngle(fwd, heave * (top ? 0.5 : 1)));
+    if (!top) { rotateWorld(B.Head, qTmp.setFromAxisAngle(across, -0.06 * k)); }
   }
 
   // Ground and pound: the top fighter's fists hammer down onto the head, hands taking turns.
