@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 
 const {
-  SPACING, besideSpot, bodyDistance, countSpot, downedBody, gapSpot, segmentDistance, segmentsDistance, sightLine, waypoint, watchSpot,
+  SPACING, besideSpot, bodyDistance, cameraCrowd, countSpot, downedBody, gapSpot, segmentDistance, segmentsDistance, sightLine, waypoint, watchSpot,
 } = await import('../../src/arena/referee-spacing.js');
 
 const FENCE = 4.57; // centre to the flat fence panels
@@ -192,15 +192,19 @@ test('a knockdown anywhere on the mat, whichever way he fell: nearest part of hi
       const fall = { x: Math.cos(angle), z: Math.sin(angle) };
       const down = { x: Math.cos(angle + 1.1) * radius, z: Math.sin(angle + 1.1) * radius };
       const up = { x: down.x - fall.x * 1.1, z: down.z - fall.z * 1.1 }; // he backs off to 2.5 m, but starts here
+      const retreat = { x: down.x - fall.x * 2.5, z: down.z - fall.z * 2.5 }; // (inside the cage, or as far as it goes)
+      const cut = Math.hypot(retreat.x, retreat.z);
+      if (cut > FIGHTER_LIMIT) { retreat.x *= FIGHTER_LIMIT / cut; retreat.z *= FIGHTER_LIMIT / cut; }
       for (const cam of cams) {
-        const found = countSpot({ fighters: [down, up], down: 0, fall, camera: cam, from: { x: 2.5, z: 2.5 }, cage });
+        const found = countSpot({ fighters: [down, up], down: 0, fall, retreat, camera: cam, from: { x: 2.5, z: 2.5 }, cage });
         const body = downedBody(down, fall);
         const near = bodyDistance(body, found.spot);
         const where = `radius ${radius}, angle ${k}, camera ${cam.x},${cam.z}: ${JSON.stringify(found.spot)}`;
-        // The standing fighter is 1.1 m off here, so the far side keeps the 1.8 m from him or relaxes a little.
+        // He backs off from 1.1 m to `retreat`: the spot keeps its room from where he will be, and is not on him now.
         assert.ok(near >= 1.0 && near <= 1.9, `${near.toFixed(2)} m from the nearest part, ${where}`);
         assert.ok(meshDistance(down, fall, found.spot) >= 0.9, `${meshDistance(down, fall, found.spot).toFixed(2)} m from the mesh, ${where}`);
-        assert.ok(dist(found.spot, up) >= SPACING.room + 0.1 - 1e-9, `${dist(found.spot, up).toFixed(2)} m from the standing fighter, ${where}`);
+        assert.ok(dist(found.spot, retreat) >= SPACING.room + 0.1 - 1e-9, `${dist(found.spot, retreat).toFixed(2)} m from where the standing fighter backs to, ${where}`);
+        assert.ok(dist(found.spot, up) >= 0.9, `${dist(found.spot, up).toFixed(2)} m from the standing fighter, ${where}`);
         assert.ok(dist(found.spot, body.hips) >= 1.0 && dist(found.spot, body.head) >= 1.0, where);
         assert.ok(fenceGap(found.spot) >= SPACING.fence - 1e-9, where);
       }
@@ -225,6 +229,62 @@ test('a knockdown against the fence: the body is left where it lies and he still
   assert.ok(tight && Number.isFinite(tight.spot.x));
   assert.ok(meshDistance(corner, unitOf(0.9, 0.35), tight.spot) >= 0.7, 'off his body even then');
   assert.ok(dist(tight.spot, corner) >= 0.7 + 0.2, 'and off his hips');
+});
+
+test('a count spot is never parked far off the body: fallen against the fence, the other fighter close, he stands on the near side', () => {
+  // Found in the headless fight (referee idling 2.3 m off the body for a whole count): the fallen fighter lies against
+  // the fence, the one still up has backed to 1.8 m, and the referee comes from the far side of the cage. The spot
+  // beside his upper body on the far side is a long way round; the old weighing took a spot 2.3 m off him instead.
+  const down = { x: -3.505, z: -1.706 };
+  const up = { x: -1.529, z: 0.131 };
+  const fall = awayFrom(down, up);
+  const cams = [{ x: -3.8, z: 4.05 }, { x: -3.8, z: 4.05 }];
+  const stuck = { x: -3.03, z: 1.41 };
+  for (const commit of [null, stuck]) {
+    const found = countSpot({ fighters: [up, down], down: 1, fall, ahead: [up, down], retreat: up, camera: cams, from: stuck, keep: [stuck, stuck], commit, cage });
+    const mesh = meshDistance(down, fall, found.spot);
+    assert.ok(mesh >= 1.2 - 0.07 && mesh <= 1.5 + 0.1, `${mesh.toFixed(2)} m from his body (commit ${JSON.stringify(commit)}): ${JSON.stringify(found.spot)}`);
+    assert.ok(dist(found.spot, up) >= SPACING.room, `${dist(found.spot, up).toFixed(2)} m from the standing fighter`);
+  }
+  // Wherever he starts, a spot outside the band is never preferred to one inside it on any side: sweep him round the cage.
+  for (let k = 0; k < 16; k++) {
+    const angle = (k * Math.PI) / 8;
+    const from = { x: Math.cos(angle) * 3.6, z: Math.sin(angle) * 3.6 };
+    const found = countSpot({ fighters: [up, down], down: 1, fall, ahead: [up, down], retreat: up, camera: cams, from, keep: [from], cage });
+    const mesh = meshDistance(down, fall, found.spot);
+    assert.ok(mesh >= 1.2 - 0.07 && mesh <= 1.5 + 0.1, `from ${angle.toFixed(2)} rad: ${mesh.toFixed(2)} m from his body`);
+  }
+});
+
+test('the fighter still up is where he backs to, not where he was heading: the near side is not shut by his old heading', () => {
+  // Fighter 1 is down against the east fence; fighter 0 is still 1.1 m off him and was walking north-east a moment
+  // ago (the guess of where he is heading), but he backs off west. The referee comes from the north: the spot
+  // beside the body on his side is free by the time anyone is there, so he does not go 4.5 m round the other way.
+  const down = { x: 3.4, z: 0.3 };
+  const up = { x: 2.3, z: 0.6 };
+  const fall = awayFrom(down, up);
+  const gap = dist(up, down);
+  const back = Math.max(0, 2.5 - gap) / gap;
+  const retreat = { x: up.x + (up.x - down.x) * back, z: up.z + (up.z - down.z) * back };
+  const heading = { x: up.x + Math.cos(1.18) * 1.2, z: up.z + Math.sin(1.18) * 1.2 };
+  const from = { x: 2, z: 3 };
+  const found = countSpot({ fighters: [up, down], down: 1, fall, ahead: [heading, down], retreat, camera, from, cage });
+  assert.ok(dist(found.spot, retreat) >= 1.5, 'clear of where he is going');
+  const mesh = meshDistance(down, fall, found.spot);
+  assert.ok(mesh >= 1.2 - 0.07 && mesh <= 1.5 + 0.1, `${mesh.toFixed(2)} m from his body`);
+  assert.ok(dist(found.spot, from) < 2, `${dist(found.spot, from).toFixed(2)} m to walk: on the side he is on, not round the whole body`);
+});
+
+test('the lens: a spot near the camera costs, so a referee is not parked in the picture', () => {
+  assert.equal(cameraCrowd(null, { x: 0, z: 0 }), 0);
+  assert.equal(cameraCrowd({ x: 0, z: 5.57 }, { x: 0, z: 0 }), 0);
+  assert.ok(cameraCrowd({ x: 0, z: 5.57 }, { x: 0, z: 3.9 }) > cameraCrowd({ x: 0, z: 5.57 }, { x: 0, z: 2.0 }), 'nearer, more');
+  assert.ok(cameraCrowd([{ x: 0, z: 5.57 }, { x: 5.57, z: 0 }], { x: 3.9, z: 0 }) > 0, 'either camera counts');
+  // Fighters either side of the middle, the camera on the +z rail: he stands on the far side, not at the lens.
+  for (const cam of [{ x: 0, z: 5.57 }, { x: 3.9, z: 3.9 }, { x: -5.57, z: 0 }]) {
+    const found = watchSpot({ fighters: [{ x: -0.6, z: 0 }, { x: 0.6, z: 0 }], camera: [cam, cam], from: { x: 0, z: 2 }, keep: [{ x: 0, z: 2 }], cage });
+    assert.ok(Math.hypot(found.spot.x - cam.x, found.spot.z - cam.z) >= SPACING.lens, `${JSON.stringify(found.spot)} is at the lens ${JSON.stringify(cam)}`);
+  }
 });
 
 test('stopping a fight between two who stand close: a spot that is already clear, not the midpoint', () => {
@@ -392,7 +452,9 @@ async function knockdownRun({ settle, down, up, camera: cam = camera, seconds = 
   let nearestMesh = Infinity;
   let fastest = 0;
   let last = referee.position;
+  let last0 = last;
   let arrived = null;
+  let settled = null; // in the band 1.0 to 1.9 m off his body and standing still
   for (let i = 0; i < seconds * 60; i++) {
     // The fighter still up backs off from the one down to 2.5 m.
     const gap = dist(fighters[0], fighters[1]);
@@ -411,9 +473,11 @@ async function knockdownRun({ settle, down, up, camera: cam = camera, seconds = 
     const mesh = meshDistance(fighters[1], fall, p);
     const far = (p.x - down.x) * fall.x + (p.z - down.z) * fall.z > 0;
     if (arrived === null && mesh >= 1.15 && mesh <= 1.75 && far && dist(p, fighters[0]) >= 1.5) arrived = i / 60;
+    if (settled === null && i / 60 > 0.5 && mesh >= 1.0 && mesh <= 1.9 && dist(p, last0) * 60 < 0.3) settled = i / 60;
+    last0 = p;
   }
   const end = referee.position;
-  const result = { start, end, arrived, nearestUp, nearestMesh, fastest, fall, fighters, act: referee.act };
+  const result = { start, end, arrived, settled, nearestUp, nearestMesh, fastest, fall, fighters, act: referee.act };
   referee.dispose();
   return result;
 }
@@ -425,7 +489,7 @@ test('a knockdown with the referee behind the fighter still up: round him, not t
     down: { x: 0, z: 0.25 }, up: { x: 0, z: -0.7 },
   });
   assert.ok(run.start.z < -2, JSON.stringify(run.start));
-  assert.ok(run.nearestUp >= SPACING.room, `came within ${run.nearestUp.toFixed(2)} m of the fighter still up`);
+  assert.ok(run.nearestUp >= SPACING.pass - 0.05, `came within ${run.nearestUp.toFixed(2)} m of the fighter still up`);
   assert.ok(run.nearestMesh >= 0.7, `came within ${run.nearestMesh.toFixed(2)} m of the body`);
   assert.ok(run.fastest <= 4.5, `moved at ${run.fastest.toFixed(2)} m/s`); // a run is 4 m/s; a jump would be far more
   assert.ok(run.arrived !== null && run.arrived < 3, `beside him after ${run.arrived} s`);
@@ -456,6 +520,60 @@ test('he is beside a downed fighter in under 3 s from anywhere in the cage, neve
     }
   }
   assert.ok(worst <= 3, `slowest ${worst} s`);
+});
+
+test('the worst knockdowns a sweep found (the long way round the cage, the fighter up backing toward him): in the band and still inside 3 s', async () => {
+  // [angle step, how far out the fallen fighter is, which way the other stands from him, camera]: scenarios from a
+  // sweep of 378 knockdowns where the earlier referee took 3.3 to 3.6 s, or never settled (stuck 1.9 m off the body).
+  const cams = [camera, { x: 4, z: -4 }, { x: -5, z: 0 }, { x: 0, z: -5.57 }];
+  const worst = [[12, 2.6, 0, 0], [8, 3.2, 3, 3], [14, 3.2, 3, 1], [10, 3.2, 3, 1], [3, 2.6, 0, 3], [10, 3.6, 3, 1], [12, 3.2, 0, 0]];
+  for (const [a, reach, j, c] of worst) {
+    const angle = a * 0.3;
+    const down = { x: Math.cos(angle) * reach, z: Math.sin(angle) * reach };
+    const away = { x: Math.cos(angle + 2.0 + j * 0.7), z: Math.sin(angle + 2.0 + j * 0.7) };
+    const up = { x: down.x + away.x * 0.9, z: down.z + away.z * 0.9 };
+    const mid = { x: (down.x + up.x) / 2, z: (down.z + up.z) / 2 };
+    const run = await knockdownRun({ settle: [{ x: mid.x - 0.5, z: mid.z }, { x: mid.x + 0.5, z: mid.z }], down, up, camera: cams[c], seconds: 5 });
+    const where = `step ${a}, reach ${reach}, other ${j}, camera ${c}: start ${JSON.stringify(run.start)}`;
+    assert.ok(run.settled !== null, `${where}: never settled in the band (ended ${meshDistance(run.fighters[1], run.fall, run.end).toFixed(2)} m off his body)`);
+    assert.ok(run.settled < 3, `${where}: settled after ${run.settled.toFixed(2)} s`);
+    const mesh = meshDistance(run.fighters[1], run.fall, run.end);
+    assert.ok(mesh >= 1.2 - 0.07 && mesh <= 1.5 + 0.1, `${where}: ends ${mesh.toFixed(2)} m from his body`);
+  }
+});
+
+test('a pair that keeps turning onto him at 1.6 m/s, with the fence behind him: he slides along it and keeps 1.45 m off', async () => {
+  for (const angle of [0, 0.4, 0.8, Math.PI / 2]) {
+    const referee = await newReferee();
+    const dir = { x: Math.cos(angle), z: -Math.sin(angle) };
+    const at = (r, across) => ({ x: dir.x * r - dir.z * across, z: dir.z * r + dir.x * across });
+    const fighters = [{ ...at(0.8, -0.55), down: false }, { ...at(0.8, 0.55), down: false }];
+    const view = () => ({ phase: 'fight', fighters: fighters.map((f) => ({ ...f })), camera, knockdown: null, winner: null });
+    for (let i = 0; i < 300; i++) referee.update(1 / 60, view());
+    let nearest = Infinity;
+    let fastest = 0;
+    let last = referee.position;
+    for (let i = 0; i < 600; i++) {
+      // Both turn onto wherever he is now (a chase no real pair makes, the worst case) and walk at him.
+      const p = referee.position;
+      const mid = { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
+      const l = dist(p, mid) || 1;
+      for (const f of fighters) {
+        f.x += ((p.x - mid.x) / l) * 1.6 / 60;
+        f.z += ((p.z - mid.z) / l) * 1.6 / 60;
+        const r = Math.hypot(f.x, f.z);
+        if (r > FIGHTER_LIMIT) { f.x *= FIGHTER_LIMIT / r; f.z *= FIGHTER_LIMIT / r; }
+      }
+      referee.update(1 / 60, view());
+      const q = referee.position;
+      nearest = Math.min(nearest, ...fighters.map((f) => dist(f, q)));
+      fastest = Math.max(fastest, dist(q, last) * 60);
+      last = q;
+    }
+    assert.ok(nearest >= 1.45, `from ${angle.toFixed(2)} rad: came within ${nearest.toFixed(2)} m of a fighter`);
+    assert.ok(fastest <= 3.8, `from ${angle.toFixed(2)} rad: moved at ${fastest.toFixed(2)} m/s`);
+    referee.dispose();
+  }
 });
 
 test('a knockout: he steps in beside the loser, a spot already clear from the first frame, not between them', async () => {

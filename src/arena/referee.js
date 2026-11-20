@@ -53,8 +53,8 @@ const MODELS = ['Character_Male_36', 'Character_Male_40', 'Character_Male_34'];
 const CLEAR = 0.9; // closest he ever comes to a standing fighter's centre (bodies touching)
 // m/s, and m/s per s. giveWay: when the fight comes at him; step: stepping in on a knockdown; run: hurrying
 // across the cage to one (a run, so he is beside the fallen fighter inside three seconds from anywhere).
-const SPEED = { walk: 1.6, step: 2.0, giveWay: 2.6, rush: 3.0, run: 4.0, accel: 8, ease: 3 };
-const GIVE = 0.35; // inside SPACING.room + this, a standing fighter pushes him straight off
+const SPEED = { walk: 1.6, step: 2.6, giveWay: 2.6, rush: 3.4, run: 4.0, accel: 8, ease: 3, easeCount: 12 };
+const GIVE = 0.9; // inside SPACING.room + this, a standing fighter pushes him straight off
 const TURN = 4.5; // radians per second at most
 const BLEND = 0.18; // seconds to blend between poses
 const WAVE = 0.34; // seconds per half wave
@@ -314,7 +314,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     const togo = dist(pos, goal);
     const lead = act === 'observe' && togo > 0.5 ? 1.5 / togo : 0;
     const moving = { x: vel.x + (goal.x - pos.x) * lead, z: vel.z + (goal.z - pos.z) * lead };
-    const found = watchSpot({ fighters, ahead, camera, from: pos, moving, keep, side: watchSide, cage });
+    const found = watchSpot({ fighters, ahead, camera, from: pos, moving, keep, side: watchSide, commit: act === 'observe' && actTime > lastDt + 1e-9 ? { ...goal } : null, cage });
     watchSide = found.side;
     return found.spot;
   }
@@ -418,6 +418,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     let look = centre;
     let next = 'stand';
     let speed = SPEED.walk;
+    let ease = SPEED.ease;
     const go = (p) => { goal.x = p.x; goal.z = p.z; };
     const atGoal = () => dist(pos, goal) < 0.25;
 
@@ -474,6 +475,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
           // need be), stepping in the last metres.
           speed = dist(pos, goal) > 2 ? SPEED.run
             : crowded(fighters, [1 - down], SPACING.room + 0.3) ? SPEED.giveWay : SPEED.step;
+          ease = SPEED.easeCount;
         } else go(fenceSpot(cam));
         break;
       }
@@ -535,7 +537,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         go(fenceSpot(cam));
         next = 'stand';
     }
-    return { look, pose: next, speed };
+    return { look, pose: next, speed, ease };
   }
 
   // ---- moving ----
@@ -561,11 +563,11 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     if (act === 'knockdown' && counting !== null && landed[counting]) {
       // The fighter still up keeps his room; the downed one is a body on the mat, walked round.
       const up = fighters[1 - counting];
-      const now = [{ a: up, r: SPACING.room }, ...hullOf(landed[counting], 0.5)];
+      const now = [{ a: up, r: SPACING.pass }, ...hullOf(landed[counting], 0.5)];
       // He backs off from the downed one: the way he backs is his too, so the
       // referee goes round the side of it he is on, not round the end of it
       // that the fighter is backing toward.
-      const path = [...now, ...(ahead ? [{ a: up, b: ahead[1 - counting], r: SPACING.room, soft: true }] : [])];
+      const path = [...now, { a: up, b: retreatOf(fighters, counting), r: SPACING.pass, soft: true }];
       // Where that leaves no way (he is in the pocket by the downed fighter's feet), a tighter way past the
       // feet and the fighter still up: a step off the body, a metre and a quarter off him.
       const tight = [{ a: up, b: retreatOf(fighters, counting), r: SPACING.room - 0.25 }, ...hullOf(landed[counting], 0.3)];
@@ -751,13 +753,13 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     const standing = [0, 1].filter((i) => !fighters[i].down);
     if (act === 'observe') return [[fighters[0], fighters[1]], ...(ahead ? [[ahead[0], ahead[1]]] : [])];
     if (act === 'knockdown' && counting !== null) {
-      return [[fighters[1 - counting], retreatOf(fighters, counting)], ...(ahead ? [[fighters[1 - counting], ahead[1 - counting]]] : [])];
+      return [[fighters[1 - counting], retreatOf(fighters, counting)]];
     }
     if (act === 'separate' || act === 'ko') return standing.flatMap((i) => [[fighters[i], fighters[i]], ...(ahead ? [[ahead[i], ahead[i]]] : [])]);
     return [];
   }
 
-  function move(dt, speed, fighters, cam) {
+  function move(dt, speed, fighters, cam, ease = SPEED.ease) {
     const { hard, path, tight, now } = bodies(fighters, cam);
     const start = { x: pos.x, z: pos.z };
     // A way round everything; failing that a tighter way past the bodies;
@@ -766,9 +768,10 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     // failing that a step that gets him nearer round everything (the way may
     // open up as he goes), or round the fighters alone; failing that as far
     // as he can get.
-    const toward = waypoint(pos, goal, path, cage, false)
-      ?? (tight === path ? null : waypoint(pos, goal, tight, cage, false))
-      ?? (now === path ? null : waypoint(pos, goal, now, cage, false))
+    const deep = act === 'knockdown' || act === 'ko'; // a long way round the body and the fighter still up is worth searching for
+    const toward = waypoint(pos, goal, path, cage, false, deep)
+      ?? (tight === path ? null : waypoint(pos, goal, tight, cage, false, deep))
+      ?? (now === path ? null : waypoint(pos, goal, now, cage, false, deep))
       ?? waypoint(pos, goal, path, cage) ?? waypoint(pos, goal, now, cage) ?? pos;
     const dx = toward.x - pos.x;
     const dz = toward.z - pos.z;
@@ -776,7 +779,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     // Wanted speed slows near the goal (not near a waypoint on the way), then
     // the real speed eases toward it.
     const left = toward === goal ? d : d + dist(toward, goal);
-    const want = d > 0.02 ? Math.min(speed, left * SPEED.ease) / d : 0;
+    const want = d > 0.02 ? Math.min(speed, left * ease) / d : 0;
     let wx = dx * want;
     let wz = dz * want;
     // The fight (or where it is heading) nearer than SPACING.room + GIVE
@@ -795,7 +798,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         const t = l2 > 0 ? THREE.MathUtils.clamp(((pos.x - a.x) * ex + (pos.z - a.z) * ez) / l2, 0, 1) : 0;
         const q = { x: a.x + ex * t, z: a.z + ez * t };
         const gap = dist(pos, q);
-        const edge = SPACING.room + GIVE;
+        const edge = act === 'knockdown' ? SPACING.pass + 0.1 : SPACING.room + GIVE; // on a knockdown the fighter still up backs away: he only needs room to run past
         if (gap >= edge) continue;
         if (gap < SPACING.room) fast = SPEED.rush;
         // Exactly on their line: out the side he was going to anyway.
@@ -818,7 +821,11 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
           let tx = -uz;
           let tz = ux;
           const near = dist(pos, fighters[0]) < dist(pos, fighters[1]) ? fighters[0] : fighters[1];
-          const pick = (wx * tx + wz * tz) || ((pos.x - near.x) * tx + (pos.z - near.z) * tz) || 1;
+          // The way along the fence that gets him past the end of what is coming at him in the shorter run.
+          const ends = pairs.flatMap(([a, b = a]) => [a, b]);
+          const need = (sign) => Math.max(...ends.map((e) => ((e.x - pos.x) * tx + (e.z - pos.z) * tz) * sign));
+          const gain = need(-1) - need(1); // positive: the run to the + side is the shorter
+          const pick = Math.abs(gain) > 1.0 ? gain : (wx * tx + wz * tz) || ((pos.x - near.x) * tx + (pos.z - near.z) * tz) || 1;
           if (pick < 0) [tx, tz] = [-tx, -tz];
           wx += tx * into;
           wz += tz * into;
@@ -921,9 +928,9 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         track(fighters, lastDt);
         trackDown(fighters, lastDt);
         choose(view);
-        const { look, pose: next, speed } = plan(view, fighters, cam);
+        const { look, pose: next, speed, ease } = plan(view, fighters, cam);
         setPose(next, next.startsWith('wave') ? WAVE * 0.9 : BLEND);
-        move(lastDt, speed, fighters, cam);
+        move(lastDt, speed, fighters, cam, ease);
         if (fighters) fresh = false;
         face(lastDt, look);
         place();
