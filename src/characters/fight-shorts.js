@@ -15,6 +15,9 @@ const CUT = {
 };
 const COLS = 32;                                   // around each leg (+1: the side seam is split for the slit)
 const ROWS = { band: 8, seat: 5, leg: 7 };
+const EASE_ROWS = 4, EASE_PASSES = 8;              // weight easing: leg rows below the crotch it reaches, passes
+const BAND_THIGH = 0.3;                            // most thigh weight the band carries, at its bottom edge
+const CROTCH_EASE = 0.6;                           // share of the leg, from the crotch down, over which the crotch lets go
 const A1 = 0.375, A2 = 0.625;                      // column share: lateral→front centre | crotch | back centre→lateral
 // Bones by role: kit (Quaternius) names first, Mixamo driver names as the fallback.
 const NAMES = {
@@ -269,11 +272,43 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
     for (let c = 0; c < NC; c++) { const w = W[j * NC + c], d = w[3] * f; w[3] -= d; w[2] += d; }
   }
   // The side seam's two edges and the midline must move as one: share their weights.
-  for (let j = 0; j < NR; j++) {
-    const a = W[j * NC], b = W[j * NC + COLS];
-    for (let k = 0; k < 4; k++) a[k] = b[k] = (a[k] + b[k]) / 2;
-    for (let c = 0; c < NC; c++) if (P[j * NC + c].x < M(0.001) && P[j * NC + c].y >= yGus - M(0.001)) { const w = W[j * NC + c]; w[2] = w[3] = (w[2] + w[3]) / 2; }
+  const share = () => {
+    for (let j = 0; j < NR; j++) {
+      const a = W[j * NC], b = W[j * NC + COLS];
+      for (let k = 0; k < 4; k++) a[k] = b[k] = (a[k] + b[k]) / 2;
+      for (let c = 0; c < NC; c++) if (P[j * NC + c].x < M(0.001) && P[j * NC + c].y >= yGus - M(0.001)) { const w = W[j * NC + c]; w[2] = w[3] = (w[2] + w[3]) / 2; }
+    }
+  };
+  share();
+  // Ease each column's pelvis-to-thigh change over the band, seat and upper leg (some bodies hand the hip to the thigh
+  // within a few centimetres): a thigh raised past 90 degrees then creases the cloth instead of folding it through itself.
+  // Only the thighs' total is eased; how it splits between them stays, so the other thigh doesn't reach down the leg.
+  // The band hugs the waist: it rides the pelvis, whatever the hip skin under it does in a high kick.
+  for (let j = 0; j <= ROWS.band + 1; j++) for (let c = 0; c < NC; c++) {
+    const w = W[j * NC + c], t = w[2] + w[3], cap = BAND_THIGH * (j / (ROWS.band + 1));
+    if (t > cap) { w[0] += t - cap; w[2] *= cap / t; w[3] *= cap / t; }
   }
+  const split = W.map(w => (w[2] + w[3] > 1e-6 ? w[3] / (w[2] + w[3]) : 0));
+  for (let it = 0, j1 = 1 + ROWS.band + ROWS.seat + EASE_ROWS; it < EASE_PASSES; it++) {
+    const prev = W.map(w => w.slice());
+    for (let j = 1; j < j1; j++) for (let c = 0; c < NC; c++) {
+      const w = W[j * NC + c], u = prev[(j - 1) * NC + c], d = prev[(j + 1) * NC + c];
+      for (let k = 0; k < 4; k++) w[k] = 0.5 * w[k] + 0.25 * (u[k] + d[k]);
+    }
+  }
+  W.forEach((w, i) => { const t = w[2] + w[3]; w[3] = t * split[i]; w[2] = t - w[3]; });
+  // Under the crotch the leg's inner side blends from the crotch seam's weights to its own thigh over the upper leg:
+  // a raised thigh then stretches the cloth over several rows, not one row torn into a sawtooth.
+  const j0 = ROWS.band + ROWS.seat + 1;
+  for (let j = j0 + 1; j < NR; j++) {
+    const s = smoothstep(rows[j].t, 0, CROTCH_EASE);
+    for (let c = 0; c < NC; c++) {
+      const hold = (1 - s) * (1 - smoothstep(Math.max(0, A1 - as[c], as[c] - A2), 0, 0.08));   // feathered past the seams
+      const w = W[j * NC + c], m = W[j0 * NC + c];
+      for (let k = 0; k < 4; k++) w[k] = m[k] * hold + w[k] * (1 - hold);
+    }
+  }
+  share();
 
   // Both panels in one geometry: the right one is the left mirrored, with its thigh weights swapped.
   const n = NR * NC, position = new Float32Array(n * 6), uvs = new Float32Array(n * 4), skinIndex = new Uint16Array(n * 8), skinWeight = new Float32Array(n * 8);
@@ -319,12 +354,16 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   const hem = Array.from({ length: NC }, (_, c) => [us[c], vOf(NR - 1, P[(NR - 1) * NC + c].y)]);
   const map = clothTexture({ color, trim: trimHex, mark, hem, stripe: CUT.stripe / (hemCirc / unit), pipe: CUT.pipe, height: (yTop - yHem) / unit, patchU: us[seams[0]] - 0.11 / (hemCirc / unit) });
   const mat = new THREE.MeshPhysicalMaterial({
-    map, roughness: 0.8, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.2), side: THREE.DoubleSide,
+    map, roughness: 0.8, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.2),
   });
-  const mesh = new THREE.SkinnedMesh(geo, mat);
+  // The inside of the cloth: its own flat, darker shade, not the outside lit from within (near black on light colours).
+  const inMat = new THREE.MeshBasicMaterial({ map, color: '#5c5c5c', side: THREE.BackSide });
+  const mesh = new THREE.SkinnedMesh(geo, mat), inside = new THREE.SkinnedMesh(geo, inMat);
   mesh.name = 'fight-shorts'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  inside.name = 'fight-shorts-inside'; inside.frustumCulled = false;
   mesh.bind(r.skeleton, new THREE.Matrix4());       // vertices are in bind space already
-  const group = new THREE.Group(); group.name = 'fight-shorts'; group.add(mesh);
+  inside.bind(r.skeleton, new THREE.Matrix4());
+  const group = new THREE.Group(); group.name = 'fight-shorts'; group.add(mesh, inside);
   mesh.userData = { NR, NC, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(0.025), v => {
     const l = legAt(v.y);                           // the slits leave the side of the thigh open
     return v.y < yHem + M(CUT.slit + 0.02) && Math.abs(Math.atan2(v.z - l.cz, Math.abs(v.x) - l.cx)) < 0.7;
@@ -334,9 +373,9 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   const restore = tuck && body ? tuckBody(body, r, frame, { yTop: yBand, yLow: yHem + M(CUT.slit) + M(0.03), depth: M(0.012) }) : null;
   return {
     group, mesh, triangles: index.length / 3,
-    update() { if (body) mesh.visible = body.visible; },
+    update() { if (body) mesh.visible = inside.visible = body.visible; },
     dispose() {
-      group.removeFromParent(); geo.dispose(); mat.dispose(); map.dispose();
+      group.removeFromParent(); geo.dispose(); mat.dispose(); inMat.dispose(); map.dispose();
       if (restore) restore();
     },
   };
