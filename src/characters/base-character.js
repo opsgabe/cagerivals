@@ -3,6 +3,7 @@
 // for Mixamo bone names. So each fighter keeps a hidden Mixamo rig that does all the moving, and the
 // visible body copies that rig's pose every frame (retarget()).
 import * as THREE from 'three';
+import { skinMaterial } from './skin.js';
 
 const ASSETS = new URL('../../assets/', import.meta.url).href;
 const PARTS = `${ASSETS}models/characters/`;
@@ -10,10 +11,11 @@ const TEX = `${ASSETS}textures/characters/base/`;
 
 // Customisation choices, shown by the menu. Values are what createFight's fighter configs take.
 export const BODIES = ['Male', 'Female'];
-// skin: which base texture, tint: multiplied over it.
+// tex: which base texture (the two only differ in the shade of their shorts), skin: the average skin colour
+// the texture is repainted to (skinTexture). The kit paints every tone the same saturated orange.
 export const SKIN_TONES = {
-  Light: { tex: 'Light', tint: '#ffffff' }, Tan: { tex: 'Light', tint: '#f6e0cc' },
-  Olive: { tex: 'Dark', tint: '#fff1e2' }, Brown: { tex: 'Dark', tint: '#ffffff' }, Dark: { tex: 'Dark', tint: '#b8988a' },
+  Light: { tex: 'Light', skin: '#bb8f76' }, Tan: { tex: 'Light', skin: '#ac7a5e' },
+  Olive: { tex: 'Dark', skin: '#967050' }, Brown: { tex: 'Dark', skin: '#76503a' }, Dark: { tex: 'Dark', skin: '#4e3428' },
 };
 export const HAIRSTYLES = { None: null, Buzzed: 'Buzzed', 'Buzzed (fine)': 'BuzzedFemale', Parted: 'SimpleParted', Long: 'Long', Buns: 'Buns' };
 export const HAIR_COLORS = { Black: '#2a2522', Brown: '#6b4a33', Blond: '#d9b46a', Red: '#a8452a', Grey: '#a8a8a8' };
@@ -72,17 +74,25 @@ const image = name => images.get(name) ?? images.set(name, new Promise((res, rej
 // never grey: repaint the grey pixels in the chosen colour, keeping the cloth's shading. The hem fades from
 // grey into skin, so the mask is soft (full below saturation 0.08, none above 0.22) and grown by a pixel,
 // or the half-grey fringe keeps its pale colour and the hem looks torn.
+// The skin is repainted too: each channel is scaled so the average skin colour becomes the tone's, which keeps
+// the painted muscle shading but drops the kit's orange. Returns the texture and the shorts mask (0..1 per pixel).
 const SHORTS_MASK = [0.08, 0.22];
-async function skinTexture(name, shortsHex) {
+async function skinTexture(name, shortsHex, skinHex) {
   const img = await image(name);
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   const g = c.getContext('2d'); g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height), p = d.data, col = new THREE.Color(shortsHex);
   const [r0, g0, b0] = [col.r, col.g, col.b].map(v => v * 255);
+  const tone = new THREE.Color(skinHex), avg = [0, 0, 0];
+  let skinN = 0; // skin is never grey: average the clearly coloured pixels
   const sat = i => { const max = Math.max(p[i], p[i + 1], p[i + 2]); return max > 0 ? (max - Math.min(p[i], p[i + 1], p[i + 2])) / max : 1; };
   let ref = 0, n = 0; // the cloth's typical brightness, so light and dark textures shade the same way
-  for (let i = 0; i < p.length; i += 64) if (sat(i) < 0.12) { ref += Math.max(p[i], p[i + 1], p[i + 2]); n++; }
+  for (let i = 0; i < p.length; i += 64) {
+    if (sat(i) < 0.12) { ref += Math.max(p[i], p[i + 1], p[i + 2]); n++; } else if (sat(i) > 0.25) { for (let k = 0; k < 3; k++) avg[k] += p[i + k]; skinN++; }
+  }
   ref = ref / Math.max(1, n) || 1;
+  const want = tone.getRGB({}, THREE.SRGBColorSpace); // the canvas holds sRGB bytes
+  const gain = [want.r, want.g, want.b].map((v, k) => (v * 255 * Math.max(1, skinN)) / Math.max(1, avg[k]));
   const w = c.width, h = c.height, soft = new Float32Array(w * h), mask = new Float32Array(w * h);
   for (let j = 0; j < w * h; j++) soft[j] = 1 - THREE.MathUtils.smoothstep(sat(j * 4), SHORTS_MASK[0], SHORTS_MASK[1]);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // grow by one pixel
@@ -95,13 +105,13 @@ async function skinTexture(name, shortsHex) {
   }
   for (let j = 0; j < w * h; j++) {
     const m = mask[j], i = j * 4;
-    if (m <= 0) continue;
     const k = Math.max(p[i], p[i + 1], p[i + 2]) / ref;
-    p[i] += (Math.min(255, r0 * k) - p[i]) * m; p[i + 1] += (Math.min(255, g0 * k) - p[i + 1]) * m; p[i + 2] += (Math.min(255, b0 * k) - p[i + 2]) * m;
+    const sr = Math.min(255, p[i] * gain[0]), sg = Math.min(255, p[i + 1] * gain[1]), sb = Math.min(255, p[i + 2] * gain[2]);
+    p[i] = sr + (Math.min(255, r0 * k) - sr) * m; p[i + 1] = sg + (Math.min(255, g0 * k) - sg) * m; p[i + 2] = sb + (Math.min(255, b0 * k) - sb) * m;
   }
   g.putImageData(d, 0, 0);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return { map: tex, shorts: mask, w, h };
 }
 
 const boneName = b => b.name.replace(/^.*:/, '');
@@ -126,7 +136,7 @@ export async function loadBody(loader, cfg) {
   if (cfg.beard && body === 'Male') files.push('hair/Hair_Beard');
   if (outfit) for (const p of outfit.parts) files.push(`outfits/${body}_${outfit.set}_${p === 'Feet' ? FEET[`${body}_${outfit.set}`] : p}`);
   const [main, ...extras] = await Promise.all(files.map(f => loader.loadAsync(`${PARTS}${f}.fbx`)));
-  const skinMap = await skinTexture(`${body}_${tone.tex}`, cfg.shorts ?? '#1a1a1a');
+  const skinName = `${body}_${tone.tex}`, skin = await skinTexture(skinName, cfg.shorts ?? '#1a1a1a', tone.skin);
 
   // The kit's FBX can hold more than one copy of the skeleton: take the bones the body mesh really uses,
   // and attach every other piece (eyes, brows, hair, clothes) to those same bones by name.
@@ -136,12 +146,14 @@ export async function loadBody(loader, cfg) {
   const bodyMesh = meshes.filter(m => m.parent && main.getObjectById(m.id)).reduce((a, m) => (size(m) > size(a) ? m : a));
   const bones = Object.fromEntries(bodyMesh.skeleton.bones.map(b => [boneName(b), b]));
   const hairMat = material(texture('Hair_1'), cfg.hairColor ?? HAIR_COLORS.Brown, { side: THREE.DoubleSide });
+  const skinMat = skinMaterial({ ...skin, img: await image(skinName), mesh: bodyMesh, bones });
   const dress = (mesh, isMain) => {
     mesh.castShadow = true; mesh.frustumCulled = false;
     const name = [mesh.material].flat()[0]?.name ?? '';
-    if (/Eye/i.test(name)) mesh.material = material(texture('Eyes'));
-    else if (/Hair|Brow|Beard/i.test(name)) mesh.material = hairMat;
-    else if (isMain) mesh.material = material(skinMap, tone.tint);
+    // The brows share the eyes' material in the kit, whose texture draws them pink: give them the hair colour.
+    if (/Hair|Brow|Beard/i.test(name) || /Brow/i.test(mesh.name)) mesh.material = hairMat;
+    else if (/Eye/i.test(name)) mesh.material = material(texture('Eyes'));
+    else if (isMain) { mesh.material = mesh === bodyMesh ? skinMat : material(skin.map); mesh.receiveShadow = mesh === bodyMesh; }
     else { mesh.material = material(texture(outfit.tex)); inflate(mesh, 0.015); }
   };
   const mainMeshes = new Set();

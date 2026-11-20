@@ -66,8 +66,11 @@ const dir = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
 // ---------------------------------------------------------------------------
 // Poses. Arm directions are for his left arm (+X); the right arm mirrors x.
 // `upper` is shoulder to elbow, `fore` elbow to wrist. An arm left out keeps
-// the baker's hanging arm. `lean` tips the torso forward, `crouch` bends the
-// knees (radians of thigh swing), `nod` tips the head down.
+// the baker's hanging arm (or, on the character body, the idle's arm, which
+// swings as he walks). `lean` tips the torso forward, `crouch` bends the
+// knees (radians of thigh swing), `nod` tips the head down. The same poses
+// are baked here for the cheap figure and laid over the character body in
+// referee-body.js.
 
 const HANG = null;
 const READY = { upper: [0.22, -0.85, 0.32], fore: [-0.3, 0.05, 1] }; // hands at the waist, in front
