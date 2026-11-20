@@ -102,6 +102,11 @@ const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
 // stepIn: a knee or an elbow reaches 0.2 to 0.4 m less than a punch does, so it brings the fighter forward by the
 // distance it falls short of the target, up to this many metres (startMove), as a real one is thrown with a step.
 const STEP_IN = 0.3;
+// Punches and kicks reach about 0.9 m and 1.1 m clean, which is where the spacing barrier holds the fighters, so a target
+// a little farther out (or backing away) would be missed by centimetres. Like any fighter, a punch or a kick carries a
+// small step with it, only when the target is out of reach (see startMove).
+const STEP_PUNCH = 0.22, STEP_KICK = 0.25;
+const STEP_DEAD = 0.1;  // metres past a punch's or kick's reach before it steps at all
 // limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
 // target: the hurtbox zone it's thrown at; aim: a finer IK target on the legs (thigh/calf).
 // heavy: snaps the head harder on a clean head hit.
@@ -133,6 +138,11 @@ const MOVES = {
 // through it on the second punch; any other move drops the guard.
 const guarding = f => !f.move || f.move === HITS.guard;
 const isLegStrike = mv => !!mv?.limb && /Foot|Leg$/.test(mv.limb);
+for (const mv of Object.values(MOVES)) if (mv.limb && mv.stepIn === undefined) mv.stepIn = isLegStrike(mv) ? STEP_KICK : STEP_PUNCH;
+// A hook swings in an arc and can brush a backing-away target up to 0.1 s before its peak, so its hit window opens earlier.
+for (const name of ['hook', 'rearHook', 'bodyHook', 'overhand']) MOVES[name].activeBefore = 0.1;
+// The same for a high or swinging kick: with the step it brings the foot to a head or body about 0.1 s early.
+for (const name of ['headKick', 'bodyKick', 'spinKick', 'frontKick']) MOVES[name].activeBefore = 0.12;
 // Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
 const ZONE = {
   head: { dmg: 1.0, stamina: 0.3 },
@@ -200,7 +210,10 @@ const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAft
 // the top fighter's presses push it up, the bottom fighter's pull it down, and it drifts back toward `rest` (the
 // top has the edge). Full = a ground-and-pound burst (damage, and a stoppage if it finishes them); empty = the
 // bottom fighter scrambles free. If neither wins in `max` seconds the ref stands them up.
-const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
+// press and pull set how hard the contest is: a person mashing 5 times a second wins about 97 percent of holds as the top
+// fighter and 86 percent as the bottom one, 4 a second about 80 and 46, 3 a second 32 and 6, and not mashing never wins
+// (modelled with these numbers and the CPU's rates below). cpu: the CPU's mash rate per second, [base, spread].
+const GROUND = { start: 0.6, rest: 0.6, pull: 0.15, press: 0.1, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3], cpuTop: [2.5, 1.5], cpuBottom: [2.2, 1.8] };
 // How much the held pose moves (radians): breathe at rest, heave at `rate` rad/s scaled by the work each side is doing.
 const GROUND_WORK = { top: 0.35, bottom: 0.7, breathe: 0.07, heave: 0.16, rate: 8 };
 // A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
@@ -737,8 +750,15 @@ function startMove(f, name) {
   setMove(f, MOVES[name]);
   const mv = MOVES[name];
   if (mv.stepIn) { // short of the target: step in behind the strike (a lunge that dies away, like the counter's)
-    const opp = opponentOf(f), short = f.root.position.distanceTo(opp.root.position) - (reachOf(f, mv) - 0.08);
-    if (short > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(short + 0.04, mv.stepIn) * KNOCK_DECAY);
+    const opp = opponentOf(f), toward = V().subVectors(opp.root.position, f.root.position).setY(0), dist = toward.length();
+    toward.normalize();
+    // A target backing away keeps going while a punch or kick is on its way: lead it by how far it will get by the hit.
+    const lead = mv.stepIn < STEP_IN ? Math.max(0, opp.vel.dot(toward)) * mv.hit : 0;
+    const short = dist + lead - (reachOf(f, mv) - 0.08);
+    // The small step of a punch or a kick has a dead zone: a target already in reach is not stepped into (that overshoots
+    // and grazes); one clearly out of reach is.
+    const need = mv.stepIn < STEP_IN ? short - STEP_DEAD : short;
+    if (need > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(need + 0.04, mv.stepIn) * KNOCK_DECAY);
   }
   return true;
 }
@@ -986,7 +1006,7 @@ function checkStrike(att, def) {
   att.strikePrev = now; att.strikeT = att.t; att.trailPrev = trailNow;
   if (tracer) trace('swing', { att, def, mv, from, now, tPrev });
   const voided = def.ko || def.move?.immune || def.down || (att.countered === att.moveId && def.dodge); // a read strike sails past the dodge that is under way
-  if (att.t < mv.hit - ACTIVE_BEFORE) {
+  if (att.t < mv.hit - (mv.activeBefore ?? ACTIVE_BEFORE)) {
     // A punch or an elbow thrown from close range gets to the other fighter's guard well before the window opens, and
     // would be through it by then: the guard is an obstacle for the whole swing, the first thing it touches stops it.
     if (!isLegStrike(mv) && def.blocking && !voided && !att.contact) {
@@ -1132,7 +1152,7 @@ function knockDown(f, by) {
 // that pose (the clips are frozen at their last frame) and let the two fight for it: see GROUND.
 function beginGround(top, bottom) {
   if (top.ko || bottom.ko || over || resting()) return standFrom(top, STAND_UP, 1.3);
-  const G = { top, bottom, c: GROUND.start, t: 0, bursts: 0, rate: { top: 3.5 + Math.random() * 2, bottom: 3 + Math.random() * 2.4 } };
+  const G = { top, bottom, c: GROUND.start, t: 0, bursts: 0, rate: { top: GROUND.cpuTop[0] + Math.random() * GROUND.cpuTop[1], bottom: GROUND.cpuBottom[0] + Math.random() * GROUND.cpuBottom[1] } };
   top.ground = bottom.ground = G;
   for (const f of [top, bottom]) { f.move.dur = Infinity; f.whiff = 0; f.actions[f.move.anim].timeScale = 0; }
   // A bell (or anything else that ends the move) stands each one up on their own.
@@ -2547,7 +2567,7 @@ function walkInCamera(f, dt) {
 // ends the CPU backs off and the barrier eases the bodies apart.
 // A knee, an elbow or an uppercut is close work (it steps in): while one is being thrown the barrier gives the clinch
 // gap, so it does not push back against the step-in lunge.
-const closeWork = f => !!f.move?.stepIn;
+const closeWork = f => (f.move?.stepIn ?? 0) >= STEP_IN; // the long step of knees, elbows and uppercuts, not the small one of a punch or kick
 function updateClinch(you, cpu, dt) {
   const was = simTime < clinchUntil;
   const d = you.root.position.distanceTo(cpu.root.position);
