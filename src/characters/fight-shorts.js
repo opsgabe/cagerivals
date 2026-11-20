@@ -1,6 +1,7 @@
 // Loose mid-thigh fight shorts, built to each body: a wide ribbed waistband with a small woven patch, a roomy seat,
-// two leg tubes with side slits at the hem, and piping along the hem and up the side seams. One skinned mesh on the
-// body's own skeleton, sized by scanning the (bulked) body's vertices in its bind pose.
+// two leg tubes with side slits at the hem, and piping along the hem and up the side seams. Sized by scanning the (bulked)
+// body's vertices in its bind pose, skinned to the body's own skeleton and kept off the legs by a small per-frame cloth
+// pass on the CPU (see clothMotion).
 import * as THREE from 'three';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -13,11 +14,16 @@ const CUT = {
   ease: { band: 0.009, seat: 0.03, crotch: 0.018, leg: 0.045, hem: 0.065 },
   slit: 0.075, slitWidth: 0.014, flap: 0.008, drape: 0.35, pipe: 0.0055, stripe: 0.006,
 };
+const ITERATIONS = 14, STRETCH = 1.2;               // rounds of cloth relaxation per pose; the longest an edge may get, in times its rest length
+const LIMB_SHARE = 0.5;                            // a body vertex counts towards a leg's radius with at least this much of its weight on that leg
+const MARGIN = 0.006, LIMB_STATIONS = 5;           // metres of cloth kept off a leg where there was that much at rest; radius stations along a leg
+const INSIDE = '#a8a8a8';                          // the cloth's inside: a shade darker than its outside
 const COLS = 32;                                   // around each leg (+1: the side seam is split for the slit)
 const ROWS = { band: 8, seat: 7, leg: 9 };
 const BAND_ROWS = ROWS.band + 2;                   // the lip and the band: these rows ride the pelvis and spine alone
 const ramp = s => smoothstep(s, 0, 1);              // how the thigh weight grows with the share of the distance down a column
 const MIN_RAMP = 12, HANDOVER = 0.9;                // fewest rows the thigh weight takes to ramp up, share of its final value that counts as handed over
+const LEG_BLEND = 0.12;                            // metres under the crotch over which the hip loop turns into two separate leg tubes
 const SPLIT_BLUR = 10;                              // passes feathering the crotch wall's left/right thigh split over the columns
 const EASE_ROWS = 9;                               // leg rows below the crotch over which the thigh weight finishes ramping up
 const CROTCH_EASE = 0.6;                           // share of the leg, from the crotch down, over which the crotch lets go
@@ -26,7 +32,7 @@ const A1 = 0.375, A2 = 0.625;                      // column share: lateral→fr
 // Bones by role: kit (Quaternius) names first, Mixamo driver names as the fallback.
 const NAMES = {
   pelvis: ['pelvis', 'Hips'], spine: ['spine_01', 'Spine'], thighL: ['thigh_l', 'LeftUpLeg'], thighR: ['thigh_r', 'RightUpLeg'],
-  calfL: ['calf_l', 'LeftLeg'], calfR: ['calf_r', 'RightLeg'], footL: ['foot_l', 'LeftFoot'], ballL: ['ball_l', 'LeftToeBase'],
+  calfL: ['calf_l', 'LeftLeg'], calfR: ['calf_r', 'RightLeg'], footL: ['foot_l', 'LeftFoot'], footR: ['foot_r', 'RightFoot'], ballL: ['ball_l', 'LeftToeBase'],
 };
 const boneName = b => b.name.replace(/^.*:/, '');
 const SHORTS_BONES = ['pelvis', 'spine', 'thighL', 'thighR'];
@@ -41,7 +47,7 @@ function rig({ bones, kitBones, body }) {
   const idx = {}, at = {};
   for (const [role, names] of Object.entries(NAMES)) {
     const i = names.map(n => byName.get(n)).find(i => i !== undefined);
-    if (i === undefined) { if (role !== 'ballL') throw new Error(`fight shorts: no ${role} bone`); continue; }
+    if (i === undefined) { if (role !== 'ballL' && role !== 'footR') throw new Error(`fight shorts: no ${role} bone`); continue; }
     idx[role] = i; at[role] = V().setFromMatrixPosition(skeleton.boneInverses[i].clone().invert());
   }
   return { skeleton, idx, at };
@@ -215,7 +221,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
       } else if (row.kind === 'seat') {
         hipPoint(a, THREE.MathUtils.lerp(yBand, yGus, row.t), p);
       } else {
-        const y = THREE.MathUtils.lerp(yGus, hemY, row.t), s = smoothstep(y, yGus, yGus - M(0.05));
+        const y = THREE.MathUtils.lerp(yGus, hemY, row.t), s = down(y, yGus, yGus - M(LEG_BLEND));
         hipPoint(a, y, tmp); legPoint(a, y, tmp2);
         p.lerpVectors(tmp, tmp2, s);
         if (near && y < yHem + M(CUT.slit)) {          // the slit's flaps stand off the thigh a touch
@@ -339,13 +345,13 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   share();
 
   // Both panels in one geometry: the right one is the left mirrored, with its thigh weights swapped.
-  const n = NR * NC, position = new Float32Array(n * 6), uvs = new Float32Array(n * 4), skinIndex = new Uint16Array(n * 8), skinWeight = new Float32Array(n * 8);
+  const n = NR * NC, nv = 2 * n, rest = new Float32Array(nv * 3), uvs = new Float32Array(nv * 2), skinIndex = new Uint16Array(nv * 4), skinWeight = new Float32Array(nv * 4);
   const bi = SHORTS_BONES.map(k => r.idx[k]);
   for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) {
     const o = side * n + i, p = tmp.copy(P[i]);
     if (side) p.x = -p.x;
     p.applyMatrix4(toWorld);
-    position.set([p.x, p.y, p.z], o * 3);
+    rest.set([p.x, p.y, p.z], o * 3);
     uvs.set([uv[i * 2] + side * 0.5, uv[i * 2 + 1]], o * 2);
     skinIndex.set(bi, o * 4);
     const w = W[i];
@@ -357,26 +363,12 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
     if (!side !== flip) index.push(a, b, d, b, e, d); else index.push(a, d, b, b, d, e);
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(rest.slice(), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nv * 3), 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
   geo.setIndex(index);
-  geo.computeVertexNormals();
-  // Smooth the seams: the side seam's two edges share a normal above the slit, the midline has no sideways tilt.
-  const nrm = geo.attributes.normal, nv = V(), nw = V();
-  for (let side = 0; side < 2; side++) for (let j = 0; j < NR; j++) {
-    const a = side * n + j * NC, b = a + COLS;
-    if (P[j * NC].distanceTo(P[j * NC + COLS]) < M(0.002)) {
-      nv.fromBufferAttribute(nrm, a).add(nw.fromBufferAttribute(nrm, b)).normalize();
-      nrm.setXYZ(a, nv.x, nv.y, nv.z); nrm.setXYZ(b, nv.x, nv.y, nv.z);
-    }
-    for (const c of seams) if (P[j * NC + c].x < M(0.001)) {
-      nv.fromBufferAttribute(nrm, side * n + j * NC + c).applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame.toLocal));
-      nv.x = 0; nv.normalize().applyMatrix3(new THREE.Matrix3().setFromMatrix4(toWorld));
-      nrm.setXYZ(side * n + j * NC + c, nv.x, nv.y, nv.z);
-    }
-  }
 
   const trimHex = trim ?? (new THREE.Color(color).getHSL({}).l > 0.5 ? '#161616' : '#f2f2f2');
   const hem = Array.from({ length: NC }, (_, c) => [us[c], vOf(NR - 1, P[(NR - 1) * NC + c].y)]);
@@ -384,29 +376,198 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   const mat = new THREE.MeshPhysicalMaterial({
     map, roughness: 0.8, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.2),
   });
-  // The inside of the cloth: its own flat, darker shade, not the outside lit from within (near black on light colours).
-  const inMat = new THREE.MeshBasicMaterial({ map, color: '#5c5c5c', side: THREE.BackSide });
-  const mesh = new THREE.SkinnedMesh(geo, mat), inside = new THREE.SkinnedMesh(geo, inMat);
+  // The inside of the cloth: the same cloth, lit like the outside but a shade darker (it is in the shade of the outside), and
+  // pushed a little back in depth, so where two layers meet (the legs' inner walls) the outside always wins.
+  const inMat = new THREE.MeshLambertMaterial({ map, color: INSIDE, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  const mesh = new THREE.Mesh(geo, mat), inside = new THREE.Mesh(geo, inMat);
   mesh.name = 'fight-shorts'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
   inside.name = 'fight-shorts-inside'; inside.frustumCulled = false;
-  mesh.bind(r.skeleton, new THREE.Matrix4());       // vertices are in bind space already
-  inside.bind(r.skeleton, new THREE.Matrix4());
+  // The cloth is skinned and pushed off the legs on the CPU, in world coordinates: the meshes ignore their parents' transforms.
+  for (const m of [mesh, inside]) { m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.matrixWorld.identity(); }
   const group = new THREE.Group(); group.name = 'fight-shorts'; group.add(mesh, inside);
   mesh.userData = { NR, NC, bandRows: BAND_ROWS, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(0.025), v => {
     const l = legAt(v.y);                           // the slits leave the side of the thigh open
     return v.y < yHem + M(CUT.slit + 0.02) && Math.abs(Math.atan2(v.z - l.cz, Math.abs(v.x) - l.cx)) < 0.7;
   }) };
 
+  // The cloth's motion: skin it to the bones, keep it from stretching far, and hold it off the legs.
+  const cloth = clothMotion({ geo, rest, index, NR, NC, bandRows: BAND_ROWS, skeleton: r.skeleton, bi, seams, limbs: body ? limbsOf(body, r, unit) : [], unit });
+  // It moves with the frame's matrix update, after the bones' (the group is added to the body's object after them), so it
+  // is ready before the renderer uploads the vertices: a render hook would show the cloth one frame late.
+  const updateMatrixWorld = group.updateMatrixWorld;
+  group.updateMatrixWorld = function (force) { updateMatrixWorld.call(this, force); cloth.update(); };
+
   // Tuck the body in under the cloth so skin can't push through it in deep hip bends.
   const restore = tuck && body ? tuckBody(body, r, frame, { yTop: yBand, yLow: yHem + M(CUT.slit) + M(0.03), depth: M(0.012) }) : null;
+  cloth.update(true);
   return {
     group, mesh, triangles: index.length / 3,
-    update() { if (body) mesh.visible = inside.visible = body.visible; },
+    update(force) { if (body) mesh.visible = inside.visible = body.visible; cloth.update(force === true); },
     dispose() {
       group.removeFromParent(); geo.dispose(); mat.dispose(); inMat.dispose(); map.dispose();
       if (restore) restore();
     },
   };
+}
+
+// The legs as tapered capsules (hip to knee, knee to ankle), with the body's own radius at five stations along each,
+// in the bind pose (bind units). The cloth is kept outside them.
+function limbsOf(body, r, unit) {
+  const out = [], specs = [['thighL', 'calfL'], ['thighR', 'calfR'], ['calfL', 'footL'], ['calfR', 'footR']];
+  const g = body.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, v = V(), q = V();
+  const share = (i, bone) => { let w = 0; for (let j = 0; j < 4; j++) if (si.getComponent(i, j) === bone) w += sw.getComponent(i, j); return w; };
+  for (const [from, to] of specs) {
+    if (r.idx[from] === undefined || r.idx[to] === undefined) continue;
+    const a = r.at[from], b = r.at[to], ab = b.clone().sub(a), len2 = ab.lengthSq(), rad = new Float32Array(LIMB_STATIONS);
+    for (let i = 0; i < pos.count; i++) {
+      if (share(i, r.idx[from]) < LIMB_SHARE) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(body.bindMatrix);
+      const t = v.clone().sub(a).dot(ab) / len2;
+      if (t < -0.1 || t > 1.1) continue;
+      const tc = THREE.MathUtils.clamp(t, 0, 1), k = Math.round(tc * (LIMB_STATIONS - 1));
+      rad[k] = Math.max(rad[k], v.distanceTo(q.copy(a).addScaledVector(ab, tc)));
+    }
+    for (let k = 0; k < LIMB_STATIONS; k++) if (!rad[k]) { let m = 1; while (m < LIMB_STATIONS && !rad[k - m] && !rad[k + m]) m++; rad[k] = rad[k + m] || rad[k - m] || 0.05 * unit; }
+    out.push({ bone: r.idx[from], end: r.idx[to], a, b, rad });
+  }
+  return out;
+}
+
+// Signed distance from (x, y, z) to a tapered capsule: axis a + ab * t, round caps, radius rad[] at evenly spaced stations.
+// Leaves the unit vector away from the axis in HIT.
+const HIT = { nx: 0, ny: 0, nz: 0 };
+function clearance(x, y, z, a, ab, len2, rad) {
+  const t = ((x - a.x) * ab.x + (y - a.y) * ab.y + (z - a.z) * ab.z) / len2, tc = t < 0 ? 0 : t > 1 ? 1 : t;
+  const dx = x - (a.x + ab.x * tc), dy = y - (a.y + ab.y * tc), dz = z - (a.z + ab.z * tc), d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const f = tc * (rad.length - 1), lo = Math.min(rad.length - 2, Math.floor(f)), rr = rad[lo] + (rad[lo + 1] - rad[lo]) * (f - lo);
+  HIT.nx = d > 1e-9 ? dx / d : 0; HIT.ny = d > 1e-9 ? dy / d : 0; HIT.nz = d > 1e-9 ? dz / d : 0;
+  return d - rr;
+}
+
+// Per frame: skin the cloth to the bones (on the CPU, in world coordinates), then a few rounds of
+//   - stretch limits: no edge longer than STRETCH times its rest length (the band is held; welded vertices move as one),
+//   - collision: no vertex (below the band) closer to a leg than it was in the bind pose, or than a small margin, whichever is less.
+// Nothing carries over between frames: the cloth is a function of the pose, so it cannot jitter or drift.
+function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, limbs, unit }) {
+  const nv = rest.length / 3, n = NR * NC, pos = geo.attributes.position, nrm = geo.attributes.normal;
+  const sw = geo.attributes.skinWeight.array, scale = 1 / unit;                // scale: bind units to metres
+  const X = new Float32Array(nv * 3), S = new Float32Array(nv * 3), fixed = new Uint8Array(nv);
+  // the band does not give way to a leg (the thigh passes in front of it); everything below it does
+  const yield_ = new Float32Array(nv);
+  for (let i = 0; i < nv; i++) { const row = Math.floor((i % n) / NC); fixed[i] = row < bandRows ? 1 : 0; yield_[i] = row < bandRows ? 0 : 1; }
+  // edges (every triangle's), with their rest lengths in metres
+  const seen = new Set(), ea = [], eb = [], el = [];
+  for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = index[t + k], b = index[t + (k + 1) % 3], key = a < b ? a * nv + b : b * nv + a;
+    if (seen.has(key)) continue;
+    seen.add(key); ea.push(a); eb.push(b);
+    el.push(Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]) * scale);
+  }
+  const ne = ea.length;
+  // welded vertices: the same place and the same weights (the side seam's two edges, the seat's midline wall)
+  const cell = 0.0015 * unit, grid = new Map(), parent = Int32Array.from({ length: nv }, (_, i) => i);
+  const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const gk = (x, y, z) => `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+  for (let i = 0; i < nv; i++) {
+    const x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (const j of grid.get(gk(x + dx * cell, y + dy * cell, z + dz * cell)) ?? []) {
+      if (Math.hypot(rest[j * 3] - x, rest[j * 3 + 1] - y, rest[j * 3 + 2] - z) > cell) continue;
+      if ([0, 1, 2, 3].every(k => Math.abs(sw[j * 4 + k] - sw[i * 4 + k]) < 0.02)) parent[find(i)] = find(j);
+    }
+    const k = gk(x, y, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i);
+  }
+  const byRoot = new Map();
+  for (let i = 0; i < nv; i++) { const k = find(i); if (!byRoot.has(k)) byRoot.set(k, []); byRoot.get(k).push(i); }
+  const welds = [...byRoot.values()].filter(g => g.length > 1);
+  const alike = welds.flatMap(g => [g.filter(i => i < n), g.filter(i => i >= n)]).filter(g => g.length > 1);   // within one panel: they share a normal
+  // collision: each limb's clearance to the cloth in the bind pose, per vertex (kept at least, up to the margin), in metres
+  const caps = limbs.map(l => {
+    const ab = l.b.clone().sub(l.a), len2 = ab.lengthSq(), lim = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) lim[i] = Math.min(MARGIN * unit, clearance(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2], l.a, ab, len2, l.rad)) * scale;
+    return { l, lim, rad: l.rad.map(x => x * scale), a: V(), b: V(), ab: V(), c: V(), len2: 1, reach2: 1 };
+  });
+  // the normals: area weighted, except that where the crotch wall meets the front and the back, the wall's triangles stay out
+  // of the corner's normal, so the shading runs on round the corner (the wall is flat, on the midline)
+  const skip = new Uint8Array(index.length);
+  for (let t = 0; t < index.length; t++) {
+    const c = (index[t] % n) % NC, quadCol = Math.floor(t / 6) % COLS;
+    if ((c === seams[0] && quadCol === seams[0]) || (c === seams[1] && quadCol === seams[1] - 1)) skip[t] = 1;
+  }
+  const watch = [...bi, ...limbs.flatMap(l => [l.bone, l.end])].map(i => skeleton.bones[i]), key = new Float32Array(watch.length * 16);
+  const M = bi.map(() => new THREE.Matrix4()), me = M.map(m => m.elements);
+  let first = true;
+  function update(force) {
+    let same = force !== true && !first;
+    for (let b = 0; b < watch.length; b++) {
+      const el = watch[b].matrixWorld.elements;
+      for (let k = 0; k < 16; k++) if (key[b * 16 + k] !== el[k]) { same = false; key[b * 16 + k] = el[k]; }
+    }
+    if (same) return;
+    first = false;
+    for (let k = 0; k < bi.length; k++) M[k].multiplyMatrices(skeleton.bones[bi[k]].matrixWorld, skeleton.boneInverses[bi[k]]);
+    for (let i = 0; i < nv; i++) {
+      let x = 0, y = 0, z = 0;
+      const px = rest[i * 3], py = rest[i * 3 + 1], pz = rest[i * 3 + 2];
+      for (let k = 0; k < 4; k++) {
+        const w = sw[i * 4 + k], m = me[k];
+        if (w < 1e-6) continue;
+        x += w * (m[0] * px + m[4] * py + m[8] * pz + m[12]); y += w * (m[1] * px + m[5] * py + m[9] * pz + m[13]); z += w * (m[2] * px + m[6] * py + m[10] * pz + m[14]);
+      }
+      X[i * 3] = S[i * 3] = x; X[i * 3 + 1] = S[i * 3 + 1] = y; X[i * 3 + 2] = S[i * 3 + 2] = z;
+    }
+    for (const c of caps) {
+      c.a.setFromMatrixPosition(skeleton.bones[c.l.bone].matrixWorld); c.b.setFromMatrixPosition(skeleton.bones[c.l.end].matrixWorld);
+      c.ab.subVectors(c.b, c.a); c.len2 = c.ab.lengthSq(); c.c.addVectors(c.a, c.b).multiplyScalar(0.5);
+      c.reach2 = (Math.sqrt(c.len2) / 2 + Math.max(...c.rad) + MARGIN + 0.02) ** 2;
+    }
+    for (let it = 0; it < ITERATIONS; it++) {
+      for (let k = 0; k < ne; k++) {
+        const a = ea[k] * 3, b = eb[k] * 3, max = el[k] * STRETCH;
+        const dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (l <= max) continue;
+        const wa = fixed[ea[k]] ? 0 : 1, wb = fixed[eb[k]] ? 0 : 1;
+        if (wa + wb === 0) continue;
+        const f = (l - max) / l / (wa + wb);
+        X[a] += dx * f * wa; X[a + 1] += dy * f * wa; X[a + 2] += dz * f * wa;
+        X[b] -= dx * f * wb; X[b + 1] -= dy * f * wb; X[b + 2] -= dz * f * wb;
+      }
+      for (const g of welds) {                     // welded vertices move as one, each keeping its own small offset from the others
+        let x = 0, y = 0, z = 0, sx = 0, sy = 0, sz = 0;
+        for (const i of g) { x += X[i * 3]; y += X[i * 3 + 1]; z += X[i * 3 + 2]; sx += S[i * 3]; sy += S[i * 3 + 1]; sz += S[i * 3 + 2]; }
+        x = (x - sx) / g.length; y = (y - sy) / g.length; z = (z - sz) / g.length;
+        for (const i of g) { X[i * 3] = S[i * 3] + x; X[i * 3 + 1] = S[i * 3 + 1] + y; X[i * 3 + 2] = S[i * 3 + 2] + z; }
+      }
+      for (const c of caps) for (let i = 0; i < nv; i++) {
+        if (!yield_[i]) continue;                  // the band stays round the waist, the thigh passes in front of it
+        const x = X[i * 3], y = X[i * 3 + 1], z = X[i * 3 + 2];
+        if ((x - c.c.x) ** 2 + (y - c.c.y) ** 2 + (z - c.c.z) ** 2 > c.reach2) continue;
+        const s = clearance(x, y, z, c.a, c.ab, c.len2, c.rad), push = c.lim[i] - s;
+        if (push > 0) { X[i * 3] += HIT.nx * push; X[i * 3 + 1] += HIT.ny * push; X[i * 3 + 2] += HIT.nz * push; }
+      }
+    }
+    pos.array.set(X); pos.needsUpdate = true;
+    normals();
+  }
+  function normals() {
+    const N = nrm.array; N.fill(0);
+    const a = V(), b = V(), c = V();
+    for (let t = 0; t < index.length; t += 3) {
+      a.fromArray(X, index[t] * 3); b.fromArray(X, index[t + 1] * 3).sub(a); c.fromArray(X, index[t + 2] * 3).sub(a);
+      b.cross(c);                                                       // twice the area, along the face normal
+      for (let k = 0; k < 3; k++) if (!skip[t + k]) { const o = index[t + k] * 3; N[o] += b.x; N[o + 1] += b.y; N[o + 2] += b.z; }
+    }
+    for (const g of alike) {
+      let x = 0, y = 0, z = 0;
+      for (const i of g) { x += N[i * 3]; y += N[i * 3 + 1]; z += N[i * 3 + 2]; }
+      for (const i of g) { N[i * 3] = x; N[i * 3 + 1] = y; N[i * 3 + 2] = z; }
+    }
+    for (let i = 0; i < nv; i++) {
+      const l = Math.sqrt(N[i * 3] * N[i * 3] + N[i * 3 + 1] * N[i * 3 + 1] + N[i * 3 + 2] * N[i * 3 + 2]) || 1;
+      N[i * 3] /= l; N[i * 3 + 1] /= l; N[i * 3 + 2] /= l;
+    }
+    nrm.needsUpdate = true;
+  }
+  return { update };
 }
 
 // Which body vertices the shorts cover (for tests).

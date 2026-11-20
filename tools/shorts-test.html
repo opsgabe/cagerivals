@@ -158,7 +158,8 @@ function poke({ size = 320, dist = 1.6, show = null } = {}) {   // show: leave v
   body.material = new THREE.MeshBasicMaterial({ vertexColors: true });
   shorts.mesh.material = new THREE.MeshBasicMaterial({ color: '#0000ff', side: THREE.DoubleSide });
   scene.background = new THREE.Color('#000'); scene.environment = null; renderer.toneMapping = THREE.NoToneMapping;
-  const { NR, NC } = shorts.mesh.userData, ring = [], at = i => shorts.mesh.getVertexPosition(i, V()).applyMatrix4(shorts.mesh.matrixWorld);
+  shorts.update();                                // the cloth is kept in world coordinates, skinned on the CPU
+  const { NR, NC } = shorts.mesh.userData, ring = [], pa = shorts.mesh.geometry.attributes.position, at = i => V().fromBufferAttribute(pa, i);
   for (let side = 0; side < 2; side++) for (const j of [0, NR - 1]) {
     const loop = Array.from({ length: NC }, (_, c) => at(side * NR * NC + j * NC + c)), mid = loop.reduce((a, p) => a.add(p), V()).multiplyScalar(1 / NC);
     for (let c = 0; c < NC - 1; c++) ring.push(mid, loop[c], loop[c + 1]);

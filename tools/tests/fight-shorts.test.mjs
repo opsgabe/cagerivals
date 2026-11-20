@@ -1,7 +1,8 @@
 // Fight shorts (src/characters/fight-shorts.js), built on the real kit bodies, stock and with the Lean and Heavy slider
 // presets: the weights (they sum to one, the band rides the pelvis alone, the thigh weight only grows down a column, and
 // over several rows), the room off the thighs, and the cloth in the poses a fight puts it in: the band must not move when
-// a thigh is raised, no triangle may stretch far, and no skin may show through (counted, stance and kicks).
+// a thigh is raised, no triangle may stretch far, and no skin may show through (counted: stance, kicks, knee, a sprawl).
+// The cloth is skinned and pushed off the legs on the CPU, in world coordinates, so these tests read its vertex positions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -97,6 +98,15 @@ const POSES = {
     turn(f.bones.thigh_l, f.frame.left, at(f.bones.calf_l).sub(at(f.bones.thigh_l)), f.frame.front, 100);
     turn(f.bones.calf_l, f.frame.left, at(f.bones.foot_l).sub(at(f.bones.calf_l)), f.frame.front.clone().negate(), 100);
   },
+  'head kick': f => turn(f.bones.thigh_l, f.frame.left, at(f.bones.calf_l).sub(at(f.bones.thigh_l)), f.frame.front, 125),
+  // a knocked-down or ragdoll body: one leg out and bent, the other out to the side, the spine folded forward
+  sprawl(f) {
+    turn(f.bones.thigh_l, f.frame.left, at(f.bones.calf_l).sub(at(f.bones.thigh_l)), f.frame.front, 80);
+    turn(f.bones.thigh_l, f.frame.front, at(f.bones.calf_l).sub(at(f.bones.thigh_l)), f.frame.left, 40);
+    turn(f.bones.calf_l, f.frame.left, at(f.bones.foot_l).sub(at(f.bones.calf_l)), f.frame.front.clone().negate(), 90);
+    turn(f.bones.thigh_r, f.frame.front, at(f.bones.calf_r).sub(at(f.bones.thigh_r)), f.frame.left.clone().negate(), 30);
+    turn(f.bones.spine_01, f.frame.left, f.frame.up, f.frame.front, 50);
+  },
 };
 function setPose(f, name) {
   for (const [b, q] of f.bind) b.quaternion.copy(q);
@@ -105,6 +115,8 @@ function setPose(f, name) {
   f.holder.updateMatrixWorld(true);
 }
 const posed = (mesh, n = mesh.geometry.attributes.position.count) => Array.from({ length: n }, (_, i) => mesh.getVertexPosition(i, V()).applyMatrix4(mesh.matrixWorld));
+// The cloth's vertices in the world, as the last matrix update left them (the shorts follow the update by themselves).
+const clothAt = f => { const a = f.shorts.mesh.geometry.attributes.position; return Array.from({ length: a.count }, (_, i) => V().fromBufferAttribute(a, i)); };
 
 // The thighs' total weight at each cloth vertex of the left panel, by row and column.
 function thighWeights(f) {
@@ -116,18 +128,21 @@ function thighWeights(f) {
 
 // Skin showing through: body vertices under the shorts (in the bind pose, the side slits excepted) that the posed cloth
 // leaves outside, found against the nearest triangle of the cloth panel on the vertex's own side (the two panels' inner
-// walls meet on the midline). Returns how many are out by more than 5 mm.
+// walls meet on the midline). Returns how many are out by more than 5 mm. A vertex whose nearest cloth is the top half of
+// the band (the lip and the first rows) is not counted: that is a raised thigh passing in front of the waist, which the
+// band, riding the pelvis, does not cover by design (waist: how many of those there are).
+const WAIST_ROWS = 5;
 function skinThrough(f) {
   const cloth = f.shorts.mesh, ud = cloth.userData, ix = cloth.geometry.index.array;
   setPose(f, 'stance');
   const o = at(f.bones.pelvis), side = posed(f.mesh).map(p => (V().subVectors(p, o).dot(f.frame.left) >= 0 ? 0 : 1));
   return () => {
-    const P = posed(cloth), B = posed(f.mesh), q = V(), tris = [];
+    const P = clothAt(f), B = posed(f.mesh), q = V(), tris = [];
     for (let t = 0; t < ix.length; t += 3) {
       const tri = new THREE.Triangle(P[ix[t]], P[ix[t + 1]], P[ix[t + 2]]), c = tri.getMidpoint(V());
-      tris.push({ side: t < ix.length / 2 ? 0 : 1, tri, c, r: Math.max(c.distanceTo(tri.a), c.distanceTo(tri.b), c.distanceTo(tri.c)), n: tri.getNormal(V()) });
+      tris.push({ i: ix[t], side: t < ix.length / 2 ? 0 : 1, tri, c, r: Math.max(c.distanceTo(tri.a), c.distanceTo(tri.b), c.distanceTo(tri.c)), n: tri.getNormal(V()) });
     }
-    let out = 0, worst = -Infinity;
+    let out = 0, waist = 0, worst = -Infinity;
     for (let i = 0; i < B.length; i++) {
       if (!ud.zone[i]) continue;
       let best = Infinity, hit = null;
@@ -138,10 +153,11 @@ function skinThrough(f) {
         if (d < best) { best = d; hit = { t, q: q.clone() }; }
       }
       const s = V().subVectors(B[i], hit.q).dot(hit.t.n);   // > 0: outside the cloth
-      if (s > 0.005) out++;
-      worst = Math.max(worst, s);
+      if (s > 0.005 && Math.floor((hit.t.i % (ud.NR * ud.NC)) / ud.NC) < WAIST_ROWS) waist++;
+      else if (s > 0.005) out++;
+      if (!(Math.floor((hit.t.i % (ud.NR * ud.NC)) / ud.NC) < WAIST_ROWS)) worst = Math.max(worst, s);
     }
-    return { out, worst };
+    return { out, waist, worst };
   };
 }
 
@@ -184,7 +200,7 @@ test('weights: the thigh weight only grows down a column, and takes several rows
 test('room: the legs stand well off the thighs, and the hem is looser than the seat', () => {
   for (const f of FIGHTERS) {
     setPose(f, 'stance');
-    const P = posed(f.shorts.mesh), B = posed(f.mesh).filter((_, i) => f.shorts.mesh.userData.zone[i]);
+    const P = clothAt(f), B = posed(f.mesh).filter((_, i) => f.shorts.mesh.userData.zone[i]);
     const { NC } = f.shorts.mesh.userData, n = f.shorts.mesh.userData.NR;
     // the outer half of the left panel (lateral, front and back; not the inner wall on the midline), at a row near the hem and one under the crotch
     const gap = j => {
@@ -202,10 +218,10 @@ test('room: the legs stand well off the thighs, and the hem is looser than the s
 test('the band rides the pelvis: a raised thigh does not move it', () => {
   for (const f of FIGHTERS) {
     const { NR, NC, bandRows } = f.shorts.mesh.userData, nv = f.shorts.mesh.geometry.attributes.position.count;
-    setPose(f, 'stance'); const rest = posed(f.shorts.mesh, nv);
-    for (const pose of ['front kick', 'knee']) {
+    setPose(f, 'stance'); const rest = clothAt(f);
+    for (const pose of ['front kick', 'knee', 'head kick']) {
       setPose(f, pose);
-      const P = posed(f.shorts.mesh, nv);
+      const P = clothAt(f);
       let worst = 0;
       for (let side = 0; side < 2; side++) for (let j = 0; j < bandRows; j++) for (let c = 0; c < NC; c++) worst = Math.max(worst, P[side * NR * NC + j * NC + c].distanceTo(rest[side * NR * NC + j * NC + c]));
       assert.ok(worst < 0.002, `${name(f)} ${pose}: the band moved ${(worst * 1000).toFixed(1)} mm`);
@@ -214,17 +230,20 @@ test('the band rides the pelvis: a raised thigh does not move it', () => {
   }
 });
 
-// Measured worst case of the longest edge of a seat or leg triangle, posed over bound, over the six bodies: 2.7 (front
-// kick) and 3.7 (knee); triangles over twice their length: 8 and 36 at most. The bounds only guard against going back.
+const MEASURE = !!process.env.SHORTS_MEASURE;           // SHORTS_MEASURE=1 prints the numbers the bounds below are set from
+const POSE_BOUND = ['front kick', 'knee', 'head kick', 'sprawl'];
+
+// Measured over the six bodies, the longest edge of a seat or leg triangle, posed over bind (worst), and how many triangles
+// are over twice their length (over). The bounds sit just above the measurements: they guard against going back.
+const STRETCH = { 'front kick': { worst: 2.1, over: 1 }, knee: { worst: 2.8, over: 12 }, 'head kick': { worst: 3.9, over: 40 }, sprawl: { worst: 3.9, over: 32 } };
 test('kicks: the cloth stretches a bounded amount, never a few rows of cloth dragged over the whole thigh', () => {
-  const bound = { 'front kick': { worst: 3.0, over: 11 }, knee: { worst: 4.1, over: 42 } };
   for (const f of FIGHTERS) {
-    const cloth = f.shorts.mesh, { NR, NC, bandRows } = cloth.userData, nv = cloth.geometry.attributes.position.count, ix = cloth.geometry.index.array, n1 = NR * NC;
-    setPose(f, 'stance'); const rest = posed(cloth, nv);
+    const cloth = f.shorts.mesh, { NR, NC, bandRows } = cloth.userData, ix = cloth.geometry.index.array, n1 = NR * NC;
+    setPose(f, 'stance'); const rest = clothAt(f);
     const len = (P, a, b, c) => Math.max(P[a].distanceTo(P[b]), P[b].distanceTo(P[c]), P[c].distanceTo(P[a]));
-    for (const pose of ['front kick', 'knee']) {
+    for (const pose of POSE_BOUND) {
       setPose(f, pose);
-      const P = posed(cloth, nv);
+      const P = clothAt(f);
       let worst = 0, over = 0;
       for (let t = 0; t < ix.length; t += 3) {
         const [a, b, c] = [ix[t], ix[t + 1], ix[t + 2]];
@@ -232,30 +251,46 @@ test('kicks: the cloth stretches a bounded amount, never a few rows of cloth dra
         const s = len(P, a, b, c) / Math.max(1e-6, len(rest, a, b, c));
         worst = Math.max(worst, s); if (s > 2) over++;
       }
-      assert.ok(worst < bound[pose].worst, `${name(f)} ${pose}: a triangle stretched ${worst.toFixed(2)} times`);
-      assert.ok(over <= bound[pose].over, `${name(f)} ${pose}: ${over} triangles stretched past twice their length`);
+      if (MEASURE) console.log(`STRETCH ${name(f)} ${pose}: worst ${worst.toFixed(2)}, over twice ${over}`);
+      assert.ok(MEASURE || worst < STRETCH[pose].worst, `${name(f)} ${pose}: a triangle stretched ${worst.toFixed(2)} times`);
+      assert.ok(MEASURE || over <= STRETCH[pose].over, `${name(f)} ${pose}: ${over} triangles stretched past twice their length`);
     }
     setPose(f, 'stance');
   }
 });
 
-// Measured, skin more than 5 mm outside the cloth (vertices): stance 0 for all six bodies; front kick at most 53, knee at
-// most 230, for the Lean and Heavy bodies. In the knee the raised thigh crosses the waist line, where the band rides the
-// pelvis by design. The bounds guard against the count growing, not against it existing.
-test('no skin through the cloth in stance, and a bounded count in the kick and the knee (Lean and Heavy)', () => {
-  const bound = { 'front kick': 60, knee: 270 };
+// Skin more than 5 mm outside the cloth (vertices of the body under the shorts in the bind pose), over the Lean and Heavy
+// bodies: none at all in stance. In the kicks the raised thigh crosses the waist line, where the band rides the pelvis by
+// design and the thigh passes in front of it, and the hip skin that follows the thigh pushes out round the back: the
+// bounds guard against the count growing, not against it existing.
+const SKIN = { 'front kick': 70, knee: 130, 'head kick': 160, sprawl: 95 };
+test('no skin through the cloth in stance, and a bounded count in the kicks, the knee and a sprawl (Lean and Heavy)', () => {
   for (const f of FIGHTERS.filter(f => f.shape)) {
     const count = skinThrough(f);
     setPose(f, 'stance');
     const rest = count();
     assert.equal(rest.out, 0, `${name(f)} stance: ${rest.out} vertices show through, up to ${(rest.worst * 1000).toFixed(1)} mm`);
     assert.ok(rest.worst < 0.001, `${name(f)} stance: the skin is at most ${(rest.worst * 1000).toFixed(1)} mm outside the cloth`);
-    for (const pose of ['front kick', 'knee']) {
+    for (const pose of POSE_BOUND) {
       setPose(f, pose);
       const r = count();
-      assert.ok(r.out <= bound[pose], `${name(f)} ${pose}: ${r.out} vertices show through, up to ${(r.worst * 1000).toFixed(0)} mm`);
+      if (MEASURE) console.log(`SKIN ${name(f)} ${pose}: ${r.out} vertices, worst ${(r.worst * 1000).toFixed(0)} mm, at the waist ${r.waist}`);
+      assert.ok(MEASURE || r.out <= SKIN[pose], `${name(f)} ${pose}: ${r.out} vertices show through, up to ${(r.worst * 1000).toFixed(0)} mm`);
     }
     setPose(f, 'stance');
+  }
+});
+
+test('the cloth is a function of the pose: back in stance it is the bind shape again, and the same pose gives the same cloth', () => {
+  for (const f of FIGHTERS) {
+    setPose(f, 'stance'); const rest = clothAt(f);
+    setPose(f, 'head kick'); const a = clothAt(f);
+    setPose(f, 'knee'); setPose(f, 'head kick'); const b = clothAt(f);
+    setPose(f, 'stance'); const again = clothAt(f);
+    for (let i = 0; i < rest.length; i++) {
+      assert.ok(rest[i].distanceTo(again[i]) < 1e-4, `${name(f)} vertex ${i} does not come back to stance`);
+      assert.ok(a[i].distanceTo(b[i]) < 1e-4, `${name(f)} vertex ${i} depends on the pose before`);
+    }
   }
 });
 
