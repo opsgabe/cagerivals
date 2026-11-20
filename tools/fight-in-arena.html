@@ -61,6 +61,7 @@ import { createLighting } from '../src/arena/lighting.js';
 import { createPostFx } from '../src/arena/post-fx.js';
 import { chooseTier } from '../src/quality.js';
 import { createFight, DEFAULT_FIGHTERS, ROSTER } from '../src/gameplay/fight.js';
+import { createPeerTransport } from '../src/gameplay/net-transport.js';
 
 const params = new URLSearchParams(location.search);
 // Anything that breaks the game shows on screen (not just in the console), so a black screen says why.
@@ -133,7 +134,16 @@ function showMenu() {
 $('fight').onclick = async () => {
   const btn = $('fight');
   btn.disabled = true; btn.textContent = 'LOADING...';
-  fight = createFight({ scene, arena, camera, fighters: [read(0), read(1)] });
+  // ?net=host&room=ABC346 on one machine and ?net=guest&room=ABC346 on the other: an online fight between two
+  // browsers (the host runs it, the guest controls the blue corner). Both menus must have the same fighters picked.
+  let net = null;
+  if (params.get('net')) {
+    btn.textContent = 'CONNECTING...';
+    try { net = await createPeerTransport({ signalUrl: '/api/signal', room: params.get('room') ?? 'ABC346', role: params.get('net'), timeoutMs: 120000 }).ready; }
+    catch (err) { fail(err.message); btn.disabled = false; btn.textContent = 'FIGHT'; return; }
+    window.gameNet = net;
+  }
+  fight = createFight({ scene, arena, camera, fighters: [read(0), read(1)], net });
   fight.onEvent(e => { msg.innerHTML = e.text ? `${e.text}<small>${e.sub}</small>` : ''; });
   while (fight && fight.getState().phase === 'loading') await new Promise(r => setTimeout(r, 100));
   btn.disabled = false; btn.textContent = 'FIGHT';
