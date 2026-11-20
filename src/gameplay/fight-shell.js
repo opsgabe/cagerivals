@@ -20,7 +20,7 @@ export const controls = [
   { keys: ['R'], action: 'Uppercut (Shift: overhand, V: knee, S: liver hook)' },
   { keys: ['F'], action: 'Body kick (W: front kick, D: head kick, A: thigh kick, S: calf kick, Shift: spinning kick, V: lead knee)' },
   { keys: ['C'], action: 'Takedown' },
-  { keys: ['Q', 'E', 'R'], action: "During the opponent's wind-up: read it and counter (slip, duck or lean, then return fire)" },
+  { keys: ['X', 'Q', 'E', 'R'], action: "Hold X and tap a punch key during the opponent's wind-up: read it and counter (slip, duck or lean, then return fire)" },
   { keys: ['Space'], action: 'Hold to guard, tap to parry; mash to get up when knocked down; skips the walk-in' },
   { keys: ['Space', 'A'], action: 'Slip left (D: right, S: pull back, W: duck, F: check a leg kick)' },
   { keys: ['Space', 'Q'], action: 'Strike from the guard (E and R too; the guard drops for the strike, then comes back)' },

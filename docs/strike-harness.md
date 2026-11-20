@@ -80,6 +80,16 @@ All additive and off by default:
 
 The fight contract (`createFight` and its return value) is untouched.
 
+## After the strike input fixes
+
+`node tools/strike-harness.mjs --compare before.jsonl after.jsonl` puts two runs of the same grid and seed side by side (results,
+reasons, second presses lost, refusals without a message). The fight now also reports `notice` (the on-screen message a refusal
+gave, `shown: false` when the rate limit kept a repeat quiet) and `trade` (a strike past its hit time that took a hit and finished).
+`queued` and `queue-drop` carry a `cause` (`busy`, `opponent_getting_up`, `cooldown`, `stamina`). Rows gain `message` (what the
+player was told, or `rate_limited`) and `traded`. A press that waited out a cooldown or low stamina is `NO_START:cooldown` or
+`NO_START:stamina`; `buffer_expired` is now only a press that waited for a busy fighter for 1.5 s. `became_counter` needs the
+counter key (X) held, which the grid does not do.
+
 ## Probes
 
 `--probes` runs the cases the grid cannot see by itself: cooldown re-presses, stamina and Shift, key chords, key repeat, the break,

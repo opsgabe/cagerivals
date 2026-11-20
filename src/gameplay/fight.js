@@ -682,13 +682,15 @@ function refundStrike(f) {
 }
 // dir: left / right (slip), back (pull back), down (duck).
 function startDodge(f, dir) {
-  if (busy(f) || f.down || !spend(f, COST.dodge)) return;
+  if (busy(f) || f.down) return;
+  if (!spend(f, COST.dodge)) return denied(f, 'dodge');
   f.dodge = { dir, t: 0 };
   sfx.whiff();
 }
 // Kick check: lift the lead shin so a low kick lands on bone instead of the thigh.
 function startCheck(f) {
-  if (busy(f) || f.down || !ready(f, 'check') || !spend(f, COST.check)) return;
+  if (busy(f) || f.down) return;
+  if (!ready(f, 'check') || !spend(f, COST.check)) return denied(f, 'check');
   useCooldown(f, 'check');
   f.check = { t: 0 };
 }
@@ -700,11 +702,11 @@ function startParry(f) {
 }
 
 // ---------- Counters ----------
-// The defender reads the incoming strike while it winds up (press a punch key during the opponent's
-// wind-up; the CPU does it on its own sometimes). The game knows the strike and when it will land, so it
+// The defender reads the incoming strike while it winds up (hold X and press a punch key during the
+// opponent's wind-up; the CPU does it on its own sometimes). The game knows the strike and when it will land, so it
 // times a matching defence to be at its deepest at that exact moment, and then fires the return shot
 // from the slipped position while the attacker is still extended. The attacker's strike misses.
-const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, keys: ['KeyQ', 'KeyE', 'KeyR'] };
+const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, keys: ['KeyQ', 'KeyE', 'KeyR'], modifier: 'KeyX' };
 function counterFor(mv) {
   if (!mv?.dmg || mv.target === 'leg') return null; // leg kicks are checked, not countered
   if (mv.anim === 'jab') return { dodge: 'right', strike: 'cross' };            // slip outside the jab, cross
@@ -722,16 +724,22 @@ function startCounter(f, opp) {
   const left = mv.hit - opp.t;
   if (left < COUNTER.latest || !spend(f, COST.dodge)) return false;
   const deepest = plan.dodge === 'down' ? DUCK.dur * DUCK.in : DODGE.dur * DODGE.peak;
-  f.counter = { ...plan, opp, mv, dodgeAt: simTime + Math.max(0, left - deepest), strikeAt: simTime + left + (plan.after ?? COUNTER.after) };
+  f.counter = { ...plan, opp, mv, moveId: opp.moveId, dodgeAt: simTime + Math.max(0, left - deepest), strikeAt: simTime + left + (plan.after ?? COUNTER.after) };
   f.blocking = false;
-  opp.countered = opp.moveId; // this throw (not every throw of the same strike) will miss
+  opp.countered = opp.moveId; // this throw (not every throw of the same strike) will miss, while the dodge is on
   trace('counter', { fighter: slot(f), against: slot(opp), moveId: opp.moveId, left, dodge: plan.dodge, strike: plan.strike });
   return true;
 }
 function updateCounter(f) {
   const c = f.counter;
   if (!c) return;
-  if (f.ko || f.down || (f.move && f.move !== c.started)) { trace('counter-abandoned', { fighter: slot(f), against: slot(c.opp), moveId: c.opp.moveId }); f.counter = null; return; }
+  // Abandoned: the counterer was hit, knocked down or started something else, or what it read is gone. The strike it
+  // was going to dodge is no longer voided (a strike is only ever missed for a dodge that is really happening).
+  if (f.ko || f.down || f.move || c.opp.move !== c.mv) {
+    trace('counter-abandoned', { fighter: slot(f), against: slot(c.opp), moveId: c.opp.moveId });
+    if (c.opp.moveId === c.moveId) c.opp.countered = null;
+    f.counter = null; return;
+  }
   if (!c.dodged && simTime >= c.dodgeAt) { f.dodge = { dir: c.dodge, t: 0 }; c.dodged = true; sfx.whiff(); }
   if (c.dodged && simTime >= c.strikeAt) {
     const mv = MOVES[c.strike];
@@ -818,7 +826,7 @@ function checkStrike(att, def) {
     att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS');
     return;
   }
-  if (def.ko || def.move?.immune || def.down || att.countered === att.moveId) return; // a read strike sails past
+  if (def.ko || def.move?.immune || def.down || (att.countered === att.moveId && def.dodge)) return; // a read strike sails past the dodge that is under way
   const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target);
   if (!contact) { if (att.contact) resolveContact(att, def); return; }
   // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
@@ -874,6 +882,8 @@ function resolveHit(att, def, contact) {
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const countered = !!att.counterStrike;
+  // A strike already past its hit time has reached its target: being hit now trades with it instead of cancelling it.
+  const finishing = !!(def.move?.limb && def.move.dmg && !def.hitDone && def.t >= def.move.hit);
   const graze = !guarded && contact.graze && !countered;
   const clean = !guarded && !graze && contact.zone !== 'arm';
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
@@ -890,7 +900,7 @@ function resolveHit(att, def, contact) {
   if (def.stamina <= 0) exhaust(def);
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
   // Knockback is a short push that dies away (~0.15 s), not a jump: total travel is the same distance.
-  (def.knock ??= V()).addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass) * KNOCK_DECAY);
+  if (!finishing) (def.knock ??= V()).addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass) * KNOCK_DECAY);
   spark(contact.point, !clean);
   sfx.hit(contact.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
@@ -901,6 +911,7 @@ function resolveHit(att, def, contact) {
   if (!guarded && contact.zone !== 'arm') hitStop = Math.max(hitStop, !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
+  if (finishing) { trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) }); return; } // it takes the hit and finishes its own
   if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
@@ -980,9 +991,9 @@ const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margi
 function attemptTakedown(att, def) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
   if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
-  if (!ready(att, 'takedown')) return;
+  if (!ready(att, 'takedown')) return denied(att, 'takedown');
   const finishes = Math.random() < takedownChance(att, def);
-  if (!spend(att, COST.takedown)) return;
+  if (!spend(att, COST.takedown)) return denied(att, 'takedown');
   useCooldown(att, 'takedown');
   // Line the pair up so the attacker's drive ends on top of the victim's hips.
   const dir = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
@@ -1115,14 +1126,17 @@ function pickDefense(mv) {
   return null;
 }
 
+// Chance per second that the CPU steps in on a whiffed strike (25% a frame at 60 fps, so the same at 60 fps, but the
+// same at every frame rate: it is a rate, not a roll per frame).
+const WHIFF_PUNISH_RATE = -60 * Math.log(0.75);
 function cpuThink(cpu, you, dt) {
   cpu.think -= dt;
   const d = cpu.root.position.distanceTo(you.root.position);
-  // Counter: punish a missed strike while it's still overextended.
+  if (cpu.counter) return; // committed: a counter in progress is not interrupted by a new idea (that left the read strike voided for nothing)
   // Counter: step into a missed strike while it's still overextended and punish it.
   if (practice !== 'still' && practice !== 'retreat' && you.whiff && you.move && !cpu.move) {
     cpu.intent = 'in';
-    if (d < reachOf(cpu, MOVES.cross) && Math.random() < 0.25) startMove(cpu, Math.random() < 0.6 ? 'cross' : 'jab');
+    if (d < reachOf(cpu, MOVES.cross) && Math.random() < 1 - Math.exp(-WHIFF_PUNISH_RATE * dt)) startMove(cpu, Math.random() < 0.6 ? 'cross' : 'jab');
     return;
   }
   if (practice) return practiceThink(cpu, you);
@@ -2138,11 +2152,11 @@ function simulate(dt) {
       }
     }
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
-    if (!walking) updateQueued(you);
     if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
+    if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
     if (!walking) applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     makeFists(you); makeFists(cpu);
@@ -2175,6 +2189,7 @@ function simulate(dt) {
 //   C  takedown
 //   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick;
 //          Q/E/R still throw with Space held (the guard drops for the strike and comes back after)
+//   X held + Q/E/R in the opponent's wind-up: read it and counter (without X the key throws the strike pressed)
 //   P  practice mode: the CPU stands still, blocks, slips or backs up (cycles; off again after "back")
 function strikeFor(code) {
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
@@ -2187,34 +2202,94 @@ function strikeFor(code) {
   }
   return null;
 }
-// A strike key pressed while still busy (the last strike, a dodge, a check or a hit taken) waits up to
-// BUFFER seconds and goes the moment the fighter is free, so a quick 1-2 throws both; the newest press wins.
-// Gassed out, the press says so (at most every GASSED_NOTICE seconds) instead of doing nothing.
-const BUFFER = 0.25, GASSED_NOTICE = 1.5;
-let queued = null, gassedAt = -Infinity; // queued: { name, at, id } in sim time (id: the press, for the trace)
-function pressStrike(f, name, id = 0, fromBuffer = false) {
-  if (startMove(f, name)) { trace('start', { id, name, moveId: f.moveId, buffered: fromBuffer }); return; }
-  const refused = f.ko ? 'ko' : f.down ? 'down' : over ? 'over' : opponentOf(f).down ? 'opponent_down' : null;
-  if (refused) { trace('no-start', { id, name, reason: refused, buffered: fromBuffer }); return; }
-  if (f.exhausted) {
-    trace('no-start', { id, name, reason: 'exhausted', buffered: fromBuffer });
-    if (simTime - gassedAt >= GASSED_NOTICE) { gassedAt = simTime; emit('exhausted', { fighter: fighters.indexOf(f) }); flash('GASSED OUT!'); }
-  } else if (busy(f)) {
-    if (queued) trace('queue-drop', { id: queued.id, name: queued.name, reason: 'replaced', age: simTime - queued.at });
-    queued = { name, at: simTime, id };
-    trace('queued', { id, name, busy: f.move ? 'move' : f.dodge ? 'dodge' : 'check' });
-  } else trace('no-start', { id, name, reason: ready(f, name) ? 'stamina' : 'cooldown', buffered: fromBuffer });
+// A strike key pressed while it cannot start waits and goes the moment it can, so a quick 1-2 throws both; the
+// newest press wins. Busy (the last strike, a dodge, a check, a hit taken) or the opponent still getting up:
+// the press waits for that to end (and starts in the same frame it does, see simulate). Its own busy time is
+// capped at BUFFER.maxWait, which no strike, dodge or reaction reaches (a grapple or a get-up can, and a press from
+// before one is stale); the opponent's get-up is not capped, it ends by itself.
+// A cooldown or low stamina that is about to end: the press waits for it, at most BUFFER.refused after the first
+// refusal (a cooldown longer than that is refused at once). Every other refusal is immediate. A refusal the
+// player can act on says why on screen (REFUSAL_TEXT), each reason at most once every REFUSAL_GAP seconds.
+const BUFFER = { maxWait: 1.5, refused: 0.4 };
+const REFUSAL_GAP = 1, GASSED_NOTICE = 1.5;
+const REFUSAL_TEXT = { cooldown: 'COOLDOWN', stamina: 'LOW STAMINA', exhausted: 'GASSED OUT!', opponent_down: 'OPPONENT DOWN', down: 'GET UP FIRST', busy: 'TOO LATE', opponent_getting_up: 'TOO LATE' };
+const refusalShown = {};
+let queued = null, gassedAt = -Infinity; // queued: { name, at, id, cause, since } in sim time (id: the press, for the trace)
+const gettingUp = f => f.move === GET_UP || f.move === STAND_UP;
+// Why a strike cannot start for f right now, or null. Refusals are checked in the order the player would read them.
+function refusalFor(f, name) {
+  const opp = opponentOf(f);
+  if (f.ko) return 'ko';
+  if (f.down) return 'down';
+  if (over) return 'over';
+  if (opp.down) return 'opponent_down';
+  if (f.exhausted) return 'exhausted';
+  if (busy(f)) return 'busy';
+  if (gettingUp(opp)) return 'opponent_getting_up'; // he is immune until he is up: wait instead of swinging through him
+  if (!ready(f, name)) return 'cooldown';
+  if (f.stamina < COST[name] * 0.5) return 'stamina';
+  return null;
 }
-function updateQueued(you) {
-  if (!queued) return;
-  if (simTime - queued.at > BUFFER || over || resting() || you.ko || you.down) {
-    trace('queue-drop', { id: queued.id, name: queued.name, reason: simTime - queued.at > BUFFER ? 'expired' : 'cleared', age: simTime - queued.at });
-    queued = null; return;
+// The refusal's on-screen message, for the player's own presses. Rate limited per reason.
+function refusalNotice(f, reason, id = 0) {
+  const text = REFUSAL_TEXT[reason];
+  if (f !== fighters[0] || !text) return;
+  const limited = simTime - (refusalShown[reason] ?? -Infinity) < (reason === 'exhausted' ? GASSED_NOTICE : REFUSAL_GAP)
+    || (reason === 'exhausted' && simTime - gassedAt < GASSED_NOTICE);
+  trace('notice', { id, reason, text, shown: !limited });
+  if (limited) return;
+  refusalShown[reason] = simTime;
+  if (reason === 'exhausted') { gassedAt = simTime; emit('exhausted', { fighter: 0 }); }
+  flash(text);
+}
+// A dodge, check or takedown the player could not pay for or start again yet says why (the CPU does not need telling).
+function denied(f, name) {
+  refusalNotice(f, f.exhausted ? 'exhausted' : f.cooldowns?.[name] > simTime ? 'cooldown' : 'stamina');
+}
+function pressStrike(f, name, id = 0) {
+  const why = refusalFor(f, name);
+  if (!why) {
+    if (startMove(f, name)) { trace('start', { id, name, moveId: f.moveId, buffered: false }); return; }
   }
-  if (busy(you)) return;
-  const { name, id } = queued;
-  queued = null;
-  pressStrike(you, name, id, true);
+  const cooldownLeft = why === 'cooldown' ? (f.cooldowns?.[name] ?? 0) - simTime : 0;
+  if (why === 'busy' || why === 'opponent_getting_up' || why === 'stamina' || (why === 'cooldown' && cooldownLeft <= BUFFER.refused)) {
+    if (queued) trace('queue-drop', { id: queued.id, name: queued.name, reason: 'replaced', age: simTime - queued.at });
+    queued = { name, at: simTime, id, cause: why, since: why === 'busy' || why === 'opponent_getting_up' ? null : simTime };
+    trace('queued', { id, name, busy: f.move ? 'move' : f.dodge ? 'dodge' : f.check ? 'check' : why, cause: why });
+    return;
+  }
+  trace('no-start', { id, name, reason: why ?? 'stamina', buffered: false });
+  refusalNotice(f, why ?? 'stamina', id);
+}
+// Runs after both fighters have updated, so a press waiting for the end of a move starts in the frame it ends.
+function updateQueued(you) {
+  const q = queued;
+  if (!q) return;
+  const drop = (reason, cause) => {
+    queued = null;
+    trace('queue-drop', { id: q.id, name: q.name, reason, cause, age: simTime - q.at });
+    if (reason === 'expired') refusalNotice(you, cause, q.id);
+  };
+  if (over || resting() || you.ko || you.down) return drop('cleared', q.cause);
+  const why = refusalFor(you, q.name);
+  if (!why) {
+    queued = null;
+    if (startMove(you, q.name)) trace('start', { id: q.id, name: q.name, moveId: you.moveId, buffered: true });
+    else { trace('no-start', { id: q.id, name: q.name, reason: 'stamina', buffered: true }); refusalNotice(you, 'stamina', q.id); }
+    return;
+  }
+  const waiting = why === 'busy' || why === 'opponent_getting_up';
+  if (waiting) {
+    q.cause = why; q.since = null;
+    if (why === 'busy' && simTime - q.at > BUFFER.maxWait) drop('expired', why);
+  } else if (why === 'cooldown' || why === 'stamina') {
+    q.cause = why; q.since ??= simTime; // whatever it waited for has ended; now the cooldown or stamina gets BUFFER.refused
+    if (simTime - q.since > BUFFER.refused) drop('expired', why);
+  } else {
+    queued = null; // gassed out, or the opponent went down while it waited
+    trace('no-start', { id: q.id, name: q.name, reason: why, buffered: true });
+    refusalNotice(you, why, q.id);
+  }
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
@@ -2244,8 +2319,9 @@ function onKeyDown(e) {
     const strike = strikeFor(e.code);
     const id = strike ? ++pressSeq : 0;
     if (strike) trace('press', { id, key: e.code, name: strike });
-    // A punch key during the opponent's wind-up reads it: defend and counter instead of throwing blind.
-    const read = COUNTER.keys.includes(e.code) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
+    // Holding the counter key (X) while a punch key is pressed in the opponent's wind-up reads it: defend and
+    // counter. Without it the key throws the strike pressed, whatever the opponent is doing.
+    const read = COUNTER.keys.includes(e.code) && keys.has(COUNTER.modifier) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
     if (strike && !read) pressStrike(you, strike, id);
     else if (strike) trace('no-start', { id, name: strike, reason: 'became_counter' });
   }
@@ -2365,7 +2441,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
     fight, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, setTrace: fn => { tracer = fn; },
-    resetClock: () => { simTime = 0; gassedAt = -Infinity; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
+    resetClock: () => { simTime = 0; gassedAt = -Infinity; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;

@@ -76,7 +76,9 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
           break;
         case 'no-start': { const p = pressOf(ev); if (p) p.noStart = { reason: ev.reason, buffered: !!ev.buffered }; break; }
         case 'queued': { const p = pressOf(ev); if (p) p.queued = { t: ev.t, busy: ev.busy }; break; }
-        case 'queue-drop': { const p = pressOf(ev); if (p) p.dropped = { reason: ev.reason, age: ev.age }; break; }
+        case 'queue-drop': { const p = pressOf(ev); if (p) p.dropped = { reason: ev.reason, cause: ev.cause, age: ev.age }; break; }
+        case 'notice': { const p = pressOf(ev); if (p) p.notice = { reason: ev.reason, text: ev.text, shown: ev.shown }; break; }
+        case 'trade': { if (ev.fighter !== 0) break; const p = byMove.get(ev.moveId); if (p) p.traded = true; break; }
         case 'start': {
           const p = pressOf(ev);
           if (!p) break;
@@ -243,6 +245,8 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
       if (p.n === 1 && spec.behaviour === 'live_ai') Object.assign(row, { cpuFirst: cpuFirst?.anim ?? null, cpuFirstAt: round(cpuFirst?.at) });
       row.rangeEnd = round(rangeEnd);
       if (p.queued) row.queuedBusy = p.queued.busy;
+      if (p.notice) row.message = p.notice.shown ? p.notice.text : 'rate_limited';
+      if (p.traded) row.traded = true;
       if (p.dropped) row.droppedAge = round(p.dropped.age);
       if (p.counter) Object.assign(row, { becameCounter: `${p.counter.dodge}+${p.counter.strike}`, becameCounterLeft: round(p.counter.left) });
       return row;

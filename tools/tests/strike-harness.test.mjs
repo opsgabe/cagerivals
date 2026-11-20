@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ANGLES, BEHAVIOURS, GAPS, RANGES, RESULTS, STRIKES, STRIKE_NAMES, buildTrials, classifyPress,
 } from '../strike-harness/grid.mjs';
-import { formatSummary, summarise } from '../strike-harness/report.mjs';
+import { formatSummary, refusalCounts, summarise } from '../strike-harness/report.mjs';
 
 const HARNESS = fileURLToPath(new URL('../strike-harness.mjs', import.meta.url));
 const FIGHT_SOURCE = readFileSync(new URL('../../src/gameplay/fight.js', import.meta.url), 'utf8');
@@ -49,6 +49,9 @@ test('a press is classified as exactly one of the seven results, with a reason',
     [{ seen: true, noStart: { reason: 'cooldown', buffered: true } }, 'NO_START', 'cooldown_after_buffer'],
     [{ seen: true, noStart: { reason: 'became_counter' } }, 'NO_START', 'became_counter'],
     [{ seen: true, queued: {}, dropped: { reason: 'expired' } }, 'NO_START', 'buffer_expired'],
+    [{ seen: true, queued: {}, dropped: { reason: 'expired', cause: 'cooldown' } }, 'NO_START', 'cooldown'],
+    [{ seen: true, queued: {}, dropped: { reason: 'expired', cause: 'stamina' } }, 'NO_START', 'stamina'],
+    [{ seen: true, queued: {}, dropped: { reason: 'expired', cause: 'busy' } }, 'NO_START', 'buffer_expired'],
     [started({ outcome: { text: 'MISS', order: 2 }, voided: 'out_of_reach' }), 'WHIFF', 'out_of_reach'],
     [started({ outcome: { text: 'GUARD', order: 2 } }), 'BLOCKED', 'guard'],
     [started({ outcome: { text: 'PARRIED', order: 2 } }), 'BLOCKED', 'parried'],
@@ -78,6 +81,20 @@ test('the summary ranks results and reasons by count', () => {
   assert.deepEqual(s.byReason[0], ['WHIFF:out_of_reach', 2]);
   assert.equal(s.unclassified, 0);
   assert.match(formatSummary(s), /WHIFF/);
+});
+
+test('refusals are counted: every NO_START has a reason, and every refusal has a message unless the rate limit hid it', () => {
+  const rows = [
+    { press: 1, result: 'NO_START', reason: 'cooldown', message: 'COOLDOWN' },
+    { press: 1, result: 'NO_START', reason: 'cooldown', message: 'rate_limited' },
+    { press: 2, result: 'NO_START', reason: 'opponent_down' },
+    { press: 2, result: 'NO_START', reason: 'buffer_expired', message: 'TOO LATE' },
+    { press: 2, result: 'NO_START', reason: 'buffer_replaced' },
+    { press: 1, result: 'NO_START', reason: 'became_counter' },
+    { press: 1, result: 'LANDED', reason: 'head' },
+  ];
+  assert.deepEqual(refusalCounts(rows), { noStart: 6, withoutReason: 0, refused: 4, withoutMessage: 1, rateLimited: 1, lostBuffered: 1 });
+  assert.match(formatSummary(summarise(rows)), /without a message: 1/);
 });
 
 const run = args => new Promise((resolve, reject) => {

@@ -82,7 +82,8 @@ export function classifyPress(p) {
   if (!p.seen) return { result: 'NO_START', reason: 'key_ignored' };
   if (!p.started) {
     if (p.noStart) return { result: 'NO_START', reason: p.noStart.buffered && p.noStart.reason === 'cooldown' ? 'cooldown_after_buffer' : p.noStart.reason };
-    if (p.dropped) return { result: 'NO_START', reason: `buffer_${p.dropped.reason}` };
+    // a press that waited out a cooldown or low stamina is a refusal for that reason, not an expired buffer
+    if (p.dropped) return { result: 'NO_START', reason: p.dropped.reason === 'expired' && ['cooldown', 'stamina'].includes(p.dropped.cause) ? p.dropped.cause : `buffer_${p.dropped.reason}` };
     return p.queued ? null : { result: 'NO_START', reason: 'no_trace' };
   }
   const first = p.cancel && (!p.outcome || p.cancel.order < p.outcome.order);

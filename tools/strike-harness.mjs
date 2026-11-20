@@ -32,6 +32,7 @@ function parseArgs(argv) {
     if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`);
     const key = a.slice(2);
     if (['reduced'].includes(key)) o[key] = true;
+    else if (key === 'compare') { o.compare = argv[++i]; o.after = argv[++i]; }
     else o[key] = argv[++i];
   }
   return o;
@@ -71,6 +72,12 @@ async function main() {
   if (o.summary) {
     const rows = readFileSync(o.summary, 'utf8').split('\n').filter(l => l && !l.startsWith('{"header"')).map(l => JSON.parse(l));
     console.log(formatSummary(summarise(rows)));
+    return;
+  }
+  if (o.compare) { // --compare before.jsonl after.jsonl
+    const { compareRows } = await import('./strike-harness/compare.mjs');
+    const read = file => readFileSync(file, 'utf8').split('\n').filter(l => l && !l.startsWith('{"header"')).map(l => JSON.parse(l));
+    console.log(compareRows(read(o.compare), read(o.after)));
     return;
   }
   if (o.hypotheses) { // --hypotheses rows.jsonl [--probe-file probes.json]
