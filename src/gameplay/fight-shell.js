@@ -23,6 +23,7 @@ export const controls = [
   { keys: ['Q', 'E', 'R'], action: "During the opponent's wind-up: read it and counter (slip, duck or lean, then return fire)" },
   { keys: ['Space'], action: 'Hold to guard, tap to parry; mash to get up when knocked down; skips the walk-in' },
   { keys: ['Space', 'A'], action: 'Slip left (D: right, S: pull back, W: duck, F: check a leg kick)' },
+  { keys: ['Space', 'Q'], action: 'Strike from the guard (E and R too; the guard drops for the strike, then comes back)' },
   { keys: ['O'], action: 'Practice dummy: still, block, slip, back up, off' },
   { keys: ['B'], action: 'Camera style' },
   { keys: ['M'], action: 'Sound on or off' },

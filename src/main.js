@@ -505,19 +505,24 @@ function openControls(button) {
 }
 // The fight screen's own reminder line: pause, then the module's single-key
 // attacks and guard in a word or two each ("Jab", not the whole list of
-// modifiers, which the Controls dialog has). Keys the module does not list
-// are left out.
+// modifiers, which the Controls dialog has), then striking out of the guard
+// as one "Space Q/E/R" entry. Keys the module does not list are left out.
+// Narrow screens cut the line from the end (hud.css), so the extra entry
+// only shows where there is room for it.
 const PROMPT_KEYS = ['Q', 'E', 'R', 'F', 'C', 'Space'];
 function shortAction(text) {
   const words = String(text ?? '').split(/[(;,]/)[0].trim().replace(/^hold to /i, '');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+const sameKeys = (row, keys) => Array.isArray(row.keys) && row.keys.length === keys.length && keys.every((key, i) => row.keys[i] === key);
 function promptLine(first, rows) {
   const line = [first];
   for (const key of PROMPT_KEYS) {
-    const row = rows.find((r) => Array.isArray(r.keys) && r.keys.length === 1 && r.keys[0] === key);
+    const row = rows.find((r) => sameKeys(r, [key]));
     if (row) line.push({ keys: [key], action: shortAction(row.action) });
   }
+  const guardStrike = rows.find((r) => sameKeys(r, ['Space', 'Q']));
+  if (guardStrike) line.push({ keys: ['Space', 'Q/E/R'], action: shortAction(guardStrike.action) });
   return line;
 }
 const prompts = promptLine({ keys: ['Esc'], action: 'Pause' }, fightControls);

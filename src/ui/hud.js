@@ -19,6 +19,9 @@
 //   the rest is hidden (the walkout uses it). hide() and reset() clear it.
 // - Once the phase is 'over' the centre message and the prompts go away,
 //   because the result panel takes that space.
+// - The prompts fade a while after the fight starts. A state with
+//   walkIn: true (the fighters still walking to the cage) holds them up
+//   until the walk-in ends, so the fade counts from the first bell.
 // - setPaused(true) dims everything and hides the centre message. hide()
 //   also clears it, so a new fight never starts dimmed.
 // - For a rematch call reset() BEFORE fight.restart(), so the FIGHT! flash
@@ -50,8 +53,8 @@
 const FLASH_MS = 800;
 const START_FLASH_MS = 1200;
 const METER_STEPS = 10;
-// The key prompt line fades out once the fight has run this long, and again
-// this long after a resume.
+// The key prompt line fades out once the fight has run this long (from the
+// end of the walk-in, when there is one), and again this long after a resume.
 const PROMPTS_QUIET_MS = 8000;
 const PROMPTS_RESUME_MS = 4000;
 // Health at or under these shares turns the bar amber, then red.
@@ -217,6 +220,7 @@ export function createHud(parent) {
   let downCount = 0;
   let downCells = 0;
   let promptsTimer = 0;
+  let walkingIn = false; // the last state said the fighters are still walking in
 
   // ---- What the live region already said for this fight ----
   let wasDown = false;
@@ -450,6 +454,12 @@ export function createHud(parent) {
     renderBar(slots[1], state.fighters[1], 1);
     renderClock(state);
 
+    const walkIn = state.walkIn === true;
+    if (walkIn !== walkingIn) {
+      walkingIn = walkIn;
+      if (!shown.paused) quietPrompts(walkIn ? null : PROMPTS_QUIET_MS);
+    }
+
     over = state.phase === 'over';
     ended = over || state.phase === 'ko';
     winner = state.winner ?? null;
@@ -646,7 +656,7 @@ export function createHud(parent) {
     if (shown.paused === paused) return;
     shown.paused = paused;
     element.classList.toggle('cr-hud-paused', paused);
-    quietPrompts(paused ? null : PROMPTS_RESUME_MS);
+    quietPrompts(paused || walkingIn ? null : PROMPTS_RESUME_MS);
   }
 
   // Clears the message line, the notice and the live region. The bars keep
@@ -654,6 +664,7 @@ export function createHud(parent) {
   function reset() {
     clearFlash();
     quietPrompts(null);
+    walkingIn = false;
     clearAnnouncement();
     ended = false;
     over = false;
