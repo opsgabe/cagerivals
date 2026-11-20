@@ -12,7 +12,7 @@ export async function resolve(name, context, next) {
   return next(name, context);
 }`)}`);
 const THREE = await import('three');
-const { BONE_GAIN, BUILD_SPAN, SHAPE_KEYS, boneGain, isStock, shapeBody, sliderValue } = await import('../../src/characters/body-shape.js');
+const { BONE_CAP, BONE_GAIN, BUILD_SPAN, FOLLOW, SHAPE_KEYS, boneGain, isStock, shapeBody, sliderValue } = await import('../../src/characters/body-shape.js');
 // A stand-in for fight.js's BULK table (build scales whatever table the caller passes).
 const BULK = {
   Spine: 1.08, Spine1: 1.12, Spine2: 1.12, Neck: 1.1, LeftShoulder: 1.05, RightShoulder: 1.05,
@@ -47,17 +47,21 @@ test('build: more or less of the BULK table, fading out at the wrist, ankle and 
 });
 
 test('bone gains follow the slider table, fade at the wrist, ankle and head, and stay clamped', () => {
-  near(boneGain('LeftForeArm', 0, { forearms: 10 }), 0.22);
-  near(boneGain('RightForeArm', 0.5, { forearms: -10 }), -0.12);
+  near(boneGain('LeftForeArm', 0, { forearms: 10 }), 0.08);
+  near(boneGain('RightForeArm', 0.5, { forearms: -10 }), -0.08);
   near(boneGain('LeftForeArm', 1, { forearms: 10 }), 0, 'wrist');
   near(boneGain('LeftLeg', 1, { legs: 10 }), 0, 'ankle');
   near(boneGain('Neck', 1, { neck: 10 }), 0, 'head');
-  near(boneGain('LeftArm', 1, { arms: 10 }), 0.25 * 0.4, 'elbow keeps 40%');
-  near(boneGain('LeftArm', 0.45, { shoulders: 10 }), 0, 'deltoid cap ends');
+  near(boneGain('LeftArm', 1, { arms: 10 }), 0.14 * FOLLOW.arms, 'elbow keeps the forearm share');
+  near(boneGain('LeftForeArm', 0, { arms: 10 }), 0.14 * FOLLOW.arms, 'the forearm follows the arm from the elbow');
+  near(boneGain('LeftForeArm', 1, { arms: 10 }), 0, 'and lets go at the wrist');
+  near(boneGain('LeftLeg', 0.5, { legs: 10 }), 0.12 * FOLLOW.legs, 'the calf follows the thigh');
+  near(boneGain('LeftArm', 0.3, { shoulders: 10 }), 0, 'deltoid cap ends');
   near(boneGain('Spine1', 0.2, { chest: 10 }), 0, 'chest starts at t 0.3');
-  near(boneGain('Spine2', 0.5, { chest: 10 }, 1), 0.18, 'front of the chest');
-  near(boneGain('Spine2', 0.5, { chest: 10 }, -1), 0.18 * 0.35, 'back of the chest');
-  near(boneGain('LeftArm', 0, ALL(10)), BONE_GAIN[1], 'clamped at +10');
+  near(boneGain('Spine2', 0.5, { chest: 10 }, 1), 0.12, 'front of the chest');
+  near(boneGain('Spine2', 0.5, { chest: 10 }, -1), 0.12 * 0.35, 'back of the chest');
+  near(boneGain('LeftArm', 0, ALL(10)), BONE_CAP.LeftArm, 'clamped at +10');
+  near(boneGain('LeftArm', 0, { build: 10, shoulders: 10, arms: 10 }, 1, BULK), BONE_CAP.LeftArm, 'deltoid capped');
   for (const name of ['Hips', 'Head', 'LeftHand', 'RightHandIndex1', 'LeftFoot', 'RightToeBase']) {
     for (const t of [0, 0.5, 1]) assert.equal(boneGain(name, t, ALL(10), 1, BULK), 0, `${name} never moves`);
   }
@@ -65,7 +69,7 @@ test('bone gains follow the slider table, fade at the wrist, ankle and head, and
     for (let t = 0; t <= 1; t += 0.05) {
       for (const shape of [ALL(10), ALL(-10)]) {
         const g = boneGain(name, t, shape, -1, BULK);
-        assert.ok(g >= BONE_GAIN[0] && g <= BONE_GAIN[1], `${name} at ${t}: ${g}`);
+        assert.ok(g >= BONE_GAIN[0] && g <= Math.min(BONE_GAIN[1], BONE_CAP[name] ?? 1), `${name} at ${t}: ${g}`);
       }
     }
   }
@@ -112,7 +116,7 @@ test('shapeBody: stock and broken shapes leave the mesh exactly as it was', () =
 });
 
 test('shapeBody: pushes the limb out or in, keeps the wrist and hand, never touches a bone', () => {
-  for (const [v, scale] of [[10, 1.22], [-10, 0.88], [5, 1.11]]) {
+  for (const [v, scale] of [[10, 1.08], [-10, 0.92], [5, 1.04]]) {
     const mesh = rig(), bones = boneState(mesh), p = mesh.geometry.attributes.position, wrist = p.array.slice(24);
     shapeBody(mesh, { forearms: v }, key);
     near(radius(mesh, 0), 0.1 * scale, `forearms ${v}: radius mid forearm`, 1e-6); // float32 buffer
@@ -133,7 +137,8 @@ test('shapeBody: always works from the buffer it is given (no hidden state betwe
 // the foot to the toe 0.12 m forward (+Z, so +Z is the front). One vertex per case, named below.
 const LEG_VERTS = {
   inner: [[0.04, 0.8, 0], { LeftUpLeg: 1 }], // inner thigh, toward the other leg
-  outer: [[0.16, 0.8, 0], { LeftUpLeg: 1 }],
+  outer: [[0.16, 0.65, 0], { LeftUpLeg: 1 }], // lower thigh: its outside grows
+  outerTop: [[0.18, 0.9, 0], { LeftUpLeg: 1 }], // top of the thigh, under the hip: its outside stays
   front: [[0.1, 0.8, 0.06], { LeftUpLeg: 1 }],
   crotch: [[0.01, 0.95, 0], { Hips: 0.3, LeftUpLeg: 0.7 }],
   shin: [[0.15, 0.3, 0], { LeftLeg: 1 }],
@@ -175,18 +180,167 @@ test('shapeBody: build and every slider leave the feet exactly where they were (
   }
 });
 
-test('shapeBody: thighs grow to the front, back and outside, never across the midline into the other leg', () => {
+test('shapeBody: thighs grow to the front, back and outside, never across the midline or out past the hips', () => {
   for (const shape of [{ legs: 10 }, { build: 10 }, ALL(10)]) {
     const mesh = legRig(), was = Object.fromEntries(Object.keys(LEG_VERTS).map(n => [n, vert(mesh, n)]));
     shapeBody(mesh, shape, key, BULK);
     const label = JSON.stringify(shape);
     near(vert(mesh, 'inner').x, was.inner.x, `inner thigh stays put, ${label}`, 1e-6);
     near(vert(mesh, 'crotch').x, was.crotch.x, `crotch stays on its side, ${label}`, 1e-6);
-    assert.ok(vert(mesh, 'outer').x > was.outer.x + 0.001, `outer thigh grows out, ${label}`);
+    assert.ok(vert(mesh, 'outer').x > was.outer.x + 0.0005, `outer thigh grows out, ${label}`);
+    near(vert(mesh, 'outerTop').x, was.outerTop.x, `top of the thigh stays under the hip, ${label}`, 1e-6);
     assert.ok(vert(mesh, 'front').z > was.front.z + 0.001, `front of the thigh grows forward, ${label}`);
   }
   // Slimming still pulls every side in toward the thigh bone, which moves the inner thigh away from the midline.
   const mesh = legRig(), inner = vert(mesh, 'inner'), outer = vert(mesh, 'outer');
   shapeBody(mesh, { legs: -10 }, key, BULK);
   assert.ok(vert(mesh, 'outer').x < outer.x - 0.005 && vert(mesh, 'inner').x > inner.x + 0.005);
+});
+
+// Proportions, on a made-up mannequin in the kit body's T-pose (bone positions taken from the male kit body,
+// Y up, X to the fighter's left, +Z to the front). Each part is a ring of vertices around its bone, skinned
+// the way the kit body is: the hip ring is shared by the pelvis and the thigh, the rest by one bone each.
+// tools/ has no copy of the real body, so a probe on the real FBX confirmed the same limits per weight class.
+// [bone, parent, position], parents first; the right side mirrors the left.
+const LEFT = [
+  ['LeftShoulder', 'Spine2', 0.03, 1.495, 0], ['LeftArm', 'LeftShoulder', 0.21, 1.456, 0], ['LeftForeArm', 'LeftArm', 0.46, 1.456, 0],
+  ['LeftHand', 'LeftForeArm', 0.71, 1.456, 0], ['LeftUpLeg', 'Hips', 0.114, 0.97, 0], ['LeftLeg', 'LeftUpLeg', 0.114, 0.54, 0],
+  ['LeftFoot', 'LeftLeg', 0.114, 0.086, 0], ['LeftToeBase', 'LeftFoot', 0.114, 0.015, 0.14],
+];
+const MANNEQUIN = [
+  ['Hips', null, 0, 0.95, 0], ['Spine', 'Hips', 0, 1.07, 0], ['Spine1', 'Spine', 0, 1.18, 0], ['Spine2', 'Spine1', 0, 1.31, 0],
+  ['Neck', 'Spine2', 0, 1.52, 0], ['Head', 'Neck', 0, 1.6, 0], ...LEFT,
+  ...LEFT.map(([n, p, x, y, z]) => [n.replace('Left', 'Right'), p.replace('Left', 'Right'), -x, y, z]),
+];
+const BONE_AT = Object.fromEntries(MANNEQUIN.map(([n, , x, y, z]) => [n, new THREE.Vector3(x, y, z)]));
+// [part, from bone, to child, t along it, half width across (x, or y on an arm), half depth (z), skin weights]
+const RINGS = [
+  ['chest', 'Spine2', 'Neck', 0, 0.195, 0.12, { Spine2: 1 }],
+  ['waist', 'Spine', 'Spine1', 0.5, 0.15, 0.1, { Spine: 1 }],
+  ['hips', 'Hips', 'Spine', 0, 0.176, 0.11, { Hips: 0.6, LeftUpLeg: 0.4 }], // the shorts at the pelvis; only its left half is used
+  ['thighTop', 'LeftUpLeg', 'LeftLeg', 0.26, 0.08, 0.09, { LeftUpLeg: 1 }], // just below the crotch
+  ['delt', 'LeftArm', 'LeftForeArm', 0.15, 0.08, 0.075, { LeftArm: 1 }],
+  ['upperArm', 'LeftArm', 'LeftForeArm', 0.5, 0.065, 0.06, { LeftArm: 1 }],
+  ['forearm', 'LeftForeArm', 'LeftHand', 0.5, 0.048, 0.045, { LeftForeArm: 1 }],
+  ['thigh', 'LeftUpLeg', 'LeftLeg', 0.5, 0.085, 0.095, { LeftUpLeg: 1 }],
+  ['calf', 'LeftLeg', 'LeftFoot', 0.5, 0.06, 0.065, { LeftLeg: 1 }],
+];
+const RING = 24;
+function mannequin() {
+  const at = Object.fromEntries(MANNEQUIN.map(([n], i) => [n, i]));
+  const bones = MANNEQUIN.map(([n, parent]) => {
+    const b = new THREE.Bone(); b.name = n;
+    b.position.copy(BONE_AT[n]);
+    if (parent) b.position.sub(BONE_AT[parent]);
+    return b;
+  });
+  MANNEQUIN.forEach(([, parent], i) => parent && bones[at[parent]].add(bones[i]));
+  const pos = [], idx = [], wts = [], v = new THREE.Vector3();
+  for (const [, from, to, t, across, depth, weights] of RINGS) {
+    const c = BONE_AT[from].clone().lerp(BONE_AT[to], t), arm = from.includes('Arm');
+    const e = Object.entries(weights);
+    for (let k = 0; k < RING; k++) {
+      const s = Math.sin((k / RING) * Math.PI * 2), co = Math.cos((k / RING) * Math.PI * 2);
+      v.copy(c).add(arm ? new THREE.Vector3(0, co * across, s * depth) : new THREE.Vector3(co * across, 0, s * depth));
+      pos.push(...v.toArray()); idx.push(...[0, 1, 2, 3].map(j => (e[j] ? at[e[j][0]] : 0))); wts.push(...[0, 1, 2, 3].map(j => (e[j] ? e[j][1] : 0)));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wts, 4));
+  const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+  mesh.add(bones[0]);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  return mesh;
+}
+// The measures, on the mannequin after shapeBody: front-view widths (chest, waist, hips across both sides,
+// both thighs just below the crotch, both deltoids once the arms come down) and limb thickness (the
+// average distance of a ring from its bone).
+function measure(shape) {
+  const mesh = mannequin();
+  shapeBody(mesh, shape, key, BULK);
+  const p = mesh.geometry.attributes.position, ring = n => {
+    const r = RINGS.findIndex(x => x[0] === n);
+    return Array.from({ length: RING }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, r * RING + k));
+  };
+  const maxX = n => Math.max(...ring(n).map(q => q.x)), minX = n => Math.min(...ring(n).map(q => q.x));
+  const thick = n => {
+    const [, from, to] = RINGS.find(x => x[0] === n), line = new THREE.Line3(BONE_AT[from], BONE_AT[to]), q = new THREE.Vector3();
+    return ring(n).reduce((s, v) => s + v.distanceTo(line.closestPointToPoint(v, false, q)), 0) / RING;
+  };
+  return {
+    chest: maxX('chest') - minX('chest'), waist: maxX('waist') - minX('waist'),
+    hips: 2 * maxX('hips'), thighs: 2 * maxX('thighTop'), // the body is mirrored
+    delt: 2 * (BONE_AT.LeftArm.x + Math.max(...ring('delt').map(q => q.y)) - BONE_AT.LeftArm.y),
+    upperArm: thick('upperArm'), forearm: thick('forearm'), thigh: thick('thigh'), calf: thick('calf'),
+  };
+}
+// The menu's presets (src/ui/body-sliders.js) when this branch has them, else a copy of them.
+const PRESETS = await import('../../src/ui/body-sliders.js').then(m => m.SHAPE_PRESETS).catch(() => [
+  { label: 'Lean', shape: { build: -7, shoulders: -2, chest: -3, arms: -5, forearms: -3, waist: -6, legs: -4, neck: -3 } },
+  { label: 'Athletic', shape: { build: 3, shoulders: 6, chest: 6, arms: 4, forearms: 2, waist: -4, legs: 4, neck: 2 } },
+  { label: 'Stocky', shape: { build: 5, shoulders: 2, chest: 4, arms: 4, forearms: 5, waist: 3, legs: 8, neck: 8 } },
+  { label: 'Heavy', shape: { build: 9, shoulders: 4, chest: 8, arms: 7, forearms: 3, waist: 4, legs: 7, neck: 5 } },
+]);
+// Whole-body shapes: the extremes and every preset. CASES adds each slider alone at +10 and -10.
+const BODIES = [
+  ['all +10', ALL(10)], ['all -10', ALL(-10)], ['build, shoulders, arms +10', { build: 10, shoulders: 10, arms: 10 }],
+  ...PRESETS.map(p => [p.label, p.shape]),
+];
+const CASES = [...BODIES, ...SHAPE_KEYS.flatMap(k => [[`${k} +10`, { [k]: 10 }], [`${k} -10`, { [k]: -10 }]])];
+const STOCK = measure({}), grow = (m, k) => m[k] / STOCK[k] - 1;
+
+test('proportions: the waist stays narrower than the chest, the torso keeps its V', () => {
+  for (const [label, shape] of CASES) {
+    const m = measure(shape);
+    assert.ok(m.waist <= m.chest, `${label}: waist ${m.waist} wider than chest ${m.chest}`);
+  }
+  // Only the waist slider itself may change the waist much more than the chest.
+  for (const [label, shape] of BODIES) {
+    const m = measure(shape);
+    assert.ok(m.waist / m.chest <= (STOCK.waist / STOCK.chest) * 1.02, `${label}: waist grows past the chest, ${m.waist / m.chest}`);
+  }
+});
+
+test('proportions: the thighs never stick out past the hips more than the stock body does', () => {
+  const stock = STOCK.thighs / STOCK.hips;
+  for (const [label, shape] of CASES) {
+    const m = measure(shape);
+    assert.ok(m.thighs / m.hips <= Math.max(1, stock) + 1e-6, `${label}: thighs/hips ${m.thighs / m.hips}, stock ${stock}`);
+  }
+});
+
+test('proportions: arms and legs taper evenly, forearm/upper arm and calf/thigh within 10% of stock', () => {
+  const arm = STOCK.forearm / STOCK.upperArm, leg = STOCK.calf / STOCK.thigh;
+  for (const [label, shape] of CASES) {
+    const m = measure(shape);
+    const a = m.forearm / m.upperArm / arm, l = m.calf / m.thigh / leg;
+    assert.ok(Math.abs(a - 1) <= 0.1, `${label}: forearm/upper arm x${a}`);
+    assert.ok(Math.abs(l - 1) <= 0.1, `${label}: calf/thigh x${l}`);
+  }
+  // The arms and legs sliders alone keep the taper much closer than that.
+  for (const v of [10, -10]) {
+    const a = measure({ arms: v }), l = measure({ legs: v });
+    assert.ok(Math.abs(a.forearm / a.upperArm / arm - 1) <= 0.04, `arms ${v}`);
+    assert.ok(Math.abs(l.calf / l.thigh / leg - 1) <= 0.04, `legs ${v}`);
+  }
+});
+
+test('proportions: no balloon deltoids, no region past +15% even with everything at +10', () => {
+  for (const [label, shape] of CASES) {
+    const m = measure(shape);
+    assert.ok(grow(m, 'delt') <= 0.07, `${label}: deltoids ${grow(m, 'delt')}`);
+    for (const k of Object.keys(STOCK)) assert.ok(grow(m, k) <= 0.15 + 1e-6, `${label}: ${k} ${grow(m, k)}`);
+  }
+});
+
+test('proportions: the sliders still read, all +10 clearly bigger and all -10 clearly leaner', () => {
+  const big = measure(ALL(10)), lean = measure(ALL(-10));
+  for (const k of ['chest', 'waist', 'delt', 'upperArm', 'forearm', 'thigh', 'calf']) {
+    assert.ok(grow(big, k) >= 0.02, `all +10 ${k} ${grow(big, k)}`);
+    assert.ok(grow(lean, k) <= -0.02, `all -10 ${k} ${grow(lean, k)}`);
+  }
+  assert.ok(grow(big, 'upperArm') >= 0.1 && grow(big, 'thigh') >= 0.06, 'the limbs show it most');
 });
