@@ -8,15 +8,16 @@
 // for skin and the white canvas sits just under it: a hard key from almost
 // straight above, a soft fill from below standing in for the light the canvas
 // bounces up into faces, and, during a fight, three lights that move with the
-// action (track()): a strong front fill on the camera's side of the fighters,
-// low so it lights bodies far more than the canvas, and two cool back lights
-// high behind them that put a bright edge on heads, shoulders and arms
-// against the mat and the crowd. Between fights the back lights hang at two
-// high corners, where they light the cage for the walkout.
+// action (track()): a front fill on the camera's side of the fighters, low
+// so it lights bodies far more than the canvas, and two near-white back
+// lights high behind them that skim the tops of heads and shoulders, so the
+// fighters have a bright edge against the mat and the crowd. Between fights
+// the back lights hang at two high corners, cool, where they light the cage
+// for the walkout.
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BACK, FOLLOW, POOL, placeBackLight } from './fight-rig.js';
+import { BACK, FOLLOW, POOL, backLightOut, ease, placeBackLight } from './fight-rig.js';
 
 // hemiSky and hemiGround are the hemisphere light's two colours. In the fight
 // the ground colour is the canvas bounce: it reaches surfaces that face down
@@ -27,25 +28,29 @@ import { BACK, FOLLOW, POOL, placeBackLight } from './fight-rig.js';
 // canvas scales the mat's colour. The fight preset prints it darker, the way
 // a broadcast exposes for the fighters and lets the canvas sit just below
 // them; a colour change costs nothing.
-// walkout holds the fight preset's levels while no fight is followed (the
-// menu and the walkout): the camera is far off then, so the cage gets more
-// key, the corner rims, the ringside pool and a fill hung over the walkout
-// aisle (fillAt, [x, z]), and the picture a little more exposure.
+// walkout holds the fight preset's light levels away from the fight itself
+// (setStage('walkout'): the menu and the walkout): the camera is far off
+// then, so the cage gets more key, the corner rims, the ringside pool and a
+// fill hung over the walkout aisle (fillAt, [x, z]). Exposure stays the same,
+// so the crowd, the screens and the LEDs do not change when the fight starts.
+// bloomThreshold is the brightness (before exposure) a pixel needs to glow.
+// The fight preset sets it above the brightest lit skin and white glove and
+// below the LEDs, the screens and the lamps, so only they glow.
 export const PRESETS = {
   house: {
     background: 0x0b0c10, fog: 0.0025, exposure: 1.0, environment: 0.3,
     hemi: 0.5, hemiSky: 0xdfe6ff, hemiGround: 0x1a1c22, sun: 1.5, washA: 0.5, washB: 0.35,
     key: 65, fill: 60, spill: 0, ringside: 40, accent: 0, rim: 30, canvas: 1,
     ribbon: 1.2, screen: 1.1, lens: 1.5, portal: 0.9, led: 1.0, monitor: 0.6,
-    beam: false, bloom: 0.35,
+    beam: false, bloom: 0.35, bloomThreshold: 1.4,
   },
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.15, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 55, fill: 320, spill: 5, ringside: 12, accent: 140, rim: 800, canvas: 0.62,
-    walkout: { exposure: 1.3, key: 90, fill: 260, spill: 10, ringside: 22, rim: 800, fillAt: [6, 6] },
+    key: 62, fill: 240, spill: 5, ringside: 12, accent: 140, rim: 600, canvas: 0.69,
+    walkout: { key: 110, fill: 320, spill: 12, ringside: 30, rim: 900, fillAt: [6, 6] },
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
-    beam: true, bloom: 0.45,
+    beam: true, bloom: 0.45, bloomThreshold: 1.7,
   },
 };
 
@@ -107,13 +112,15 @@ export function createLighting(scene, renderer, arena, postFx) {
   const accentBlue = spot(0x2f6bff, blue.x * 2.2, rigY, blue.z * 2.2, 0.5, 0.9, blue.x * 1.6, 0, blue.z * 1.6);
   // Rim lights: cool, hung at two high corners across the key's line, aimed
   // at chest height, where they light the cage for the walkout and the tour.
-  // In a fight track() moves them behind the fighters as the camera sees them
-  // (fight-rig.js), so they draw a bright edge along heads, shoulders and
-  // arms whichever way the camera looks. Their range stops just past the
-  // fighters, so the canvas and the stands beyond are left alone.
-  const RIM = { out: 9, y: cageTop + 6, aim: cageTop + 1.4, range: 24 };
-  const rimA = spot(0xc4d6ff, RIM.out, RIM.y, -RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
-  const rimB = spot(0xc4d6ff, -RIM.out, RIM.y, RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
+  // In a fight track() moves them high behind the fighters as the camera sees
+  // them (fight-rig.js) and makes them a near-white that keeps hair and skin
+  // their own colour, so they draw a bright edge along heads and shoulders
+  // whichever way the camera looks. Their range stops just past the
+  // fighters, so the canvas in front of them and the stands are left alone.
+  const RIM = { out: 9, y: cageTop + 6, aim: cageTop + 1.4, range: 24, colour: 0xc4d6ff, fight: 0xfff2e6 };
+  const rimA = spot(RIM.colour, RIM.out, RIM.y, -RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
+  const rimB = spot(RIM.colour, -RIM.out, RIM.y, RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
+  const placed = backLightOut();
   const home = (light) => ({
     position: light.position.clone(), target: light.target.position.clone(),
     angle: light.angle, penumbra: light.penumbra, distance: light.distance,
@@ -145,21 +152,28 @@ export function createLighting(scene, renderer, arena, postFx) {
   const m = arena.materials;
   let current = null;
 
-  // The levels that differ between the walkout and the fight itself: the
-  // fight preset's `walkout` values hold while no fight is being followed
-  // (track() without a camera), the preset's own values once it is.
+  // The levels that differ between the walkout and the fight itself. The
+  // stage is set by the screen (setStage()): the fight preset's `walkout`
+  // values hold on the 'walkout' stage, the preset's own on the 'fight'
+  // stage. A change of stage eases the lights to their new levels over about
+  // half a second (step()); a change of preset sets them at once.
   // Changing a light's intensity costs nothing, unlike switching it on or off.
-  function applyLevels() {
+  const LEVELS = ['key', 'fill', 'spill', 'ringside', 'rim'];
+  const EASE = 0.15; // seconds; 95 % of the way after 0.45 s
+  const levelLights = { key: [key], fill: [fill], spill: [spill], ringside: [ringside], rim: [rimA, rimB] };
+  const level = { key: 0, fill: 0, spill: 0, ringside: 0, rim: 0 };
+  let stage = 'walkout';
+  function wanted(name) {
     const p = PRESETS[current];
-    if (!p) return;
-    const l = following || !p.walkout ? p : { ...p, ...p.walkout };
-    renderer.toneMappingExposure = l.exposure;
-    key.intensity = l.key;
-    fill.intensity = l.fill;
-    spill.intensity = l.spill;
-    ringside.intensity = l.ringside;
-    rimA.intensity = l.rim;
-    rimB.intensity = l.rim;
+    return stage === 'walkout' && p.walkout && name in p.walkout ? p.walkout[name] : p[name];
+  }
+  function writeLevels() {
+    for (const name of LEVELS) for (const light of levelLights[name]) light.intensity = level[name];
+  }
+  function snapLevels() {
+    if (!PRESETS[current]) return;
+    for (const name of LEVELS) level[name] = wanted(name);
+    writeLevels();
   }
 
   function setPreset(name) {
@@ -178,8 +192,9 @@ export function createLighting(scene, renderer, arena, postFx) {
     washB.intensity = p.washB;
     accentRed.intensity = p.accent;
     accentBlue.intensity = p.accent;
+    renderer.toneMappingExposure = p.exposure;
     if (!following) goHome();
-    applyLevels();
+    snapLevels();
     const canvas = arena.group.getObjectByName('cage-mat');
     if (canvas?.material?.color) canvas.material.color.setScalar(p.canvas ?? 1);
     m.ribbon.emissiveIntensity = p.ribbon;
@@ -190,13 +205,16 @@ export function createLighting(scene, renderer, arena, postFx) {
     m.monitor.emissiveIntensity = p.monitor;
     // Glowing materials made by the individual parts carry their own levels.
     for (const material of Object.values(arena.glow)) {
-      const level = material.userData.intensity?.[name];
-      if (typeof level === 'number') material.emissiveIntensity = level;
+      const glow = material.userData.intensity?.[name];
+      if (typeof glow === 'number') material.emissiveIntensity = glow;
     }
     // The light beams are large see-through shapes, which cost a lot to fill on weak graphics.
     arena.beam.visible = p.beam && lightSet !== 'minimal';
     applyLightSet();
-    if (postFx) postFx.bloom.strength = p.bloom;
+    if (postFx) {
+      postFx.bloom.strength = p.bloom;
+      postFx.bloom.threshold = p.bloomThreshold;
+    }
     if (fogChanged) {
       // Fog switching on or off changes the shaders, so materials must rebuild.
       scene.traverse((o) => {
@@ -252,6 +270,7 @@ export function createLighting(scene, renderer, arena, postFx) {
       rim.angle = h.angle;
       rim.penumbra = h.penumbra;
       rim.distance = h.distance;
+      rim.color.setHex(RIM.colour);
       rim.target.updateMatrixWorld();
     }
     const aisle = PRESETS[current]?.walkout?.fillAt;
@@ -268,33 +287,65 @@ export function createLighting(scene, renderer, arena, postFx) {
     key.target.updateMatrixWorld();
   }
 
-  // Once per frame: in the fight preset with a camera, the fill moves to the
-  // camera's side of `focus` ({ x, z, spread } on the mat: the fighters'
-  // midpoint and the distance between them) and aims at chest height, the
-  // key's pool follows the fighters, and the rims hang behind them. Moving a
-  // light or changing its level costs nothing; the number of lights never
-  // changes. Anything else puts them back where they hang (goHome()).
+  // Places one back light (rimA or rimB) for the fighters at (fx, fz).
+  function placeRim(rim, fx, fz, spread, turn) {
+    const o = placeBackLight(fx, fz, spread, camAt.x, camAt.z, turn, cageTop, placed);
+    rim.position.set(o.position[0], o.position[1], o.position[2]);
+    rim.target.position.set(o.target[0], o.target[1], o.target[2]);
+    rim.target.updateMatrixWorld();
+    rim.angle = o.angle;
+    rim.penumbra = BACK.penumbra;
+    rim.distance = o.range;
+  }
+
+  // The last place the fighters were seen, so a frame without one (a fighter
+  // between states, a fight that is being torn down) keeps the lights where
+  // they were instead of sending them home.
+  const lastFocus = { x: 0, z: 0, spread: 1.5 };
+
+  // Once per frame on the fight and result screens: in the fight preset, the
+  // fill moves to the camera's side of `focus` ({ x, z, spread } on the mat:
+  // the fighters' midpoint and the distance between them) and aims at chest
+  // height, the key's pool follows the fighters, and the rims hang behind
+  // them. Moving a light costs nothing; the number of lights never changes.
+  // A missing focus keeps the last one. Without a camera, or in another
+  // preset, the lights go back where they hang (goHome()). Allocates nothing.
   function track(camera, focus = null) {
     if (current !== 'fight' || !camera) {
       if (following) {
         following = false;
         goHome();
-        applyLevels();
       }
       return;
     }
+    const seen = Boolean(focus) && Number.isFinite(focus.x) && Number.isFinite(focus.z);
     if (!following) {
       following = true;
-      applyLevels();
+      rimA.color.setHex(RIM.fight);
+      rimB.color.setHex(RIM.fight);
+      lastFocus.x = 0;
+      lastFocus.z = 0;
+      lastFocus.spread = 1.5;
     }
-    const fx = Number.isFinite(focus?.x) ? focus.x : 0;
-    const fz = Number.isFinite(focus?.z) ? focus.z : 0;
+    if (seen) {
+      lastFocus.x = focus.x;
+      lastFocus.z = focus.z;
+      lastFocus.spread = Number.isFinite(focus.spread) ? focus.spread : 1.5;
+    }
+    const fx = lastFocus.x;
+    const fz = lastFocus.z;
+    const spread = lastFocus.spread;
     camera.getWorldPosition(camAt);
     let dx = camAt.x - fx;
     let dz = camAt.z - fz;
     const l = Math.hypot(dx, dz);
-    if (l < 0.01) [dx, dz] = [0, 1];
-    else [dx, dz] = [dx / l, dz / l];
+    if (l < 0.01) {
+      dx = 0;
+      dz = 1;
+    } else {
+      dx /= l;
+      dz /= l;
+    }
     const out = Math.cos(FOLLOW.elevation) * FOLLOW.distance;
     const aimY = cageTop + FOLLOW.aim;
     fill.position.set(fx + dx * out, aimY + Math.sin(FOLLOW.elevation) * FOLLOW.distance, fz + dz * out);
@@ -305,32 +356,40 @@ export function createLighting(scene, renderer, arena, postFx) {
     key.position.set(fx + POOL.offset[0], KEY_HOME.position.y, fz + POOL.offset[1]);
     key.target.position.set(fx, cageTop, fz);
     key.target.updateMatrixWorld();
-    const spread = Number.isFinite(focus?.spread) ? focus.spread : 1.5;
     const drop = Math.max(KEY_HOME.position.y - cageTop, 1);
     const inner = Math.atan((spread / 2 + POOL.margin) / drop);
     key.angle = THREE.MathUtils.clamp(inner / (1 - POOL.penumbra), POOL.narrowest, POOL.widest);
     key.penumbra = POOL.penumbra;
     // The back lights: a pair either side of straight behind the fighters,
     // or, where the tier keeps only one, that one straight behind.
-    const cam = [camAt.x, camAt.z];
-    const place = (rim, turn) => {
-      const b = placeBackLight({ x: fx, z: fz, spread }, cam, turn, cageTop);
-      rim.position.set(...b.position);
-      rim.target.position.set(...b.target);
-      rim.target.updateMatrixWorld();
-      rim.angle = b.angle;
-      rim.penumbra = BACK.penumbra;
-      rim.distance = b.range;
-    };
-    const pair = ALLOWED[lightSet].includes('rimB');
-    place(rimA, pair ? BACK.side : 0);
-    place(rimB, -BACK.side);
+    if (ALLOWED[lightSet].includes('rimB')) {
+      placeRim(rimA, fx, fz, spread, BACK.side);
+      placeRim(rimB, fx, fz, spread, -BACK.side);
+    } else {
+      placeRim(rimA, fx, fz, spread, 0);
+    }
+  }
+
+  // 'walkout' (the menu, the walkout, the tour) or 'fight' (the fight and
+  // result screens). Only the light levels depend on it; step() eases them.
+  function setStage(name) {
+    stage = name === 'fight' ? 'fight' : 'walkout';
+  }
+
+  // Once per frame: eases the light levels toward the stage's.
+  function step(dt) {
+    if (!PRESETS[current]) return;
+    for (const name of LEVELS) level[name] = ease(level[name], wanted(name), dt, EASE);
+    writeLevels();
   }
 
   return {
     setPreset,
     prepare,
     track,
+    setStage,
+    step,
+    get stage() { return stage; },
     // Re-apply the current preset, for parts that arrive after start-up.
     refresh: () => setPreset(current),
     // set is 'full', 'reduced' or 'minimal'.

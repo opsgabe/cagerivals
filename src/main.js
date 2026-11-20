@@ -704,24 +704,30 @@ function stepReferee(dt) {
   referee.update(dt, refereeView(state, flow.screen === 'walkout'));
 }
 
-// The fight preset's front fill rides with the camera, aimed at the fighters.
-function stepLights() {
+// The fight preset's moving lights ride with the camera and the fighters on
+// the fight and result screens, and the light levels follow the screen: the
+// fight's own there, the walkout's everywhere else. A frame where the
+// fighters cannot be placed keeps the lights where they were.
+const lightFocus = { x: 0, z: 0, spread: 0 };
+function stepLights(dt) {
+  const fighting = flow.screen === 'fight' || flow.screen === 'result';
+  lighting.setStage(fighting ? 'fight' : 'walkout');
   let focus = null;
-  if (flow.fight && (flow.screen === 'fight' || flow.screen === 'result')) {
+  if (fighting && flow.fight) {
     try {
       const fighters = flow.fight.getState()?.fighters;
       if (fighters?.length === 2 && fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z))) {
-        focus = {
-          x: (fighters[0].x + fighters[1].x) / 2,
-          z: (fighters[0].z + fighters[1].z) / 2,
-          spread: Math.hypot(fighters[0].x - fighters[1].x, fighters[0].z - fighters[1].z),
-        };
+        lightFocus.x = (fighters[0].x + fighters[1].x) / 2;
+        lightFocus.z = (fighters[0].z + fighters[1].z) / 2;
+        lightFocus.spread = Math.hypot(fighters[0].x - fighters[1].x, fighters[0].z - fighters[1].z);
+        focus = lightFocus;
       }
     } catch {
       focus = null;
     }
   }
-  lighting.track(focus ? flow.activeCamera : null, focus);
+  lighting.track(fighting ? flow.activeCamera : null, focus);
+  lighting.step(dt);
 }
 
 flow = createScreenFlow({
@@ -1134,6 +1140,10 @@ window.cageRivalsShell = {
   record: () => myRecord(),
   get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
   screens: () => ({ screen: flow.screen, landing, online: flow.online }),
+  // Lighting: the preset, the stage the levels follow and the exposure, for
+  // tests; refreshLights() applies the preset again after a test changes it.
+  get lights() { return { preset: lighting.preset, stage: lighting.stage, exposure: renderer.toneMappingExposure }; },
+  refreshLights: () => lighting.refresh(),
   currentRoom: () => service.rooms.current(),
   service: Object.freeze({
     kind: service.kind,
@@ -1195,7 +1205,7 @@ renderer.setAnimationLoop((now) => {
   const dt = timer.getDelta();
   flow.update(dt, now);
   stepReferee(dt);
-  stepLights();
+  stepLights(dt);
   arena.update(timer.getElapsed(), flow.activeCamera);
   postFx.setCamera(flow.activeCamera);
   if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;
