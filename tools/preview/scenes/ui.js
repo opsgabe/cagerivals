@@ -4,6 +4,10 @@
 //
 //   /tools/preview/?scene=ui&show=menu          the menu (default)
 //   &show=menu-busy | menu-error                menu while loading, menu with an error line
+//   &show=setup  &body=open                     the fighter setup view; body=open opens every
+//                                               Body section, like a player who is tuning sliders
+//   &show=setup-error                           setup with the error line under FIGHT
+//   &show=controls                              the controls dialog, open, with sample bindings
 //   &show=hud                                   mid-fight bars
 //   &show=knockdown  &who=0|1                   knockdown count (0 = you are down, 1 = CPU)
 //   &show=ko | over  &winner=0|1                knockout playing, and the result screen
@@ -29,9 +33,12 @@ import { createMenu } from '../../../src/ui/menu.js';
 import { createHud } from '../../../src/ui/hud.js';
 import { createResultPanel } from '../../../src/ui/result.js';
 import { createPauseMenu } from '../../../src/ui/pause.js';
+import { createControlsPanel } from '../../../src/ui/controls.js';
+import { SHAPE_KEYS } from '../../../src/shell/fight-contract.js';
 
 // A stand-in roster in the shape the fight contract describes.
 const SAMPLE_ROSTER = {
+  shape: SHAPE_KEYS,
   models: [
     { id: 'Character_Male_34', label: 'Male 34' },
     { id: 'Character_Male_45', label: 'Male 45' },
@@ -47,6 +54,42 @@ const SAMPLE_ROSTER = {
     { model: 'Character_Male_45', height: '1.80', weight: 'Middleweight', skin: '#8d5a3b', shorts: '#1d4fd6', gloves: '#e8e8e8' },
   ],
 };
+
+// Bindings in the shape the fight module reports, enough to make the dialog scroll.
+const SAMPLE_BINDINGS = [
+  {
+    title: 'Fight',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], action: 'Move' },
+      { keys: ['Q'], action: 'Left punch' },
+      { keys: ['E'], action: 'Right punch' },
+      { keys: ['Z'], action: 'Left kick' },
+      { keys: ['C'], action: 'Right kick' },
+      { keys: ['Shift'], action: 'Guard' },
+      { keys: ['Space'], action: 'Takedown' },
+      { keys: ['F'], action: 'Counter' },
+      { keys: ['R'], action: 'Clinch' },
+      { keys: ['X'], action: 'Knee' },
+      { keys: ['V'], action: 'Elbow' },
+    ],
+  },
+  {
+    title: 'Camera',
+    rows: [
+      { keys: ['1', '2', '3'], action: 'Camera style' },
+      { keys: ['Tab'], action: 'Swap side' },
+      { keys: ['M'], action: 'Mute' },
+    ],
+  },
+  {
+    title: 'Page',
+    rows: [
+      { keys: ['Esc'], action: 'Pause' },
+      { keys: ['Enter'], action: 'Confirm' },
+      { keys: ['F11'], action: 'Full screen' },
+    ],
+  },
+];
 
 const EVENTS = {
   start: { type: 'start' },
@@ -92,7 +135,7 @@ export async function build({ THREE }) {
   const winner = params.get('winner') === '1' ? 1 : 0;
   const event = EVENTS[params.get('event')];
 
-  await addStyles(['base.css', 'dialogs.css', 'menu.css', 'hud.css', 'result.css']);
+  await addStyles(['base.css', 'dialogs.css', 'settings.css', 'menu.css', 'hud.css', 'result.css']);
 
   if (params.get('backdrop') !== 'off') {
     const backdrop = document.createElement('div');
@@ -119,7 +162,9 @@ export async function build({ THREE }) {
   const state = makeState(params.get('clock') === 'on');
   menu.onFight((choices) => console.info(`[preview] fight ${JSON.stringify(choices)}`));
   menu.onTour(() => console.info('[preview] tour'));
-  window.cageRivalsUiPreview = { menu, hud, state, result, pause };
+  const controls = createControlsPanel(ui);
+  controls.setBindings(SAMPLE_BINDINGS);
+  window.cageRivalsUiPreview = { menu, hud, state, result, pause, controls };
 
   // The online cases are seen as the guest: blue in the lobby, but fight
   // index 0 on this screen, like every local player.
@@ -148,6 +193,16 @@ export async function build({ THREE }) {
     hud.setPaused(true);
     if (show === 'pause-online') pause.setMode('online');
     pause.open(null);
+  } else if (show === 'controls') {
+    hud.show();
+    hud.render(state);
+    controls.open(null);
+  } else if (show.startsWith('setup')) {
+    menu.showSetup();
+    if (params.get('body') === 'open') {
+      for (const body of ui.querySelectorAll('.cr-body')) body.open = true;
+    }
+    if (show === 'setup-error') menu.setError('Could not load fighters: Character_Male_45.fbx was not found (404).');
   } else if (show.startsWith('menu')) {
     menu.show();
     if (show === 'menu-busy') menu.setBusy(true, 'LOADING...');

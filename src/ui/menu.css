@@ -336,6 +336,42 @@
   min-width: 240px;
 }
 
+/* FIGHT and Back stay at the bottom edge while the corners scroll. The band
+   is sticky inside the setup view and carries the bottom padding the menu
+   would otherwise have, so it touches the edge of the screen; its background
+   fades in above the buttons. The scrim behind it is wider than the view, so
+   it reaches both sides on a wide screen. */
+.cr-menu[data-view="setup"] {
+  --cr-setup-footer: 96px;
+  padding-bottom: 0;
+  scroll-padding-bottom: var(--cr-setup-footer);
+}
+
+.cr-menu-setup-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-3);
+  /* Takes back the setup view's gap above, so the fade does not add height. */
+  margin-top: calc(-1 * var(--cr-space-3));
+  padding: var(--cr-space-5) 0 max(var(--cr-space-5), env(safe-area-inset-bottom));
+}
+
+.cr-menu-setup-footer::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 140vw;
+  transform: translateX(-50%);
+  background: linear-gradient(rgba(var(--cr-shade-rgb), 0), rgba(var(--cr-shade-rgb), 0.94) var(--cr-space-5));
+  pointer-events: none;
+}
+
 .cr-menu-back {
   min-width: 140px;
 }
@@ -355,7 +391,7 @@
   color: var(--cr-text);
 }
 
-.cr-menu-setup > .cr-menu-error {
+.cr-menu-setup-footer > .cr-menu-error {
   width: 100%;
   max-width: 560px;
   align-self: center;
@@ -371,6 +407,17 @@
 
 .cr-menu-retry {
   flex: none;
+}
+
+@media (forced-colors: active) {
+  .cr-menu-setup-footer {
+    background: Canvas;
+    border-top: 1px solid CanvasText;
+  }
+
+  .cr-menu-setup-footer::before {
+    display: none;
+  }
 }
 
 /* ---- Narrow screens ---- */
@@ -425,13 +472,28 @@
     letter-spacing: -0.01em;
   }
 
+  /* FIGHT and Back share one row, so the pinned footer takes little of a
+     phone's height. */
   .cr-menu-setup-actions {
-    flex-direction: column;
+    flex-wrap: nowrap;
   }
 
-  .cr-menu-setup-actions .cr-btn {
-    width: 100%;
+  .cr-menu-setup-actions .cr-menu-fight {
+    flex: 1 1 auto;
     min-width: 0;
+    padding-left: var(--cr-space-4);
+    padding-right: var(--cr-space-4);
+  }
+
+  .cr-menu-setup-actions .cr-menu-back {
+    flex: 0 0 auto;
+    min-width: 96px;
+    min-height: 56px;
+  }
+
+  .cr-menu-setup-footer {
+    padding-top: var(--cr-space-4);
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
   }
 }
 
@@ -452,6 +514,15 @@
   }
 
   .cr-menu-fight {
+    min-height: 48px;
+  }
+
+  .cr-menu-setup-footer {
+    padding-top: var(--cr-space-3);
+    padding-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
+  }
+
+  .cr-menu-setup-actions .cr-menu-back {
     min-height: 48px;
   }
 
