@@ -11,6 +11,7 @@ import {
 } from '../characters/base-character.js';
 import { shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
+import { keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
 
@@ -55,13 +56,24 @@ const CLIPS = {
   knockdown: 'ko/Falling_Back_Death', // ends on the back, which is the pose getUp starts from
   koFront: 'ko/Falling_Forward_Death', // knocked out by a body shot: folds and falls forward (KO_FALL)
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
+  tdAtt2: 'grapple/Double_Leg_Takedown_-_Attacker_2', tdVic2: 'grapple/Double_Leg_Takedown_-_Victim_2',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
 };
 // Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
 const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight', 'runFwd', 'runBack', 'runLeft', 'runRight'];
 const RUN_OF = { stepFwd: 'runFwd', stepBack: 'runBack', stepLeft: 'runLeft', stepRight: 'runRight' };
 const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
-const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their travel so attacker and victim line up
+const ROOT_MOTION = new Set(['tdAtt', 'tdVic', 'tdAtt2', 'tdVic2']); // paired clips keep their travel so attacker and victim line up
+// The takedown clip pairs. The clips carry no start separation (each starts at its own origin), so it is measured:
+// gap is the hips' distance at the start of the clip as a fit a * (attacker's drive) + b over 12 body pairs
+// (tools/strike-harness/takedown-probe.mjs align: the separation with the attacker's hands closest to the
+// victim's thighs, within 5 cm of the best for any height or sex). standing: the attacker's clip ends standing
+// (it plays out); otherwise it ends on the mat and is cut to a stand-up at the drive's end.
+const TD_PAIRS = {
+  double2: { att: 'tdAtt2', vic: 'tdVic2', gap: [0.78, 0], standing: true },
+  double: { att: 'tdAtt', vic: 'tdVic', gap: [0.707, -0.335], standing: false },
+};
+const TD_DEFAULT = 'double2';
 
 // Strikes: hit = seconds until it lands, dur = when control returns. The clip plays at STRIKE_SPEED
 // and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
@@ -132,7 +144,9 @@ const REACTIONS = new Set([...Object.values(HITS), GRAZED, PARRIED]);
 // Real slips move the head only as far as needed (coaching: "a few inches"); a glove plus a head is
 // ~0.19 m wide, so the head travels `head` metres: quick out (`peak` share of dur), slower recovery.
 const DODGE = { dur: 0.4, peak: 0.35, head: 0.2, lean: 0.4, twist: 0.25, drop: 0.05 };
-const TD_SPEED = 1.5, TD_RANGE = 1.15, TD_DAMAGE = 11;
+// TD_RANGE: how far apart (root to root) a takedown can start; the shot closes the rest. The CPU still shoots only
+// from CPU_TD_RANGE, as before.
+const TD_SPEED = 1.5, TD_RANGE = 1.35, CPU_TD_RANGE = 1.15, TD_DAMAGE = 11;
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 // Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
@@ -465,19 +479,29 @@ function measure(f, hipsName) {
 
   const hipsTrack = key => actions[key].getClip().tracks.find(t => t.name === `${hipsName}.position`);
   const toWorld = bones.Hips.parent.getWorldScale(V()).x;
-  const att = hipsTrack('tdAtt'), vic = hipsTrack('tdVic');
-  const n = att.times.length, endZ = att.values[(n - 1) * 3 + 2];
-  let settle = n - 1;
-  for (let i = 0; i < n; i++) if (att.values[i * 3 + 2] >= endZ * 0.97) { settle = i; break; }
-  const vy0 = vic.values[1];
-  let impact = vic.times[vic.times.length - 1];
-  for (let i = 0; i < vic.times.length; i++) if (vic.values[i * 3 + 1] < vy0 * 0.45) { impact = vic.times[i]; break; }
-  f.td = {
-    settle: att.times[settle],
-    impact,
-    forward: att.values[settle * 3 + 2] * toWorld,                     // how far the attacker drives in
-    back: -vic.values[Math.min(settle, vic.times.length - 1) * 3 + 2] * toWorld, // how far the victim is driven back
-  };
+  f.tds = {}; f.tdz = {};
+  for (const [pairKey, pair] of Object.entries(TD_PAIRS)) {
+    const att = hipsTrack(pair.att), vic = hipsTrack(pair.vic);
+    const n = att.times.length;
+    // The drive ends where the attacker's travel stops: its final position if it holds it to the end of the clip,
+    // else its furthest reach (a clip that ends with the attacker standing back up).
+    let peakZ = 0;
+    for (let i = 0; i < n; i++) peakZ = Math.max(peakZ, att.values[i * 3 + 2]);
+    const endZ = att.values[(n - 1) * 3 + 2], holdZ = endZ >= 0.95 * peakZ ? endZ : peakZ;
+    let settle = n - 1;
+    for (let i = 0; i < n; i++) if (att.values[i * 3 + 2] >= holdZ * 0.97) { settle = i; break; }
+    const vy0 = vic.values[1];
+    let impact = vic.times[vic.times.length - 1];
+    for (let i = 0; i < vic.times.length; i++) if (vic.values[i * 3 + 1] < vy0 * 0.45) { impact = vic.times[i]; break; }
+    f.tdz[pairKey] = { att: { times: att.times, z: Array.from(att.times, (_, i) => att.values[i * 3 + 2] * toWorld) }, vic: { times: vic.times, z: Array.from(vic.times, (_, i) => vic.values[i * 3 + 2] * toWorld) } };
+    f.tds[pairKey] = {
+      settle: att.times[settle],
+      impact,
+      forward: att.values[settle * 3 + 2] * toWorld,                     // how far the attacker drives in
+      back: -vic.values[Math.min(settle, vic.times.length - 1) * 3 + 2] * toWorld, // how far the victim is driven back
+    };
+  }
+  f.td = f.tds[TD_DEFAULT];
 }
 
 function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
@@ -975,61 +999,90 @@ function takedownChance(att, def) {
   return THREE.MathUtils.clamp(c, 0.05, 0.95) * (def.blocking ? SPRAWL : 1);
 }
 
-const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margin; if (r > m) { p.x *= m / r; p.z *= m / r; } return p; };
+// How far the cage lets a body go (all from the octagon helper, src/arena/cage-bounds.js; d(p) is the distance to the fence).
+// A root keeps ROOT_MARGIN off the fence, a foot FOOT_MARGIN, hips HIP_MARGIN; the head and upper body may lean
+// HEAD_LEAN past it. Bodies slide along a flat, they are never pushed toward the centre.
+const ROOT_MARGIN = 0.47, FOOT_MARGIN = 0.22, GRAPPLE_FOOT_MARGIN = 0.1, HIP_MARGIN = 0.2, HEAD_LEAN = 0.25;
+const fence = (p, margin) => { keepInside(p, FENCE, ROOT_MARGIN + margin); return p; };
 
-function attemptTakedown(att, def) {
+// Along-the-line travel of a clip's hips at clip time t (metres), and the hips' separation of the pair then, given the
+// separation gap0 at the start of the clips (see TD_PAIRS).
+const trackAt = (tr, t) => {
+  const { times, z } = tr;
+  if (t <= times[0]) return z[0];
+  for (let i = 1; i < times.length; i++) if (t <= times[i]) return z[i - 1] + (z[i] - z[i - 1]) * (t - times[i - 1]) / (times[i] - times[i - 1]);
+  return z[z.length - 1];
+};
+const hipsApart = (att, def, pairKey, gap0, t) => gap0 - trackAt(att.tdz[pairKey].att, t) - trackAt(def.tdz[pairKey].vic, t);
+// Seconds into the clip pair at which the hips are `range` apart: the shot starts from where the fighters really
+// stand instead of dragging them to the clips' start separation.
+function takedownStart(att, def, pairKey, gap0, range) {
+  const last = att.tds[pairKey].settle * 0.5;
+  for (let t = 0; t < last; t += 1 / 60) if (hipsApart(att, def, pairKey, gap0, t) <= range) return t;
+  return last;
+}
+
+function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
-  if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
+  const range = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
+  if (range > TD_RANGE) { if (att === fighters[0]) flash('TOO FAR'); return; }
   if (!ready(att, 'takedown')) return;
   const finishes = Math.random() < takedownChance(att, def);
   if (!spend(att, COST.takedown)) return;
   useCooldown(att, 'takedown');
-  // Line the pair up so the attacker's drive ends on top of the victim's hips.
+  // The shot starts where the clip's hips separation matches the real range, so the pair only closes what is left.
+  const pair = TD_PAIRS[pairKey], ta = att.tds[pairKey], tv = def.tds[pairKey];
+  const gap0 = pair.gap[0] * ta.forward + pair.gap[1];
+  const t0 = takedownStart(att, def, pairKey, gap0, range);
+  // At t0 the clips' hips are already ahead of their roots (each clip starts its travel from its own root), so the
+  // roots go that far behind the hips: the hips stay where the fighters stand and only close what the range leaves.
+  const apart = hipsApart(att, def, pairKey, gap0, t0);
   const dir = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
-  const gap = THREE.MathUtils.clamp(att.td.forward - def.td.back - 0.12, 0.7, 2.2);
   const mid = att.root.position.clone().lerp(def.root.position, 0.5);
-  const attTo = mid.clone().addScaledVector(dir, -gap / 2), defTo = mid.clone().addScaledVector(dir, gap / 2);
-  // Keep the whole exchange inside the cage: the bodies travel past their roots, so check where they end up
-  // and slide the pair toward the centre until everything clears the fence.
-  for (let i = 0; i < 8; i++) {
-    const points = [attTo, defTo, attTo.clone().addScaledVector(dir, att.td.forward), defTo.clone().addScaledVector(dir, def.td.back)];
-    const worst = points.reduce((a, p) => (Math.hypot(p.x, p.z) > Math.hypot(a.x, a.z) ? p : a));
-    const over = Math.hypot(worst.x, worst.z) - (LIMIT - 0.6); // limbs reach past the hips
-    if (over <= 0) break;
-    const inward = worst.clone().setY(0).normalize().multiplyScalar(-(over + 0.02));
-    attTo.add(inward); defTo.add(inward);
-  }
+  const attTo = mid.clone().addScaledVector(dir, -apart / 2 - trackAt(att.tdz[pairKey].att, t0));
+  const defTo = mid.clone().addScaledVector(dir, apart / 2 + trackAt(def.tdz[pairKey].vic, t0));
   const yaw = Math.atan2(dir.x, dir.z);
-  att.pair = { from: att.root.position.clone(), to: attTo, yaw, t: 0 };
-  def.pair = { from: def.root.position.clone(), to: defTo, yaw: yaw + Math.PI, t: 0 };
+  att.pair = { from: att.root.position.clone(), to: attTo, yaw, t: 0, dur: 0.12 };
+  def.pair = { from: def.root.position.clone(), to: defTo, yaw: yaw + Math.PI, t: 0, dur: 0.12 };
   const sprawled = def.blocking;
   def.blocking = false; def.dodge = null; def.check = null;
-  const length = att.td.settle / TD_SPEED;
+  const start = t0 / TD_SPEED, impact = tv.impact / TD_SPEED;
+  const grabAt = Math.max(0.45 * impact, start + 0.05); // the hands arrive on the thighs (the IK weight is at its peak by 0.45)
   if (finishes) {
-    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: length + 0.15, locked: true, immune: true, grab: true, partner: def, control: true, onEnd: f => standFrom(f, STAND_UP, 1.3) });
+    const length = ta.settle / TD_SPEED;
+    setMove(att, {
+      anim: pair.att, speed: TD_SPEED, dur: pair.standing ? att.actions[pair.att].getClip().duration / TD_SPEED : length + 0.15,
+      locked: true, immune: true, grab: true, partner: def, tdPair: pairKey, paired: true, control: true, grabAt,
+      onEnd: f => standFrom(f, pair.standing ? null : STAND_UP, pair.standing ? 0 : 1.3),
+    });
     setMove(def, {
-      anim: 'tdVic', speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: def.td.impact / TD_SPEED,
+      anim: pair.vic, speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: impact, paired: true,
       dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
     tally('takedowns', att);
-    emit('takedown');
-    flash('TAKEDOWN!');
   } else {
     // The shot lands on the hips but the defender stays up: both start the takedown, then before the lift the
     // defender frames and shoves the attacker off. Costs the defender a little gas, the attacker a lot.
-    const escapeAt = def.td.impact / TD_SPEED * 0.42;
-    setMove(att, { anim: 'tdAtt', speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, grab: true, partner: def, onEnd: f => shovedOff(f, def) });
-    setMove(def, { anim: 'tdVic', speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, onEnd: f => defends(f, sprawled) });
+    const escapeAt = Math.max(impact * 0.42, start + 0.3);
+    setMove(att, { anim: pair.att, speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, grab: true, partner: def, tdPair: pairKey, paired: true, grabAt, onEnd: f => shovedOff(f, def) });
+    setMove(def, { anim: pair.vic, speed: TD_SPEED, dur: escapeAt, locked: true, immune: true, paired: true, onEnd: f => defends(f, sprawled) });
     def.stamina = Math.max(0, def.stamina - 8);
   }
+  for (const f of [att, def]) { f.t = start; f.actions[f.move.anim].time = t0; }
 }
 
-// The defender breaks the grip and resets to stance where they stand.
+// The hands close on the thighs: a dull slap and a small shake, so the shot visibly connects.
+function grabContact() {
+  sfx.hit('body', 0.5, true); shake = Math.max(shake, 0.03);
+}
+
+// The defender breaks the grip and resets to stance where they stand. A stuffed shot lands with weight too: a
+// thump, a stop and a shake, and the attacker is shoved off (shovedOff), so it reads as stopped, not missed.
 function defends(f, sprawled) {
   standFrom(f, HITS.guard);
   emit('takedownDefended', { sprawled: !!sprawled });
   if (f === fighters[0] || opponentOf(f) === fighters[0]) flash(sprawled ? 'SPRAWL!' : 'PUSHED OFF!');
-  sfx.hit('body', 0.3, true);
+  sfx.hit('body', 0.8); shake = Math.max(shake, 0.07); hitStop = Math.max(hitStop, HIT_STOP.light);
 }
 
 // The attacker is shoved back out of the clinch, stumbling a step.
@@ -1047,6 +1100,7 @@ function shovedOff(f, by) {
 
 // After a root-motion clip, move the fighter's root to where the body ended up, then cut to the next clip.
 // backOff: the top fighter ends on the opponent's hips, so ease back that far while standing up.
+// next null: the clip already ended standing, so the fighter goes back to the stance.
 function standFrom(f, next, backOff = 0) {
   f.pair = null;
   if (f.ko) { f.move = null; return; } // stays in the clip's final lying pose
@@ -1058,7 +1112,7 @@ function standFrom(f, next, backOff = 0) {
     const back = V(0, 0, -backOff).applyQuaternion(f.root.quaternion);
     f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().add(back), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.8, release: true, turn: true };
   }
-  setMove(f, next, 0);
+  if (next) setMove(f, next, 0); else { f.move = null; play(f, 'idle', true, 1, 0); }
   f.poseBlend = { from, t: 0, dur: POSE_BLEND };
 }
 // Clip changes with root motion can't crossfade (the two clips put the hips in different places), so the
@@ -1164,7 +1218,7 @@ function cpuThink(cpu, you, dt) {
     return;
   }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
-  if (d < TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
+  if (d < CPU_TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
   // occasional big kick. Elbows and knees only when already close.
   const options = d < 0.8
@@ -1241,12 +1295,16 @@ function updateFighter(f, opp, dt, input) {
   if (f.move) {
     const mv = f.move;
     f.t += dt;
+    if (mv.grabAt !== undefined && !mv.grabbed && f.t >= mv.grabAt) { mv.grabbed = true; grabContact(); }
     if (mv.slam && !f.hitDone && f.t >= mv.slam) {
       f.hitDone = true;
       const hp0 = f.hp;
       f.hp = Math.max(0, f.hp - mv.dmg);
       tally('damage', mv.attacker, hp0 - f.hp);
-      spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
+      // The slam: the body lands, the fight stops for a beat, the word goes up.
+      spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14; hitStop = Math.max(hitStop, HIT_STOP.heavy);
+      emit('takedown');
+      flash('TAKEDOWN!');
       if (f.hp <= 0) knockOut(mv.attacker, f, true, undefined, 'tko');
     }
     const hipsUp = f.bones.Hips.getWorldPosition(V()).y - f.root.position.y;
@@ -1279,10 +1337,11 @@ function updateFighter(f, opp, dt, input) {
   });
   // Near the fence, steps that would push into it are turned along it and angled back toward the centre,
   // so circling (A/D) slides you off the cage and out of the corner instead of pinning you there.
-  const radial = f.root.position.clone().setY(0);
-  const r0 = radial.length();
+  // "Into the fence" is the normal of the flat the fighter is nearest to.
+  const nrm = nearestNormal(f.root.position.x, f.root.position.z);
+  const radial = V(nrm[0], 0, nrm[1]);
+  const r0 = f.root.position.x * nrm[0] + f.root.position.z * nrm[1]; // how far out along that flat
   if (r0 > LIMIT - FENCE_ZONE && moved.lengthSq() > 0 && f.locomotion && f.locomotion !== 'stepFwd' && f.locomotion !== 'runFwd') {
-    radial.divideScalar(r0);
     const into = moved.dot(radial);
     if (into > 0) {
       const speed = moved.length();
@@ -1300,17 +1359,43 @@ function updateFighter(f, opp, dt, input) {
   f.root.position.add(moved);
   if (f.knock) { f.root.position.addScaledVector(f.knock, dt); f.knock.multiplyScalar(Math.exp(-KNOCK_DECAY * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
-  const r = Math.hypot(f.root.position.x, f.root.position.z);
-  if (r > LIMIT) { f.root.position.x *= LIMIT / r; f.root.position.z *= LIMIT / r; }
-  // The feet reach past the root (a back step plants ~0.4 m behind): push the whole fighter in if one crosses.
+  keepInside(f.root.position, FENCE, ROOT_MARGIN);
+  // The feet reach past the root (a back step plants ~0.4 m behind) and the head leans: push the whole fighter
+  // along the flat if a foot crosses, or the head goes more than HEAD_LEAN past the fence.
   if (!f.move?.locked || f.koFall) {
     f.root.updateMatrixWorld(true);
-    let over = 0;
-    for (const b of ['LeftFoot', 'RightFoot', 'Head']) {
-      const p = f.bones[b].getWorldPosition(V());
-      over = Math.max(over, Math.hypot(p.x, p.z) - (FENCE - 0.22));
-    }
-    if (over > 0) f.root.position.addScaledVector(f.root.position.clone().setY(0).normalize(), -over);
+    const shift = bodyInside([[f, 'LeftFoot', FOOT_MARGIN], [f, 'RightFoot', FOOT_MARGIN], [f, 'Head', -HEAD_LEAN]]);
+    f.root.position.x += shift.x; f.root.position.z += shift.z;
+  }
+}
+
+// The shift (x, z) that brings each listed bone ([fighter, bone, margin]) to its margin from the fence (d(p) >= margin),
+// one after another so a slide along one flat keeps what the last one fixed.
+const _mv = { x: 0, z: 0 }, _pt = { x: 0, z: 0 };
+function bodyInside(points) {
+  let sx = 0, sz = 0;
+  for (const [f, bone, margin] of points) {
+    const p = f.bones[bone].getWorldPosition(V());
+    _pt.x = p.x + sx; _pt.z = p.z + sz;
+    keepInside(_pt, FENCE, margin, _mv);
+    sx += _mv.x; sz += _mv.z;
+  }
+  return { x: sx, z: sz };
+}
+
+// During a takedown the hips travel with the clip (root motion), so the root clamp above cannot see them. Here the
+// pair is kept inside as one body: whatever the hips, feet or head of either fighter would take past the fence is
+// taken off both roots, so the travel stops at the flat, the victim ends lying against the fence, and the two stay
+// lined up. Nothing is moved when the pair has room.
+function pairFence(a, b) {
+  if (!(a.move?.paired && b.move?.paired && a.pair && b.pair)) return;
+  const points = [];
+  for (const f of [a, b]) points.push([f, 'Hips', HIP_MARGIN], [f, 'LeftFoot', GRAPPLE_FOOT_MARGIN], [f, 'RightFoot', GRAPPLE_FOOT_MARGIN], [f, 'Head', -HEAD_LEAN]);
+  const { x, z } = bodyInside(points);
+  if (x === 0 && z === 0) return;
+  for (const f of [a, b]) {
+    f.root.position.x += x; f.root.position.z += z;
+    for (const key of ['from', 'to']) { f.pair[key].x += x; f.pair[key].z += z; }
   }
 }
 
@@ -1669,7 +1754,7 @@ function applyIK(f, opp, dt) {
 
   // Double-leg: hands reach for and hold the opponent's thighs until the slam.
   if (mv?.grab) {
-    const k = f.t / (mv.partner.td.impact / TD_SPEED);
+    const k = f.t / (mv.partner.tds[mv.tdPair].impact / TD_SPEED);
     const w = 0.9 * smoothstep(k, 0.1, 0.45) * (1 - smoothstep(k, 0.85, 1.05));
     const P = mv.partner.bones;
     twoBoneIK(B.LeftArm, B.LeftForeArm, B.LeftHand, midpoint(P.RightUpLeg, P.RightLeg), w, DOWN);
@@ -2143,6 +2228,7 @@ function simulate(dt) {
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
+    if (!walking) pairFence(you, cpu);
     if (!walking) applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     makeFists(you); makeFists(cpu);
@@ -2264,7 +2350,7 @@ const onBlur = () => keys.clear();
 // createFight({ scene, arena, fighters, camera?, rules? }) puts two fighters in the arena's cage and returns
 //   update(dt)    advance the fight; call once per frame (dt in seconds)
 //   getState()    { phase, round, rounds, timeLeft, breakLeft?, result, winner, knockdown,
-//                   fighters: [{ name, label, health, stamina, maxStamina, exhausted, x, z, down }] }
+//                   fighters: [{ name, label, health, stamina, maxStamina, exhausted, x, z, down }] }  (x, z: the hips, in the cage's plane)
 //   rules         { rounds: 1|3|5, roundSeconds, breakSeconds } (see Rounds above); bad rules throw
 //   onEvent(cb)   cb({ type: 'message', text, sub }) for on-screen messages; text '' clears; returns an unsubscribe
 //   camera        the broadcast camera to render with during the fight (the page keeps its aspect up to date)
@@ -2293,7 +2379,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   camera = cam ?? new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
   const bounds = arena?.bounds;
   FENCE = bounds ? bounds.inradius + 0.2 : 6.47; // arena bounds already sit 0.2 m inside the fence
-  LIMIT = FENCE - 0.47;
+  LIMIT = FENCE - ROOT_MARGIN;
   FLOOR = bounds?.floorY ?? 0;
   // The camera keeps its sight line over the fence and rides on the apron. Older arenas do not
   // report these, so the fallbacks match the current cage (1.83 m fence plus its top pad).
@@ -2331,6 +2417,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
           : resting() ? 'break' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
       }
       const downed = fighters.find(f => f.down);
+      const hipsXZ = f => { const h = f.bones.Hips.getWorldPosition(V()); return { x: h.x, z: h.z }; };
       const winner = fighters.find(f => f.won);
       return {
         walkIn: !!fighters[0]?.intro,
@@ -2341,7 +2428,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
         fighters: fighters.map((f, i) => ({
           name: picks[i].name ?? (i ? 'CPU' : 'You'), label: picks[i].body ?? 'Fighter', height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
-          x: f.root.position.x, z: f.root.position.z, down: !!f.down || f.ko, // mat position (m) and on the canvas, for the referee
+          ...hipsXZ(f), down: !!f.down || f.ko, // the hips' mat position (m: x, z) and on the canvas, for the referee
         })),
       };
     },

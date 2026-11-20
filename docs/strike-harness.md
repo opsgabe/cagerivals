@@ -86,3 +86,11 @@ The fight contract (`createFight` and its return value) is untouched.
 aim order, the opponent's counter reads, frame rate, what the opponent does on its own and what the page is told. Each returns data and evidence lines.
 `--hypotheses` turns the rows and probe results into the evidence for each audit hypothesis; it prints numbers, and a person marks each
 confirmed, refuted or unmeasurable.
+
+## Takedown probe
+
+`tools/strike-harness/takedown-probe.mjs` runs the same headless fight for the takedown (`start`, `grab`, `fence`, `reach`, `align`; see the
+header of the file). `start` presses C (and the CPU's call) over ranges 0.5 to 1.8 m and facings, and says whether it started and whether it
+finished or was stuffed; `grab` measures the hands against the victim's thighs, hip heights, body overlap and where both end up, per body pair;
+`fence` puts the pair against two flats and two posts of the real octagon and reports where each fighter is before and after; `reach` samples
+how close the live AI stands; `align` plays the raw clip pair for the start separation that `TD_PAIRS` in `fight.js` is fitted to.
