@@ -30,8 +30,8 @@ import {
 export const SHAPE_PRESETS = [
   { id: 'lean', label: 'Lean', shape: { build: -7, shoulders: -2, chest: -3, arms: -5, forearms: -3, waist: -6, legs: -4, neck: -3 } },
   { id: 'athletic', label: 'Athletic', shape: { build: 3, shoulders: 6, chest: 6, arms: 4, forearms: 2, waist: -4, legs: 4, neck: 2 } },
-  { id: 'stocky', label: 'Stocky', shape: { build: 5, shoulders: 2, chest: 4, arms: 4, forearms: 5, waist: 3, legs: 8, neck: 8 } },
-  { id: 'heavy', label: 'Heavy', shape: { build: 9, shoulders: 4, chest: 8, arms: 7, forearms: 3, waist: 4, legs: 7, neck: 5 } },
+  { id: 'stocky', label: 'Stocky', shape: { build: 4, shoulders: 2, chest: 3, arms: 3, forearms: 6, waist: 3, legs: 7, neck: 9 } },
+  { id: 'heavy', label: 'Heavy', shape: { build: 10, shoulders: 5, chest: 10, arms: 9, forearms: 4, waist: 5, legs: 10, neck: 6 } },
 ];
 
 const SLIDERS = new Map(SHAPE_SLIDERS.map((slider) => [slider.key, slider]));
