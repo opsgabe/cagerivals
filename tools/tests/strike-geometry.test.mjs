@@ -119,7 +119,9 @@ test('close range kicks, knees and elbows land at the smallest gap the fighters 
     lab.run(1.0);
     return hooks.lastOutcome();
   };
-  for (const range of [0.4, 0.6]) for (const name of ['bodyKick', 'headKick', 'thighKick', 'frontKick', 'knee', 'leadKnee', 'leadElbow', 'rearElbow']) {
+  // Outside a clinch the barrier (spacing.js) keeps the fighters FIGHT_GAP apart, so 0.9 m is the smallest gap a fight
+  // keeps; the lab's prepare() eases a closer start out to it before the strike. The clinch gap is covered in spacing.test.mjs.
+  for (const range of [0.9]) for (const name of ['bodyKick', 'headKick', 'thighKick', 'frontKick', 'knee', 'leadKnee', 'leadElbow', 'rearElbow']) {
     assert.ok(['CLEAN', 'GRAZE'].includes(outcome(name, range)), `${name} at ${range} m: ${hooks.lastOutcome()}`);
   }
   // a jab lands out to about 0.9 m; a knee or an elbow steps in and does as well
@@ -131,7 +133,7 @@ test('close range kicks, knees and elbows land at the smallest gap the fighters 
 });
 
 test('crosses, uppercuts and hooks at close range are clean, not grazes', () => {
-  for (const name of ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'overhand']) for (const range of [0.5, 0.6, 0.7]) {
+  for (const name of ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'overhand']) for (const range of [0.9]) { // the smallest gap outside a clinch (see above)
     lab.prepare({ seed: 3, range, practice: 'still' });
     lab.chord(name);
     lab.run(0.9);

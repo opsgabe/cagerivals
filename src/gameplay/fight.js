@@ -98,7 +98,7 @@ const MOVES = {
   hook:       { anim: 'hook',      limb: 'LeftHand',     hit: 0.3,  dur: 0.65, dmg: 12, target: 'head', heavy: true },
   rearHook:   { anim: 'rearHook',  limb: 'RightHand',    hit: 0.28, dur: 0.65, dmg: 12, target: 'head', heavy: true },
   bodyHook:   { anim: 'rearHook',  limb: 'RightHand',    hit: 0.25, dur: 0.6,  dmg: 10, target: 'body' },
-  uppercut:   { anim: 'uppercut',  limb: 'LeftHand',     hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true },
+  uppercut:   { anim: 'uppercut',  limb: 'LeftHand',     hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true, stepIn: STEP_IN },
   overhand:   { anim: 'overhand',  limb: 'RightHand',    hit: 0.34, dur: 0.75, dmg: 14, target: 'head', heavy: true },
   // elbows and knees: short range, hard
   leadElbow:  { anim: 'leadElbow', limb: 'LeftForeArm',  hit: 0.2,  dur: 0.5,  dmg: 10, target: 'head', heavy: true, stepIn: STEP_IN },
@@ -2325,6 +2325,9 @@ function walkInCamera(f, dt) {
 // The clinch: a takedown shot starts one, and so does the player holding forward against the barrier for CLINCH.press
 // seconds. While it lasts the barrier is MIN_GAP, so elbows, knees and the CPU's close work are in reach; when it
 // ends the CPU backs off and the barrier eases the bodies apart.
+// A knee, an elbow or an uppercut is close work (it steps in): while one is being thrown the barrier gives the clinch
+// gap, so it does not push back against the step-in lunge.
+const closeWork = f => !!f.move?.stepIn;
 function updateClinch(you, cpu, dt) {
   const was = simTime < clinchUntil;
   const d = you.root.position.distanceTo(cpu.root.position);
@@ -2371,8 +2374,10 @@ function simulate(dt) {
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
+    const sep = V().subVectors(cpu.root.position, you.root.position);
+    const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
-    pushApart(you.root.position, cpu.root.position, dt, { clinching: simTime < clinchUntil, grappling, ko: you.ko || cpu.ko, loose: !!(you.down || cpu.down || you.pair || cpu.pair) });
+    pushApart(you.root.position, cpu.root.position, dt, { clinching: simTime < clinchUntil || closeWork(you) || closeWork(cpu), grappling, ko: you.ko || cpu.ko, loose: !!(you.down || cpu.down || you.pair || cpu.pair) });
     if (d < 1.6 && !you.ko && !cpu.ko && !grappling) separateBodies(you, cpu, sep);
     if (walking && you.intro) walkInCamera(you, dt); else broadcastCamera(you, cpu, dt, grappling);
   }
