@@ -502,6 +502,11 @@ let lastMessage = '';
 const emit = (type, fields = {}) => { for (const cb of listeners) cb({ type, ...fields }); };
 const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
 const sparks = [];
+// Hit-registration trace for tools/strike-harness.mjs: the fight reports each press and what became of it to one
+// callback, set through window.cageRivals.setTrace. It is null in the game, so it costs nothing there.
+let tracer = null, pressSeq = 0;
+const trace = (type, fields) => { if (tracer) tracer({ type, t: simTime, ...fields }); };
+const slot = f => fighters.indexOf(f);
 
 // ---------- Rounds ----------
 // rules { rounds, roundSeconds, breakSeconds } from createFight drive the round clock (src/shell/round-clock.js);
@@ -628,6 +633,7 @@ function updateStamina(f, dt) {
 }
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
+  if (tracer && f.move?.limb && !f.hitDone && f.move !== move) trace('replaced', { fighter: slot(f), moveId: f.moveId, by: move.anim, at: f.t });
   f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.contact = null; f.strikePrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
@@ -719,16 +725,18 @@ function startCounter(f, opp) {
   f.counter = { ...plan, opp, mv, dodgeAt: simTime + Math.max(0, left - deepest), strikeAt: simTime + left + (plan.after ?? COUNTER.after) };
   f.blocking = false;
   opp.countered = opp.moveId; // this throw (not every throw of the same strike) will miss
+  trace('counter', { fighter: slot(f), against: slot(opp), moveId: opp.moveId, left, dodge: plan.dodge, strike: plan.strike });
   return true;
 }
 function updateCounter(f) {
   const c = f.counter;
   if (!c) return;
-  if (f.ko || f.down || (f.move && f.move !== c.started)) { f.counter = null; return; }
+  if (f.ko || f.down || (f.move && f.move !== c.started)) { trace('counter-abandoned', { fighter: slot(f), against: slot(c.opp), moveId: c.opp.moveId }); f.counter = null; return; }
   if (!c.dodged && simTime >= c.dodgeAt) { f.dodge = { dir: c.dodge, t: 0 }; c.dodged = true; sfx.whiff(); }
   if (c.dodged && simTime >= c.strikeAt) {
     const mv = MOVES[c.strike];
     setMove(f, mv, 0.08);
+    trace('counter-strike', { fighter: slot(f), against: slot(c.opp), moveId: c.opp.moveId, strike: c.strike });
     f.counterStrike = true; f.counter = null;
     // Step in behind the return shot if the defence took us out of range (a lunge that dies away).
     const gap = f.root.position.distanceTo(c.opp.root.position) - (reachOf(f, mv) - 0.08);
@@ -803,6 +811,7 @@ function checkStrike(att, def) {
   const now = strikerPosition(att, mv.limb);
   const from = att.strikePrev ?? now;
   att.strikePrev = now;
+  if (tracer) trace('swing', { att, def, mv, from, now });
   if (att.t < mv.hit - ACTIVE_BEFORE) return;
   if (att.t > mv.hit + ACTIVE_AFTER && att.contact) return resolveContact(att, def);
   if (att.t > mv.hit + ACTIVE_AFTER) { // whiffed: stuck overextended, open to a counter
@@ -829,6 +838,7 @@ function resolveContact(att, def) {
 }
 // Outcome callout, only for strikes the player throws (and the practice log).
 function report(att, text) {
+  trace('outcome', { fighter: slot(att), moveId: att.moveId, text });
   if (att !== fighters[0]) return;
   lastOutcome = text; flash(text);
 }
@@ -839,6 +849,7 @@ function resolveHit(att, def, contact) {
   // Parry: a hand strike met inside the parry window is slapped aside and the attacker is left open.
   if (mv.straight && simTime < (def.parryUntil ?? 0)) {
     def.parryUntil = 0;
+    trace('outcome', { fighter: slot(att), moveId: att.moveId, text: 'PARRIED' });
     setMove(att, PARRIED);
     sfx.hit('arm', 0.2, true); spark(contact.point, true);
     emit('parry');
@@ -849,6 +860,7 @@ function resolveHit(att, def, contact) {
   if (def.check && contact.zone === 'leg' && mv.target === 'leg') {
     def.hp = Math.max(0, def.hp - mv.dmg * 0.1); // chip only: a checked kick is not landed, it scores nothing
     att.legDamage += mv.dmg * 0.6;
+    trace('outcome', { fighter: slot(att), moveId: att.moveId, text: 'CHECKED' });
     setMove(att, HITS.leg);
     sfx.hit('leg', 0.4, true); spark(contact.point, true);
     att.lastHit = { zone: 'leg', box: contact.box.name, dmg: 0, clean: false };
@@ -870,6 +882,7 @@ function resolveHit(att, def, contact) {
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   const hp0 = def.hp;
   def.hp = Math.max(0, def.hp - dmg);
+  trace('hit', { fighter: slot(att), moveId: att.moveId, zone: contact.zone, box: contact.box.name, depth: contact.depth, graze, guarded, clean, countered, dmg, hp: def.hp });
   // Round stats: landed = past the guard (grazes too), significant = clean. Shots on the guard or arms land nothing,
   // and their chip damage doesn't score either.
   if (!guarded && contact.zone !== 'arm') { tally('strikes', att); tally('damage', att, hp0 - def.hp); if (clean) { tally('significant', att); if (contact.zone === 'head') tally('head', att); } }
@@ -1107,7 +1120,7 @@ function cpuThink(cpu, you, dt) {
   const d = cpu.root.position.distanceTo(you.root.position);
   // Counter: punish a missed strike while it's still overextended.
   // Counter: step into a missed strike while it's still overextended and punish it.
-  if (practice !== 'still' && you.whiff && you.move && !cpu.move) {
+  if (practice !== 'still' && practice !== 'retreat' && you.whiff && you.move && !cpu.move) {
     cpu.intent = 'in';
     if (d < reachOf(cpu, MOVES.cross) && Math.random() < 0.25) startMove(cpu, Math.random() < 0.6 ? 'cross' : 'jab');
     return;
@@ -1166,7 +1179,7 @@ function cpuThink(cpu, you, dt) {
 
 // Practice dummy: holds its spot and does only the chosen defense, so spacing and timing decide the outcome.
 function practiceThink(cpu, you) {
-  cpu.intent = 'stay';
+  cpu.intent = practice === 'retreat' ? 'out' : 'stay'; // 'retreat' is for the strike harness (not on the P cycle): walks backward
   cpu.blocking = practice === 'block' && !cpu.move;
   if (!you.move?.dmg || you.moveId === cpu.readMove) return;
   cpu.readMove = you.moveId;
@@ -2178,20 +2191,30 @@ function strikeFor(code) {
 // BUFFER seconds and goes the moment the fighter is free, so a quick 1-2 throws both; the newest press wins.
 // Gassed out, the press says so (at most every GASSED_NOTICE seconds) instead of doing nothing.
 const BUFFER = 0.25, GASSED_NOTICE = 1.5;
-let queued = null, gassedAt = -Infinity; // queued: { name, at } in sim time
-function pressStrike(f, name) {
-  if (startMove(f, name) || f.ko || f.down || over || opponentOf(f).down) return;
+let queued = null, gassedAt = -Infinity; // queued: { name, at, id } in sim time (id: the press, for the trace)
+function pressStrike(f, name, id = 0, fromBuffer = false) {
+  if (startMove(f, name)) { trace('start', { id, name, moveId: f.moveId, buffered: fromBuffer }); return; }
+  const refused = f.ko ? 'ko' : f.down ? 'down' : over ? 'over' : opponentOf(f).down ? 'opponent_down' : null;
+  if (refused) { trace('no-start', { id, name, reason: refused, buffered: fromBuffer }); return; }
   if (f.exhausted) {
+    trace('no-start', { id, name, reason: 'exhausted', buffered: fromBuffer });
     if (simTime - gassedAt >= GASSED_NOTICE) { gassedAt = simTime; emit('exhausted', { fighter: fighters.indexOf(f) }); flash('GASSED OUT!'); }
-  } else if (busy(f)) queued = { name, at: simTime };
+  } else if (busy(f)) {
+    if (queued) trace('queue-drop', { id: queued.id, name: queued.name, reason: 'replaced', age: simTime - queued.at });
+    queued = { name, at: simTime, id };
+    trace('queued', { id, name, busy: f.move ? 'move' : f.dodge ? 'dodge' : 'check' });
+  } else trace('no-start', { id, name, reason: ready(f, name) ? 'stamina' : 'cooldown', buffered: fromBuffer });
 }
 function updateQueued(you) {
   if (!queued) return;
-  if (simTime - queued.at > BUFFER || over || resting() || you.ko || you.down) { queued = null; return; }
+  if (simTime - queued.at > BUFFER || over || resting() || you.ko || you.down) {
+    trace('queue-drop', { id: queued.id, name: queued.name, reason: simTime - queued.at > BUFFER ? 'expired' : 'cleared', age: simTime - queued.at });
+    queued = null; return;
+  }
   if (busy(you)) return;
-  const { name } = queued;
+  const { name, id } = queued;
   queued = null;
-  pressStrike(you, name);
+  pressStrike(you, name, id, true);
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
 function onKeyDown(e) {
@@ -2219,9 +2242,12 @@ function onKeyDown(e) {
   else if (keys.has('Space') && e.code === 'KeyF') startCheck(you);
   else {
     const strike = strikeFor(e.code);
+    const id = strike ? ++pressSeq : 0;
+    if (strike) trace('press', { id, key: e.code, name: strike });
     // A punch key during the opponent's wind-up reads it: defend and counter instead of throwing blind.
     const read = COUNTER.keys.includes(e.code) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
-    if (strike && !read) pressStrike(you, strike);
+    if (strike && !read) pressStrike(you, strike, id);
+    else if (strike) trace('no-start', { id, name: strike, reason: 'became_counter' });
   }
   if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
   if (e.code === 'Enter' && !shellMode) resetFight();
@@ -2330,7 +2356,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       removeEventListener('blur', onBlur);
       for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); }
       for (const sp of sparks) scene.remove(sp.m);
-      sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer);
+      sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer); tracer = null;
       scene = null;
       delete window.cageRivals;
     },
@@ -2338,7 +2364,8 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    fight, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, setTrace: fn => { tracer = fn; },
+    resetClock: () => { simTime = 0; gassedAt = -Infinity; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;
