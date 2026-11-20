@@ -22,7 +22,8 @@
 //   &show=hud-connection  &level=warn|bad       online HUD with the connection chip
 //   &show=pause | pause-online                  the pause menu, offline and online
 //   &clock=on                                   show the round clock
-//   &event=parry | check | takedown | sprawl | pushed | gassed | camera | mute | start
+//   &event=parry | parried | check | takedown | sprawl | pushed | gassed | camera | mute | start
+//          | miss | graze | clean | guard | counter | cooldown     the strike callouts (small lines)
 //                                               keeps flashing that message
 //   &roster=shell                               use the roster from src/shell/fight-source.js
 //   &backdrop=off                               show the preview's 3D floor behind the UI
@@ -94,7 +95,14 @@ const SAMPLE_BINDINGS = [
 const EVENTS = {
   start: { type: 'start' },
   gassed: { type: 'exhausted', fighter: 0 },
-  parry: { type: 'parry', attacker: 1, defender: 0 },
+  parry: { type: 'parry', attacker: 1, defender: 0, by: 0 },
+  parried: { type: 'parry', attacker: 0, defender: 1, by: 1 },
+  miss: { type: 'message', text: 'MISS', sub: '', callout: true },
+  graze: { type: 'message', text: 'GRAZE', sub: '', callout: true },
+  clean: { type: 'message', text: 'CLEAN', sub: '', callout: true },
+  guard: { type: 'message', text: 'GUARD', sub: '', callout: true },
+  counter: { type: 'message', text: 'COUNTER!', sub: '', callout: true },
+  cooldown: { type: 'message', text: 'COOLDOWN', sub: '', callout: true },
   check: { type: 'check', attacker: 1, defender: 0 },
   takedown: { type: 'takedown', attacker: 0, defender: 1 },
   sprawl: { type: 'takedownDefended', attacker: 1, defender: 0, sprawled: true },
@@ -223,7 +231,7 @@ export async function build({ THREE }) {
       update = (seconds) => {
         if (event && seconds >= nextFlash) {
           hud.handleEvent(event);
-          nextFlash = seconds + 0.7;
+          nextFlash = seconds + (event.type === 'message' ? 0.4 : 0.7); // a callout lasts 0.6 s
         }
         hud.render(state);
       };

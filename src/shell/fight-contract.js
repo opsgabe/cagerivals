@@ -128,7 +128,8 @@
  * read by the page; an event may carry more. Fighter fields are indexes.
  *   start                        the fight or a rematch began
  *   exhausted { fighter }        that fighter ran out of stamina
- *   parry, check, takedown       shown as a word on screen
+ *   parry { by? }, check, takedown  shown as a word on screen; by is the fighter who parried (the page says PARRIED!
+ *                                when it was 1, the CPU, who parried the player)
  *   takedownDefended { sprawled }
  *   ko { winner, method?, round?, time? }  method is optional: one of KO_METHODS, e.g. 'countout'
  *                                when a knockdown count ran out; the page reads it as 'ko' when missing.
@@ -138,6 +139,9 @@
  *                                counts (strikes, significant, knockdowns, takedowns, controlSeconds, ...)
  *   decision { winner, kind, cards }  the judges' verdict after the last round (see Decision); winner
  *                                may be null for a draw. The phase reaches 'over' after it, as after a ko.
+ *   message { text, sub?, callout? }  a line of the fight's own on-screen text; text '' clears it. The page shows only
+ *                                the ones with callout true: a short word for the strike the player just threw or was
+ *                                refused (MISS, GRAZE, CLEAN, COUNTER!, GUARD, COOLDOWN ...). Optional, like parry's by
  *   cameraStyle { style }        the name of the new camera style
  *   mute { muted }
  *   knockdown, getUp             optional; the count is drawn from getState()
@@ -209,7 +213,7 @@ export const PHASES = ['fight', 'knockdown', 'ko', 'over', 'break'];
 
 export const EVENT_TYPES = [
   'start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute',
-  'roundStart', 'roundEnd', 'decision',
+  'roundStart', 'roundEnd', 'decision', 'message',
 ];
 
 // The fields the page reads from each event besides `type`, and what kind of
@@ -226,6 +230,7 @@ export const EVENT_FIELDS = {
   ko: { winner: 'index' },
   cameraStyle: { style: 'string' },
   mute: { muted: 'boolean' },
+  message: { text: 'text' },
   roundStart: { round: 'round' },
   roundEnd: { round: 'round' },
   decision: { winner: 'indexOrNull', kind: 'decisionKind', cards: 'cards' },
@@ -233,6 +238,8 @@ export const EVENT_FIELDS = {
 
 // Fields an event may leave out, checked only when they are there.
 export const OPTIONAL_EVENT_FIELDS = {
+  parry: { by: 'index' },
+  message: { sub: 'text', callout: 'boolean' },
   ko: { method: 'string', round: 'round', time: 'seconds' },
   roundEnd: { stats: 'stats' },
 };
@@ -593,6 +600,7 @@ export function checkEvent(event) {
     indexOrNull: [(v) => v === null || isIndex(v), '0, 1 or null'],
     boolean: [(v) => typeof v === 'boolean', 'true or false'],
     string: [(v) => typeof v === 'string' && v !== '', 'some text'],
+    text: [(v) => typeof v === 'string', 'text (empty clears the line)'],
     round: [isRound, 'a whole number, 1 or more'],
     seconds: [(v) => isNumber(v) && v >= 0, 'seconds, 0 or more'],
     decisionKind: [(v) => DECISION_KINDS.includes(v), `one of ${DECISION_KINDS.join(', ')}`],

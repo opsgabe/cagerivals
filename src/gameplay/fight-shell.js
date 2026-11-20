@@ -7,7 +7,7 @@ import { SHAPE_KEYS } from '../characters/body-shape.js';
 const SKINS = { Light: '#f1d2bb', Tan: '#d6a173', Olive: '#b08355', Brown: '#7d5236', Dark: '#4a2f22' };
 const skinLabel = hex => Object.keys(SKINS).find(k => SKINS[k] === hex) ?? 'Tan';
 const PAGE_EVENTS = new Set(['start', 'exhausted', 'parry', 'check', 'takedown', 'takedownDefended', 'knockdown', 'getUp', 'ko', 'cameraStyle', 'mute',
-  'roundStart', 'roundEnd', 'decision']);
+  'roundStart', 'roundEnd', 'decision', 'message']);
 
 const toChoice = f => ({ model: f.body, height: f.height, weight: f.weight, skin: SKINS[f.skinTone], shorts: f.shorts, gloves: f.gloves });
 

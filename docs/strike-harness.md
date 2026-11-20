@@ -38,15 +38,20 @@ Every press ends as one of these, plus a `reason`:
 | Result | Meaning | Reasons |
 |---|---|---|
 | `NO_START` | the strike never came out | `cooldown`, `cooldown_after_buffer`, `stamina`, `exhausted`, `opponent_down`, `became_counter`, `buffer_expired`, `buffer_replaced`, `buffer_cleared`, `over`, `ko`, `down`, `key_ignored` |
-| `WHIFF` | it came out and touched nothing; `gapTarget`, `gapAny` and `gapBox` give the closest approach of the striking sphere to a hurtbox in metres (negative: overlapping) | `out_of_reach`, `overlap_outside_window`, `overlap_unregistered`, `target_immune`, `target_down`, `target_ko` |
+| `WHIFF` | it came out and touched nothing; `gapTarget`, `gapAny` and `gapBox` give the closest approach of the striking sphere to a hurtbox in metres (negative: overlapping) | `out_of_reach`, `overlap_outside_window`, `overlap_unregistered`, `limb_overlap`, `target_immune`, `target_down`, `target_ko` |
 | `BLOCKED` | it hit a raised guard, a parry or a checked shin | `guard`, `parried`, `checked` |
 | `GRAZE` | it touched, scored 30 percent and no significant strike | the hurtbox hit |
 | `LANDED` | a clean hit | the zone hit |
 | `CANCELLED_BY_REACTION` | a hit reaction or takedown replaced the strike before it resolved (`cancelAt`, `pastHit`) | the move that replaced it |
 | `COUNTERED` | the opponent read it and the strike was voided | `counter_read`, `counter_abandoned` |
 
-`overlap_unregistered` is the one that must stay at zero: the sweep overlapped a hurtbox inside the frames the fight tests and
-still came back a miss. `overlap_outside_window` is contact in a frame the fight does not test.
+`overlap_unregistered` and `limb_overlap` are the two that must stay at zero: the sweep overlapped a hurtbox inside the frames
+the fight tests, or the limb behind the striker (forearm, shin, thigh: `gapLimb`, `gapLimbBox`) was inside a hurtbox in them, and
+the press still came back a miss. The frames the fight tests are the active window (0.05 s before to 0.07 s after the moment of
+impact), the frame that crosses the end of the window (its path cut where the window ends) and, for a punch or an elbow
+still on its way in, the other fighter's guard. `overlap_outside_window` is contact in a frame the fight does not test (a
+target that walked out of the way before the window opened, mostly; `gapOutsideAt` says how long before or after the moment of
+impact, in seconds).
 
 Rows are JSON lines: `id`, `trial`, `press` (1 or 2), `strike`, `behaviour`, `sub`, `range`, `angle`, `gap`, `tPress`, `result`,
 `reason`, the state at the press (`busy`, `lockLeft`, `stamina`, `cpu`, `cooldownLeft`), and for strikes that started the timing,
@@ -77,6 +82,8 @@ All additive and off by default:
 - `window.cageRivals.resetClock()`: sets the sim clock to 0. `dispose()` also clears the trace.
 - A strike press now carries an id (`queued.id`) so the trace can follow it. Behaviour is unchanged.
 - Practice mode `retreat` (not on the P/O cycle).
+- `window.cageRivals.aim`: the aim offsets (`punch`, `joint`, `up`, metres), so the harness can measure `aimErr` against the point the fight aims at.
+- Trace events `sound` (`kind: 'swing'`, the move's own clock in `at`) and `ik` (`pass: 'posture'` or `'limbs'`, per fighter, in the order they run), and `tPrev` on `swing` (the move's clock at the previous frame).
 
 The fight contract (`createFight` and its return value) is untouched.
 
@@ -96,3 +103,11 @@ counter key (X) held, which the grid does not do.
 aim order, the opponent's counter reads, frame rate, what the opponent does on its own and what the page is told. Each returns data and evidence lines.
 `--hypotheses` turns the rows and probe results into the evidence for each audit hypothesis; it prints numbers, and a person marks each
 confirmed, refuted or unmeasurable.
+
+## After the strike geometry step
+
+The grid now also measures the limb (`gapLimb`) and when an outside-window overlap happened (`gapOutsideAt`). The frame that
+crosses the end of the active window counts as a tested frame (cut where the window ends), and so does the guard for a punch
+or an elbow still on its way in. `aimErr` is the distance from the committed aim to the point the fight aims at (the head
+joint plus `aim.punch` toward the attacker and `aim.up` up, for a head punch), for either fighter. The numbers before and after
+the step are in the step's report.

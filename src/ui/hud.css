@@ -381,6 +381,11 @@
   color: var(--cr-gold);
 }
 
+.cr-hud-msg[data-tone="callout"] .cr-hud-msg-main {
+  font-size: clamp(24px, min(5vw, 8vh), 44px);
+  letter-spacing: 0.08em;
+}
+
 .cr-hud-msg[data-tone="count"] .cr-hud-msg-main {
   font-size: clamp(56px, min(14vw, 20vh), 104px);
   font-variant-numeric: tabular-nums;

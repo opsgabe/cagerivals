@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
-import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
+import { STRIKERS, TRAILS, createDebug, strikerPosition, sweepStrike, trailPoints, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
 import { curlFist, gloveGeometry, handFrame } from '../characters/glove.js';
@@ -74,6 +74,9 @@ const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
+// stepIn: a knee or an elbow reaches 0.2 to 0.4 m less than a punch does, so it brings the fighter forward by the
+// distance it falls short of the target, up to this many metres (startMove), as a real one is thrown with a step.
+const STEP_IN = 0.3;
 // limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
 // target: the hurtbox zone it's thrown at; aim: a finer IK target on the legs (thigh/calf).
 // heavy: snaps the head harder on a clean head hit.
@@ -89,10 +92,10 @@ const MOVES = {
   uppercut:   { anim: 'uppercut',  limb: 'LeftHand',     hit: 0.28, dur: 0.65, dmg: 13, target: 'head', heavy: true },
   overhand:   { anim: 'overhand',  limb: 'RightHand',    hit: 0.34, dur: 0.75, dmg: 14, target: 'head', heavy: true },
   // elbows and knees: short range, hard
-  leadElbow:  { anim: 'leadElbow', limb: 'LeftForeArm',  hit: 0.2,  dur: 0.5,  dmg: 10, target: 'head', heavy: true },
-  rearElbow:  { anim: 'rearElbow', limb: 'RightForeArm', hit: 0.25, dur: 0.55, dmg: 12, target: 'head', heavy: true },
-  knee:       { anim: 'knee',      limb: 'RightLeg',     hit: 0.3,  dur: 0.65, dmg: 13, target: 'body' },
-  leadKnee:   { anim: 'leadKnee',  limb: 'LeftLeg',      hit: 0.28, dur: 0.6,  dmg: 11, target: 'body' },
+  leadElbow:  { anim: 'leadElbow', limb: 'LeftForeArm',  hit: 0.2,  dur: 0.5,  dmg: 10, target: 'head', heavy: true, stepIn: STEP_IN },
+  rearElbow:  { anim: 'rearElbow', limb: 'RightForeArm', hit: 0.25, dur: 0.55, dmg: 12, target: 'head', heavy: true, stepIn: STEP_IN },
+  knee:       { anim: 'knee',      limb: 'RightLeg',     hit: 0.3,  dur: 0.65, dmg: 13, target: 'body', stepIn: STEP_IN },
+  leadKnee:   { anim: 'leadKnee',  limb: 'LeftLeg',      hit: 0.28, dur: 0.6,  dmg: 11, target: 'body', stepIn: STEP_IN },
   // kicks
   bodyKick:   { anim: 'bodyKick',  limb: 'LeftFoot',     hit: 0.38, dur: 0.8,  dmg: 12, target: 'body' },
   headKick:   { anim: 'headKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 16, target: 'head', heavy: true },
@@ -116,10 +119,9 @@ const HITS = {
   leg:       { anim: 'hitBody', dur: 0.5 },
   guard:     { anim: 'blockHit', dur: 0.4 },
 };
-// Graze: the glove only skims the target. Happens when the punch lands at the edge of the glove (distance),
-// off the line it was thrown on (angle), or before full extension / after it starts coming back (timing).
+// Graze: the glove only skims the target. Happens when the punch lands at the edge of the glove (distance) or
+// off the line it was thrown on (angle).
 const GRAZE_EDGE = 0.5;     // share of the glove radius left touching: past this, only the edge connects
-const GRAZE_EARLY = 0.05;   // seconds before the measured peak that still counts as full extension
 const GRAZED = { anim: 'hitHeadLight', dur: 0.25 };
 // A missed strike overextends: control comes back this much later, and the opponent can counter in the gap.
 const WHIFF_RECOVERY = 0.25;
@@ -180,7 +182,8 @@ const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, 
 // metre). Clean light head shots, grazes and guarded shots scale it down.
 const ROCK = { head: 0.42, body: 0.3, leg: 0.05, light: 0.55, graze: 0.25, guard: 0.12, period: 0.3, decay: 11 };
 // Hit-stop: the whole fight freezes for an instant on contact (seconds), longest on clean heavy shots.
-const HIT_STOP = { heavy: 0.065, clean: 0.045, light: 0.025, ko: 0.09 };
+const HIT_STOP = { heavy: 0.065, clean: 0.045, light: 0.025, guard: 0.03, ko: 0.09 };
+const SWING_LEAD = 0.12; // seconds before a strike lands that its whoosh plays
 const KNOCKED_DOWN = { anim: 'knockdown', speed: 1.3, dur: Infinity, locked: true, immune: true };
 const FENCE_ZONE = 1.2, ANGLE_OUT = 0.6; // cornered footwork: how near the fence it kicks in, how hard it angles out
 const TURN_RATE = 4;         // max rad/s when turning to face the opponent
@@ -500,7 +503,9 @@ const listeners = new Set();
 let lastMessage = '';
 // Typed events for the page (fight-contract.js); the dev page only reads 'message'.
 const emit = (type, fields = {}) => { for (const cb of listeners) cb({ type, ...fields }); };
-const say = (text, sub = '') => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb({ type: 'message', text, sub }); };
+// callout: a short result word for the strike just thrown or refused (MISS, GRAZE, COOLDOWN ...), which the page's HUD shows
+// as a small line; every other message is the dev page's own text (the page has events for those).
+const say = (text, sub = '', callout = false) => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb(callout ? { type: 'message', text, sub, callout } : { type: 'message', text, sub }); };
 const sparks = [];
 // Hit-registration trace for tools/strike-harness.mjs: the fight reports each press and what became of it to one
 // callback, set through window.cageRivals.setTrace. It is null in the game, so it costs nothing there.
@@ -531,9 +536,9 @@ const roundNow = () => (held() ? bells[0].round - 1 : clock.round);
 const tally = (kind, f, n = 1) => { if (roundStats && clock.phase === 'round' && !held() && !over) roundStats[kind][fighters.indexOf(f)] += n; };
 
 let flashTimer;
-function flash(text) {
+function flash(text, callout = false) {
   if (over) return;
-  say(text); clearTimeout(flashTimer);
+  say(text, '', callout); clearTimeout(flashTimer);
   flashTimer = setTimeout(() => !over && say(''), 800);
 }
 
@@ -634,7 +639,7 @@ function updateStamina(f, dt) {
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
   if (tracer && f.move?.limb && !f.hitDone && f.move !== move) trace('replaced', { fighter: slot(f), moveId: f.moveId, by: move.anim, at: f.t });
-  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.contact = null; f.strikePrev = null; f.aimPoint = null;
+  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -652,13 +657,11 @@ function strikePoint(mv, opp) {
   const B = opp.bones;
   if (mv.target === 'head') return B.Head.getWorldPosition(V());
   if (mv.target === 'leg') {
-    // The opponent's IK runs after ours this frame, so a kick check isn't on their bones yet: aim at the
-    // shin where the check is lifting it, or the kick passes under the raised leg instead of landing on it.
-    const p = mv.aim === 'thigh'
+    // Both fighters' postures (a lifted check included) are settled before any limb reaches (applyPosture), so the
+    // kick aims at the shin where it really is.
+    return mv.aim === 'thigh'
       ? B.LeftUpLeg.getWorldPosition(V()).lerp(B.LeftLeg.getWorldPosition(V()), 0.6)
       : B.LeftLeg.getWorldPosition(V()).lerp(B.LeftFoot.getWorldPosition(V()), 0.45);
-    if (opp.check) p.y += CHECK.lift * Math.sin(Math.PI * Math.min(1, opp.check.t / CHECK.dur)) * 0.6;
-    return p;
   }
   return B.Spine1.getWorldPosition(V());
 }
@@ -669,7 +672,10 @@ function startMove(f, name) {
   useCooldown(f, name);
   setMove(f, MOVES[name]);
   const mv = MOVES[name];
-  setTimeout(() => sfx.swing(isLegStrike(mv) ? 'kick' : 'punch'), Math.max(0, mv.hit - 0.12) * 1000);
+  if (mv.stepIn) { // short of the target: step in behind the strike (a lunge that dies away, like the counter's)
+    const opp = opponentOf(f), short = f.root.position.distanceTo(opp.root.position) - (reachOf(f, mv) - 0.08);
+    if (short > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(short + 0.04, mv.stepIn) * KNOCK_DECAY);
+  }
   return true;
 }
 // A strike knocked out of its wind-up by a hit never landed: its stamina and cooldown come back.
@@ -749,7 +755,6 @@ function updateCounter(f) {
     // Step in behind the return shot if the defence took us out of range (a lunge that dies away).
     const gap = f.root.position.distanceTo(c.opp.root.position) - (reachOf(f, mv) - 0.08);
     if (gap > 0) (f.knock ??= V()).addScaledVector(V().subVectors(c.opp.root.position, f.root.position).setY(0).normalize(), Math.min(gap, 0.45) * KNOCK_DECAY);
-    setTimeout(() => sfx.swing('punch'), Math.max(0, mv.hit - 0.12) * 1000);
   }
 }
 
@@ -812,43 +817,61 @@ function trackFall(f, dt) {
   k.last = Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())]));
 }
 
-// Sweep the active strike's sphere along this frame's path; the first hurtbox it touches takes the hit.
+// Sweep the active strike's sphere (and the limb behind it) along this frame's path; the first hurtbox it touches
+// takes the hit. The active window runs from ACTIVE_BEFORE to ACTIVE_AFTER around the moment of impact; the frame that
+// crosses its end is swept too, up to the point where the window ends, so a slow frame cannot step over the contact.
 function checkStrike(att, def) {
   const mv = att.move;
   if (!mv?.limb || att.hitDone) return;
   const now = strikerPosition(att, mv.limb);
   const from = att.strikePrev ?? now;
-  att.strikePrev = now;
-  if (tracer) trace('swing', { att, def, mv, from, now });
-  if (att.t < mv.hit - ACTIVE_BEFORE) return;
-  if (att.t > mv.hit + ACTIVE_AFTER && att.contact) return resolveContact(att, def);
-  if (att.t > mv.hit + ACTIVE_AFTER) { // whiffed: stuck overextended, open to a counter
-    att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS');
+  const tPrev = att.strikeT ?? att.t;
+  const trailNow = trailPoints(att, mv.limb).map(p => p.clone()), trailFrom = att.trailPrev ?? trailNow;
+  att.strikePrev = now; att.strikeT = att.t; att.trailPrev = trailNow;
+  if (tracer) trace('swing', { att, def, mv, from, now, tPrev });
+  const voided = def.ko || def.move?.immune || def.down || (att.countered === att.moveId && def.dodge); // a read strike sails past the dodge that is under way
+  if (att.t < mv.hit - ACTIVE_BEFORE) {
+    // A punch or an elbow thrown from close range gets to the other fighter's guard well before the window opens, and
+    // would be through it by then: the guard is an obstacle for the whole swing, the first thing it touches stops it.
+    if (!isLegStrike(mv) && def.blocking && !voided && !att.contact) {
+      const guard = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target, null, 'arm');
+      if (guard) { guard.early = true; guard.t = att.t; guard.dir = now.clone().sub(from); att.contact = guard; }
+    }
     return;
   }
-  if (def.ko || def.move?.immune || def.down || (att.countered === att.moveId && def.dodge)) return; // a read strike sails past the dodge that is under way
-  const contact = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target);
-  if (!contact) { if (att.contact) resolveContact(att, def); return; }
-  // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
-  // moment of impact don't count, the kick lands where the foot arrives.
-  if (isLegStrike(mv) && contact.zone !== mv.target && contact.zone !== 'arm' && att.t < mv.hit) return;
-  // Keep sweeping until full extension and judge the deepest contact: a glove that only skims the
-  // target (too far, off-line, or the target moving away) is a graze, one that drives through is clean.
-  if (!att.contact || contact.depth < att.contact.depth) { contact.t = att.t; contact.dir = now.clone().sub(from); att.contact = contact; }
-  if (!isLegStrike(mv) && att.t < mv.hit) return;
-  resolveContact(att, def);
+  const end = mv.hit + ACTIVE_AFTER, late = att.t > end;
+  if (!voided && !(late && tPrev > end)) {
+    let to = now, trailTo = trailNow;
+    if (late && att.t > tPrev) { // the frame that crosses the end of the window: only the part of the path inside it
+      const k = (end - tPrev) / (att.t - tPrev);
+      to = from.clone().lerp(now, k); trailTo = trailFrom.map((p, i) => p.clone().lerp(trailNow[i], k));
+    }
+    const contact = sweepStrike(from, to, STRIKERS[mv.limb].r, def, mv.target, { r: TRAILS[mv.limb].r, from: trailFrom, to: trailTo });
+    if (!contact) { if (att.contact && (!att.contact.early || att.t >= mv.hit)) return resolveContact(att, def); }
+    // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
+    // moment of impact don't count, the kick lands where the foot arrives.
+    else if (!(isLegStrike(mv) && contact.zone !== mv.target && contact.zone !== 'arm' && att.t < mv.hit)) {
+      // Keep sweeping until full extension and judge the deepest contact: a glove that only skims the
+      // target (too far, off-line, or the target moving away) is a graze, one that drives through is clean.
+      if (!att.contact || (!att.contact.early && contact.depth < att.contact.depth)) { contact.t = att.t; contact.dir = now.clone().sub(from); att.contact = contact; }
+      if (isLegStrike(mv) || att.t >= mv.hit) return resolveContact(att, def);
+    }
+  }
+  if (!late) return;
+  if (att.contact) return resolveContact(att, def);
+  att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS'); // whiffed: stuck overextended, open to a counter
 }
 function resolveContact(att, def) {
   const mv = att.move, contact = att.contact;
   att.hitDone = true; att.contact = null;
-  contact.graze = !isLegStrike(mv) && (contact.depth > -STRIKERS[mv.limb].r * GRAZE_EDGE || contact.t < mv.hit - GRAZE_EARLY);
+  contact.graze = !isLegStrike(mv) && contact.depth > -STRIKERS[mv.limb].r * GRAZE_EDGE;
   resolveHit(att, def, contact);
 }
 // Outcome callout, only for strikes the player throws (and the practice log).
 function report(att, text) {
   trace('outcome', { fighter: slot(att), moveId: att.moveId, text });
   if (att !== fighters[0]) return;
-  lastOutcome = text; flash(text);
+  lastOutcome = text; flash(text, true);
 }
 
 function resolveHit(att, def, contact) {
@@ -860,8 +883,8 @@ function resolveHit(att, def, contact) {
     trace('outcome', { fighter: slot(att), moveId: att.moveId, text: 'PARRIED' });
     setMove(att, PARRIED);
     sfx.hit('arm', 0.2, true); spark(contact.point, true);
-    emit('parry');
-    if (you) flash('PARRY!');
+    emit('parry', { by: slot(def) });
+    if (you) flash(def === fighters[0] ? 'PARRY!' : 'PARRIED!');
     return;
   }
   // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
@@ -887,7 +910,7 @@ function resolveHit(att, def, contact) {
   const graze = !guarded && contact.graze && !countered;
   const clean = !guarded && !graze && contact.zone !== 'arm';
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
-  if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!'); }
+  if (countered && !guarded) { slowMo = COUNTER.slowFor; camPunch = 1; if (def === fighters[0]) flash('COUNTERED!', true); }
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
   const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg) * (graze ? 0.3 : 1) * (countered && !guarded ? COUNTER.dmg : 1);
   const hp0 = def.hp;
@@ -908,7 +931,7 @@ function resolveHit(att, def, contact) {
   att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
   // Every shot that gets through (and, much less, one on the guard) visibly rocks the target.
   if (guarded || contact.zone !== 'arm') rock(def, att, contact, guarded ? ROCK.guard : graze ? ROCK.graze : mv.heavy || countered ? 1 : ROCK.light);
-  if (!guarded && contact.zone !== 'arm') hitStop = Math.max(hitStop, !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
+  hitStop = Math.max(hitStop, guarded || contact.zone === 'arm' ? HIT_STOP.guard : !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
   if (finishing) { trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) }); return; } // it takes the hit and finishes its own
@@ -1255,6 +1278,13 @@ function updateFighter(f, opp, dt, input) {
   if (f.move) {
     const mv = f.move;
     f.t += dt;
+    // The whoosh is part of the move: it plays SWING_LEAD before the strike lands, on the move's own clock (so it follows
+    // hit-stop and slow motion), and not at all for a strike a hit knocked out of its wind-up.
+    if (mv.limb && !f.swung && f.t >= mv.hit - SWING_LEAD) {
+      f.swung = true;
+      sfx.swing(isLegStrike(mv) ? 'kick' : 'punch');
+      trace('sound', { fighter: slot(f), moveId: f.moveId, kind: 'swing', at: f.t });
+    }
     if (mv.slam && !f.hitDone && f.t >= mv.slam) {
       f.hitDone = true;
       const hp0 = f.hp;
@@ -1353,6 +1383,23 @@ const FOOT_CHAINS = { LeftFoot: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], RightFoot:
 // Elbow strikes aim the elbow joint itself: shoulder → upper arm → elbow.
 const ELBOW_CHAINS = { LeftForeArm: ['LeftShoulder', 'LeftArm', 'LeftForeArm'], RightForeArm: ['RightShoulder', 'RightArm', 'RightForeArm'] };
 const DOWN = V(0, -1, 0);
+// Where a strike is aimed, in metres toward the attacker from the target bone (strikePoint). A kick brings the ankle
+// there (joint). A punch or an elbow (punch) goes in deeper, and the fist, not the wrist, is what is brought there, so a
+// hand the clip holds pointing up or sideways (an uppercut, a hook, a cross at close range) still ends on the target
+// instead of only its wrist. up: a head punch aims that much above the base of the skull, at the face.
+const AIM = { joint: 0.08, punch: 0.05, up: 0.05 };
+// Two-bone IK that puts the fist (the striker sphere), not the wrist, on `goal`. The hand's direction depends on the
+// arm's own pose, so the wrist-to-fist offset is learned from a full-weight solve first, which is then undone.
+const _qFirst = new THREE.Quaternion(), _qSecond = new THREE.Quaternion();
+function fistIK(f, limb, [upper, lower, wrist], goal, weight) {
+  if (weight <= 0.001) return;
+  _qFirst.copy(upper.quaternion); _qSecond.copy(lower.quaternion);
+  const offset = () => strikerPosition(f, limb, V()).sub(wrist.getWorldPosition(V()));
+  twoBoneIK(upper, lower, wrist, goal.clone().sub(offset()), 1, DOWN);
+  const learned = offset();
+  upper.quaternion.copy(_qFirst); lower.quaternion.copy(_qSecond); upper.updateMatrixWorld(true);
+  twoBoneIK(upper, lower, wrist, goal.clone().sub(learned), weight, DOWN);
+}
 const midpoint = (a, b) => a.getWorldPosition(V()).lerp(b.getWorldPosition(V()), 0.5);
 
 const UP = V(0, 1, 0), qTmp = new THREE.Quaternion();
@@ -1596,8 +1643,12 @@ function poseBody(f) {
   retarget(f.retargeter);
 }
 
-function applyIK(f, opp, dt) {
+// Two passes, each for the CPU first and then the player (simulate). The first settles everything that decides where a
+// fighter's head and body are (posture, feet, the look at the opponent, the head's rock); the second reaches the limbs
+// toward them, so a strike aims at the head the other fighter really has this frame, whichever of the two throws it.
+function applyPosture(f, opp, dt) {
   if (f.ragdoll) return;
+  if (tracer) trace('ik', { fighter: slot(f), pass: 'posture' });
   const B = f.bones, mv = f.move;
   f.obj.updateMatrixWorld(true);
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
@@ -1634,21 +1685,31 @@ function applyIK(f, opp, dt) {
   lookAt(B.Head, oppHead, f.forwardLocal.Head, 0.8, 0.6 * f.lookWeight);
   rotateWorld(B.Head, qTmp.setFromAxisAngle(V().crossVectors(UP, forward), POSTURE.chin * f.squareWeight)); // chin down
   rockMotion(f, 'head', dt, forward);
+}
+
+function applyLimbs(f, opp, dt) {
+  if (f.ragdoll) return;
+  if (tracer) trace('ik', { fighter: slot(f), pass: 'limbs' });
+  const B = f.bones, mv = f.move;
+  const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion);
 
   // Strikes: pull the fist/foot onto the target around the moment of impact.
   if (mv?.limb && !opp.ko) {
     const w = Math.exp(-(((f.t - mv.hit) / 0.13) ** 2));
     // The strike commits to where the target was AIM_COMMIT before impact, so a late slip makes it miss.
     let target = f.aimPoint;
+    const fist = !!HAND_CHAINS[mv.limb], punch = fist || !!ELBOW_CHAINS[mv.limb];
     if (!target) {
       target = strikePoint(mv, opp);
-      target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), 0.08);
+      target.addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), punch ? AIM.punch : AIM.joint);
+      if (punch && mv.target === 'head') target.y += AIM.up;
       // Leg kicks keep tracking: the target leg barely moves unless it's lifted to check, and then
       // the kick should land on that shin rather than whiff.
       if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') f.aimPoint = target;
     }
     const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb]; // knees: the clip drives them
-    if (chain) twoBoneIK(...chain.map(n => B[n]), target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
+    if (fist) fistIK(f, mv.limb, chain.map(n => B[n]), target, w);
+    else if (chain) twoBoneIK(...chain.map(n => B[n]), target, w, mv.limb.endsWith('Foot') ? forward : DOWN);
   }
 
   // Guard: high guard covers the face along the line to the attacker; body guard (Space+Shift) brings the
@@ -2157,8 +2218,10 @@ function simulate(dt) {
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
-    if (!walking) applyIK(you, cpu, dt);
-    applyIK(cpu, you, dt);
+    applyPosture(cpu, you, dt);
+    if (!walking) applyPosture(you, cpu, dt);
+    applyLimbs(cpu, you, dt);
+    if (!walking) applyLimbs(you, cpu, dt);
     makeFists(you); makeFists(cpu);
     poseBody(you);
     poseBody(cpu);
@@ -2240,7 +2303,7 @@ function refusalNotice(f, reason, id = 0) {
   if (limited) return;
   refusalShown[reason] = simTime;
   if (reason === 'exhausted') { gassedAt = simTime; emit('exhausted', { fighter: 0 }); }
-  flash(text);
+  flash(text, true);
 }
 // A dodge, check or takedown the player could not pay for or start again yet says why (the CPU does not need telling).
 function denied(f, name) {
@@ -2440,7 +2503,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, setTrace: fn => { tracer = fn; },
+    fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, setTrace: fn => { tracer = fn; },
     resetClock: () => { simTime = 0; gassedAt = -Infinity; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };

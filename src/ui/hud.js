@@ -17,6 +17,8 @@
 //   that follows it, so they never show values left over from an older fight.
 // - The notice line shows whenever setNotice() was given a text, even while
 //   the rest is hidden (the walkout uses it). hide() and reset() clear it.
+// - A 'message' event with callout: true (MISS, GRAZE, CLEAN, COUNTER!, GUARD,
+//   COOLDOWN ...) shows as a small line for a moment, below every other flash.
 // - Once the phase is 'over' the centre message and the prompts go away,
 //   because the result panel takes that space.
 // - The prompts fade a while after the fight starts. A state with
@@ -52,6 +54,7 @@
 
 const FLASH_MS = 800;
 const START_FLASH_MS = 1200;
+const CALLOUT_MS = 600;
 const METER_STEPS = 10;
 // The key prompt line fades out once the fight has run this long (from the
 // end of the walk-in, when there is one), and again this long after a resume.
@@ -71,11 +74,12 @@ const ANNOUNCE_DELAY_MS = 60;
 // the result are drawn from the state and always win over flashes.
 const PRIORITY = Object.freeze({
   status: 1,    // camera style, sound on or off
-  exhausted: 2,
-  move: 3,      // takedown, sprawl, parry, check kick
-  start: 3,     // FIGHT!
-  count: 4,
-  result: 5,
+  callout: 2,   // the word for a strike just thrown or refused: MISS, GRAZE, CLEAN, COOLDOWN ...
+  exhausted: 3,
+  move: 4,      // takedown, sprawl, parry, check kick
+  start: 4,     // FIGHT!
+  count: 5,
+  result: 6,
 });
 
 // The main line of the result and what the live region says for it, by the
@@ -209,6 +213,7 @@ export function createHud(parent) {
   let visible = false;      // show() was called
   let hasState = false;     // render() ran since show()
   let flashText = '';
+  let flashTone = '';
   let flashPriority = 0;
   let flashTimer = 0;
   let ended = false;        // phase is 'ko' or 'over'
@@ -309,6 +314,7 @@ export function createHud(parent) {
     if (flashTimer) clearTimeout(flashTimer);
     flashTimer = 0;
     flashText = '';
+    flashTone = '';
     flashPriority = 0;
   }
 
@@ -335,6 +341,7 @@ export function createHud(parent) {
       tone = 'count';
     } else {
       main = flashText;
+      tone = flashTone;
     }
 
     if (shown.main !== main) { shown.main = main; mainLine.textContent = main; }
@@ -347,17 +354,19 @@ export function createHud(parent) {
     }
   }
 
-  function flash(text, priority, ms = FLASH_MS) {
+  function flash(text, priority, ms = FLASH_MS, flashedTone = '') {
     // The result and the knockdown count are never replaced by a flash, and
     // a flash never replaces a more important one that is still showing.
     if (ended || down) return;
     if (flashText && flashPriority > priority) return;
     clearFlash();
     flashText = text;
+    flashTone = flashedTone;
     flashPriority = priority;
     flashTimer = setTimeout(() => {
       flashTimer = 0;
       flashText = '';
+      flashTone = '';
       flashPriority = 0;
       paintMessage();
     }, ms);
@@ -512,7 +521,15 @@ export function createHud(parent) {
         if (event.fighter === 0) flash('GASSED OUT!', PRIORITY.exhausted);
         break;
       case 'parry':
-        flash('PARRY!', PRIORITY.move);
+        // by: who parried. A fight that does not say reads as the player's parry.
+        flash(event.by === 1 ? 'PARRIED!' : 'PARRY!', PRIORITY.move);
+        break;
+      case 'message':
+        // The fight's on-screen text. Only its callouts (the word for the strike just thrown or refused) are shown here:
+        // the rest has an event of its own above, and the count and the result are drawn from the state.
+        if (event.callout === true && typeof event.text === 'string' && event.text !== '') {
+          flash(event.text, PRIORITY.callout, CALLOUT_MS, 'callout');
+        }
         break;
       case 'check':
         flash('CHECKED!', PRIORITY.move);

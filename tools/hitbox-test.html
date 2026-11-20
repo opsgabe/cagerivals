@@ -23,7 +23,8 @@ check('point to segment', Math.abs(r.dist - 2) < 1e-6, `dist ${r.dist}`);
 
 // A fake fighter: every bone at a fixed point, standing along +Y at x=0, facing -Z toward the striker.
 const pos = {
-  Hips: [0, 1, 0], Spine2: [0, 1.3, 0], Neck: [0, 1.5, 0], Head: [0, 1.6, 0], HeadTop_End: [0, 1.78, 0],
+  // (the model's HeadTop_End sits to one side of the head: the head box must not follow it)
+  Hips: [0, 1, 0], Spine2: [0, 1.3, 0], Neck: [0, 1.5, 0], Head: [0, 1.6, 0], HeadTop_End: [0.15, 1.83, 0],
   LeftArm: [0.2, 1.45, 0], LeftForeArm: [0.25, 1.2, -0.1], LeftHand: [0.15, 1.45, -0.25],
   RightArm: [-0.2, 1.45, 0], RightForeArm: [-0.25, 1.2, -0.1], RightHand: [-0.15, 1.45, -0.25],
   LeftHandMiddle2: [0.13, 1.55, -0.3], RightHandMiddle2: [-0.13, 1.55, -0.3],
@@ -31,7 +32,7 @@ const pos = {
   RightUpLeg: [-0.1, 0.95, 0], RightLeg: [-0.1, 0.5, 0], RightFoot: [-0.1, 0.08, 0],
 };
 const def = { bulk: 0.55, blocking: false, bones: {} };
-for (const [k, p] of Object.entries(pos)) def.bones[k] = { getWorldPosition: out => out.set(...p) };
+for (const [k, p] of Object.entries(pos)) { const bone = new THREE.Object3D(); bone.position.set(...p); bone.updateMatrixWorld(true); def.bones[k] = bone; }
 check('every hurtbox bone defined', HURTBOXES.every(b => def.bones[b.a] && def.bones[b.b]));
 
 const strike = (from, to) => sweepStrike(V(...from), V(...to), 0.07, def);
@@ -45,6 +46,10 @@ hit = strike([0.6, 0.55, -0.3], [0, 0.55, -0.05]);
 check('low kick hits a leg', hit?.zone === 'leg', hit?.box.name);
 hit = strike([0.15, 1.45, -1], [0.15, 1.45, -0.2]);
 check('relaxed hands do not stop a punch', hit?.zone !== 'arm', hit?.box.name ?? 'miss');
+hit = strike([0.2, 1.7, -0.5], [0.2, 1.7, 0.3]);
+check('the head box runs up the head, not to the end bone beside it', hit === null || hit.box.name !== 'head', hit?.box.name ?? 'miss');
+hit = sweepStrike(V(0, 1.5, -1), V(0, 1.5, -0.5), 0.05, def, 'head', { r: 0.05, from: [V(0, 1.65, -0.5)], to: [V(0, 1.65, -0.1)] });
+check('a forearm already inside the head lands the strike its fist passed', hit?.box.name === 'head', hit?.box.name ?? 'miss');
 def.blocking = true;
 hit = strike([0.15, 1.45, -1], [0.15, 1.45, -0.2]);
 check('punch into a raised guard hits the arm first', hit?.zone === 'arm', hit?.box.name);

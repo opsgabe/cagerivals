@@ -15,7 +15,7 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
   const warn = console.warn;
   console.warn = (...a) => { if (!String(a[0]).startsWith('THREE.FBXLoader')) warn(...a); };
   const THREE = await import('three');
-  const { HURTBOXES, STRIKERS, closestSegments, hurtboxRadius } = await import('../../src/gameplay/hitboxes.js');
+  const { HURTBOXES, STRIKERS, TRAILS, closestSegments, hurtboxEnds, hurtboxRadius, strikerPosition, trailPoints } = await import('../../src/gameplay/hitboxes.js');
   const { createFight } = await import('../../src/gameplay/fight.js');
   const fight = createFight({ scene: new THREE.Scene(), rules });
   for (let i = 0; i < 1200 && window.cageRivals?.fighters().length !== 2; i++) await new Promise(r => setTimeout(r, 25));
@@ -34,17 +34,41 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
   fight.update(dt); // the first update starts the fight
 
   // Closest approach of the striking sphere's path to the opponent's hurtboxes, as a gap in metres (< 0: overlap).
-  function gapOf(def, mv, from, now) {
-    let any = Infinity, target = Infinity, box = null;
+  // chamber: the fight ignores zones other than the aimed one (and the guard) for a kick or a knee before the moment of
+  // impact (it chambers over the legs and belly on the way up); `ignored` is the closest approach to those.
+  function gapOf(def, mv, from, now, onlyZone = null, chamber = false) {
+    let any = Infinity, target = Infinity, ignored = Infinity, box = null;
     const r0 = STRIKERS[mv.limb].r;
     for (const hb of HURTBOXES) {
+      if (onlyZone && hb.zone !== onlyZone) continue;
       if (hb.zone === 'arm' && !def.blocking) continue;
-      def.bones[hb.a].getWorldPosition(A); def.bones[hb.b].getWorldPosition(B);
+      hurtboxEnds(def, hb, A, B);
       const gap = closestSegments(from, now, A, B, C1, C2).dist - r0 - hurtboxRadius(def, hb, def.blocking);
+      if (chamber && hb.zone !== mv.target && hb.zone !== 'arm') { if (gap < ignored) ignored = gap; continue; }
       if (gap < any) { any = gap; box = hb.name; }
       if (hb.zone === mv.target && gap < target) target = gap;
     }
-    return { any, target, box };
+    return { any, target, ignored, box };
+  }
+
+  // How far the striking limb itself (the sphere and the limb behind it, as the fight sweeps it) is from the opponent's
+  // hurtboxes in this frame, as a gap in metres (< 0: inside). Negative here with no hit is a limb that looks to be in the target.
+  const limbPts = [];
+  function gapOfLimb(def, att, mv) {
+    const tip = strikerPosition(att, mv.limb, P), trail = TRAILS[mv.limb], rTip = STRIKERS[mv.limb].r;
+    limbPts.length = 0; limbPts.push(tip.clone(), ...trailPoints(att, mv.limb).map(v => v.clone()));
+    let any = Infinity, ignored = Infinity, box = null;
+    for (const hb of HURTBOXES) {
+      if (hb.zone === 'arm' && !def.blocking) continue;
+      hurtboxEnds(def, hb, A, B);
+      const rb = hurtboxRadius(def, hb, def.blocking);
+      let gap = closestSegments(limbPts[0], limbPts[0], A, B, C1, C2).dist - rTip - rb;
+      for (let i = 0; i < limbPts.length - 1; i++) gap = Math.min(gap, closestSegments(limbPts[i], limbPts[i + 1], A, B, C1, C2).dist - trail.r - rb);
+      // the fight lands the limb behind the striker on the aimed zone or the guard only
+      if (hb.zone !== mv.target && hb.zone !== 'arm') { if (gap < ignored) ignored = gap; continue; }
+      if (gap < any) { any = gap; box = hb.name; }
+    }
+    return { any, ignored, box };
   }
 
   const send = (type, code) => {
@@ -85,7 +109,8 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
           p.started = true; p.startT = ev.t; p.buffered = ev.buffered; byMove.set(ev.moveId, p);
           const mv = you.move;
           p.mv = { anim: mv.anim, limb: mv.limb, target: mv.target, hit: mv.hit, dur: mv.dur };
-          p.swept = { any: Infinity, target: Infinity, box: null }; p.window = { any: Infinity, target: Infinity, box: null }; p.unswept = { any: Infinity, at: null };
+          p.swept = { any: Infinity, target: Infinity, box: null }; p.window = { any: Infinity, target: Infinity, ignored: Infinity, box: null }; p.unswept = { any: Infinity, at: null };
+          p.limb = { any: Infinity, ignored: Infinity, box: null };
           p.flags = new Set(); p.aimErr = null;
           break;
         }
@@ -94,9 +119,18 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
           const p = byMove.get(you.moveId);
           if (!p || p.outcome) break;
           const { mv } = ev, t = you.t;
-          const g = gapOf(cpu, mv, ev.from, ev.now);
+          // The frames the game sweeps: from hit - ACTIVE_BEFORE to hit + ACTIVE_AFTER, and the frame that crosses it,
+          // whose path is cut where the window ends.
+          const tPrev = ev.tPrev ?? t, end = mv.hit + 0.07, crossing = t > end && tPrev <= end;
+          const inWin = t >= mv.hit - 0.05 && (t <= end || crossing);
+          const now = crossing && t > tPrev ? ev.from.clone().lerp(ev.now, (end - tPrev) / (t - tPrev)) : ev.now;
+          const leg = /Foot|Leg$/.test(mv.limb), g = gapOf(cpu, mv, ev.from, now, null, leg && t < mv.hit);
           const voided = cpu.ko ? 'target_ko' : cpu.move?.immune ? 'target_immune' : cpu.down ? 'target_down' : you.countered === you.moveId ? 'countered' : null;
-          if (t >= mv.hit - 0.05 && t <= mv.hit + 0.07) { // the frames the game sweeps
+          if (inWin) {
+            const lg = gapOfLimb(cpu, you, mv);
+            if (lg.any < p.limb.any) { p.limb.any = lg.any; p.limb.box = lg.box; }
+            if (lg.ignored < p.limb.ignored) p.limb.ignored = lg.ignored;
+            if (g.ignored < p.window.ignored) p.window.ignored = g.ignored;
             if (g.any < p.window.any) { p.window.any = g.any; p.window.box = g.box; }
             if (g.target < p.window.target) p.window.target = g.target;
             if (voided) p.flags.add(voided);
@@ -104,10 +138,21 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
               if (g.any < p.swept.any) { p.swept.any = g.any; p.swept.box = g.box; }
               if (g.target < p.swept.target) p.swept.target = g.target;
             }
-          } else if (t > mv.hit - 0.4 && t < mv.hit + 0.4 && g.any < p.unswept.any) { p.unswept.any = g.any; p.unswept.at = t - mv.hit; }
+          } else {
+            // A punch or an elbow still on its way in: the fight tests the guard for the whole swing, nothing else yet.
+            if (t < mv.hit - 0.05 && !/Foot$|Leg$/.test(mv.limb) && cpu.blocking && !voided) {
+              const ge = gapOf(cpu, mv, ev.from, ev.now, 'arm');
+              if (ge.any < p.swept.any) { p.swept.any = ge.any; p.swept.box = ge.box; }
+              if (ge.any < p.window.any) { p.window.any = ge.any; p.window.box = ge.box; }
+            }
+            if (t > mv.hit - 0.4 && t < mv.hit + 0.4 && g.any < p.unswept.any) { p.unswept.any = g.any; p.unswept.at = t - mv.hit; }
+          }
           if (you.aimPoint && Math.abs(t - mv.hit) <= 0.5 * dt + 1e-6 && mv.target !== 'leg') {
             const dir = V().subVectors(you.root.position, cpu.root.position).setY(0).normalize();
-            p.aimErr = you.aimPoint.clone().addScaledVector(dir, -0.08).distanceTo(cpu.bones[mv.target === 'head' ? 'Head' : 'Spine1'].getWorldPosition(P));
+            const punch = /Hand$|ForeArm$/.test(mv.limb), at = cpu.bones[mv.target === 'head' ? 'Head' : 'Spine1'].getWorldPosition(P);
+            at.addScaledVector(dir, punch ? hooks.aim.punch : hooks.aim.joint);
+            if (punch && mv.target === 'head') at.y += hooks.aim.up;
+            p.aimErr = you.aimPoint.distanceTo(at);
           }
           break;
         }
@@ -235,7 +280,7 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
       if (p.started) {
         Object.assign(row, {
           limb: p.mv.limb, hitT: p.mv.hit, startDelay: round(p.startT - p.tSim), rangeAtHit: round(p.rangeAtHit), cpuAtOutcome: p.cpuAtOutcome ?? null,
-          gapTarget: round(p.window.target), gapAny: round(p.window.any), gapBox: p.window.box, gapOutside: round(p.unswept.any), aimErr: round(p.aimErr),
+          gapTarget: round(p.window.target), gapAny: round(p.window.any), gapBox: p.window.box, gapOutside: round(p.unswept.any), gapOutsideAt: round(p.unswept.at), gapLimb: round(p.limb.any), gapLimbBox: p.limb.box, aimErr: round(p.aimErr),
           freeze: p.freeze ?? null, punishAfter: round(p.punishAfter),
         });
         if (p.hit) Object.assign(row, { zone: p.hit.zone, box: p.hit.box, depth: round(p.hit.depth), dmg: round(p.hit.dmg, 2) });
@@ -257,7 +302,7 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
   function finalize(p) {
     if (p.started && p.outcome?.text === 'MISS' && !p.counteredBy && p.voided === undefined) {
       const flag = ['target_immune', 'target_down', 'target_ko'].find(f => p.flags.has(f));
-      p.voided = flag ?? (p.swept.any > 0 ? (p.unswept.any <= 0 ? 'overlap_outside_window' : 'out_of_reach') : 'overlap_unregistered');
+      p.voided = flag ?? (p.swept.any > 0 ? (p.limb.any <= 0 ? 'limb_overlap' : Math.min(p.window.ignored, p.limb.ignored) <= 0 ? 'ignored_zone' : p.unswept.any <= 0 ? 'overlap_outside_window' : 'out_of_reach') : 'overlap_unregistered');
     }
     return classifyPress(p);
   }
@@ -293,7 +338,7 @@ export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
     // Records the fight's raw trace events (and its page events) while fn runs.
     record(fn) {
       const trace = [], page = [];
-      hooks.setTrace(ev => { const { att, def, mv, from, now, ...rest } = ev; if (ev.type !== 'swing') trace.push(rest); });
+      hooks.setTrace(ev => { const { att, def, mv, from, now, ...rest } = ev; if (ev.type !== 'swing' && ev.type !== 'ik') trace.push(rest); });
       const off = fight.onEvent(e => page.push({ ...e, at: trace.length }));
       try { fn({ trace, page }); } finally { hooks.setTrace(null); off(); }
       return { trace, page };

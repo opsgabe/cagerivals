@@ -160,8 +160,9 @@ function aimOrder({ lab, you, cpu, hooks }) {
       if (ev.type !== 'swing' || ev.att !== att || !att.aimPoint) return;
       if (Math.abs(att.t - ev.mv.hit) > 0.5 * lab.dt + 1e-6) return;
       const dir = att.root.position.clone().sub(def.root.position).setY(0).normalize();
-      const head = def.bones.Head.getWorldPosition(att.aimPoint.clone());
-      err = att.aimPoint.clone().addScaledVector(dir, -0.08).distanceTo(head);
+      const at = def.bones.Head.getWorldPosition(att.aimPoint.clone().set(0, 0, 0)); // where the aim should be: toward the attacker and up from the head
+      at.addScaledVector(dir, hooks.aim.punch); at.y += hooks.aim.up;
+      err = att.aimPoint.distanceTo(at);
     });
     if (who === 'you') lab.chord(name); else hooks.startMove(cpu, name);
     lab.run(0.7);
@@ -340,9 +341,15 @@ function feedback({ lab, you, cpu, hooks }) {
     evidence: [
       `fight-shell.js PAGE_EVENTS: ${pageEvents.join(', ')}; 'message' in it: ${pageEvents.includes('message')}`,
       ...Object.entries(results).map(([k, v]) => `${k} (${v.scenario}): events the fight emitted: ${v.pageEvents.join(', ') || 'none'}; delivered to the HUD: ${v.deliveredToHud.join(', ') || 'nothing'}`),
-      `CPU parry of the player's jab emits ${JSON.stringify(parryEvent)}: no field says who parried, and the HUD shows PARRY! for it`,
-      `swing sound is scheduled with setTimeout (wall clock) at fight.js line ${lineOf(/setTimeout\(\(\) => sfx\.swing/)}, not cancelled when the strike is`,
-      `guarded hits skip hit-stop: the hit-stop line is gated on !guarded at fight.js line ${lineOf(/if \(!guarded && contact\.zone !== 'arm'\) hitStop/)}`,
+      parryEvent.by === undefined
+        ? `CPU parry of the player's jab emits ${JSON.stringify(parryEvent)}: no field says who parried, and the HUD shows PARRY! for it`
+        : `CPU parry of the player's jab emits ${JSON.stringify(parryEvent)}: by says who parried, so the HUD can show PARRIED!`,
+      /setTimeout\(\(\) => sfx\.swing/.test(fightSrc)
+        ? `swing sound is scheduled with setTimeout (wall clock) at fight.js line ${lineOf(/setTimeout\(\(\) => sfx\.swing/)}, not cancelled when the strike is`
+        : `swing sound is played from the move's own clock (a 'sound' trace event), not a timer`,
+      /if \(!guarded && contact\.zone !== 'arm'\) hitStop/.test(fightSrc)
+        ? `guarded hits skip hit-stop: the hit-stop line is gated on !guarded at fight.js line ${lineOf(/if \(!guarded && contact\.zone !== 'arm'\) hitStop/)}`
+        : `guarded hits freeze the frame too (HIT_STOP.guard)`,
     ],
   };
 }
