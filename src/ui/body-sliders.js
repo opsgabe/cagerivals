@@ -28,10 +28,10 @@ import {
 // In the order the buttons are shown. Applied only to the sliders a roster
 // has, so a preset never sets a value the module would ignore.
 export const SHAPE_PRESETS = [
-  { id: 'lean', label: 'Lean', shape: { build: -6, shoulders: -2, chest: -3, arms: -4, forearms: -3, waist: -5, legs: -3, neck: -3 } },
-  { id: 'athletic', label: 'Athletic', shape: { build: 2, shoulders: 4, chest: 3, arms: 2, forearms: 2, waist: -4, legs: 3, neck: 1 } },
-  { id: 'stocky', label: 'Stocky', shape: { build: 4, shoulders: 2, chest: 2, arms: 3, forearms: 4, waist: 4, legs: 6, neck: 6 } },
-  { id: 'heavy', label: 'Heavy', shape: { build: 7, shoulders: 3, chest: 5, arms: 5, forearms: 4, waist: 8, legs: 6, neck: 5 } },
+  { id: 'lean', label: 'Lean', shape: { build: -7, shoulders: -2, chest: -3, arms: -5, forearms: -3, waist: -6, legs: -4, neck: -3 } },
+  { id: 'athletic', label: 'Athletic', shape: { build: 3, shoulders: 6, chest: 6, arms: 4, forearms: 2, waist: -4, legs: 4, neck: 2 } },
+  { id: 'stocky', label: 'Stocky', shape: { build: 5, shoulders: 2, chest: 4, arms: 4, forearms: 5, waist: 3, legs: 8, neck: 8 } },
+  { id: 'heavy', label: 'Heavy', shape: { build: 9, shoulders: 4, chest: 8, arms: 7, forearms: 3, waist: 4, legs: 7, neck: 5 } },
 ];
 
 const SLIDERS = new Map(SHAPE_SLIDERS.map((slider) => [slider.key, slider]));
