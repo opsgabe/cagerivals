@@ -770,12 +770,15 @@ function updateCounter(f) {
 // SPARK.life of real time (hit-stop and slow motion don't stretch it). power 0..1 (a blocked tap .. a clean heavy
 // shot) scales the flash, the number of streaks and how bright they are. Unlit materials shared by every burst
 // (the flash's is cloned, same shader), so a hit adds two draw calls for a tenth of a second and no light.
+// The shaders are compiled before the first hit (warmSparks) and kept for the whole fight: a disposed material takes
+// its shader with it, so the flash materials go back to a pool instead of being disposed with each burst.
 const SPARK = {
   life: 0.11, flashLife: 0.07, flashSize: 0.3, flashToCamera: 0.08,
   streaks: [4, 12], speed: [2.2, 5.5], drag: 10, trail: 0.014, width: 0.011, back: 0.6, up: 0.25,
 };
 const SPARK_COLORS = { hit: new THREE.Color(0xffc870), blocked: new THREE.Color(0x8cc4ff), core: new THREE.Color(0xfff4dc) };
 let sparkFlash = null, sparkStreak = null;
+const sparkFlashes = []; // flash materials not in use
 // Sparks draw their own random numbers, so a cosmetic burst never shifts the fight's Math.random sequence.
 let sparkSeed = 1;
 const sparkRandom = () => (sparkSeed = (sparkSeed * 16807) % 2147483647) / 2147483647;
@@ -796,7 +799,8 @@ function spark(pos, blocked, power = blocked ? 0.4 : 0.7, dir = null) {
   sparkMaterials();
   const p = THREE.MathUtils.clamp(power, 0, 1), lerp = THREE.MathUtils.lerp;
   const color = blocked ? SPARK_COLORS.blocked : SPARK_COLORS.hit;
-  const flash = new THREE.Sprite(sparkFlash.clone());
+  const flash = new THREE.Sprite(sparkFlashes.pop() ?? sparkFlash.clone());
+  flash.frustumCulled = false; // so a burst out of view still draws once (warmSparks)
   flash.material.color.copy(color).lerp(SPARK_COLORS.core, 0.5);
   flash.position.copy(pos).addScaledVector(V().subVectors(camera.position, pos).normalize(), SPARK.flashToCamera);
   const n = Math.round(lerp(SPARK.streaks[0], SPARK.streaks[1], p));
@@ -847,7 +851,16 @@ function updateSparks(dt) {
   }
 }
 function removeSpark(s) {
-  scene?.remove(s.flash, s.mesh); s.flash.material.dispose(); s.mesh.geometry.dispose();
+  scene?.remove(s.flash, s.mesh); sparkFlashes.push(s.flash.material); s.mesh.geometry.dispose();
+}
+// One burst under the floor on the first update: the page draws it that frame, which compiles both shaders and
+// uploads the flash texture, so the first real hit does not stall the frame.
+function warmSparks() { spark(V(0, FLOOR - 3, 0), false, 0); }
+function disposeSparkMaterials() {
+  for (const m of sparkFlashes) m.dispose();
+  sparkFlashes.length = 0;
+  sparkFlash?.map?.dispose(); sparkFlash?.dispose(); sparkStreak?.dispose();
+  sparkFlash = sparkStreak = null;
 }
 
 // A standing knockout: the knockout clip plays for KO_FALL.handoff, then the ragdoll takes the body (handToRagdoll).
@@ -2571,7 +2584,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     update(dt) {
       if (fighters.length !== 2) return;
       updateSparks(dt); // real time: hit-stop and slow motion don't hold the sparks
-      if (!started) { started = true; emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
+      if (!started) { started = true; warmSparks(); emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
       // Hit-stop: hold the frame for an instant on contact.
       if (hitStop > 0) { hitStop -= dt; return; }
       // A landed counter plays a beat in slow motion.
@@ -2610,6 +2623,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       removeEventListener('blur', onBlur);
       for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); }
       for (const sp of sparks) removeSpark(sp);
+      disposeSparkMaterials();
       sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer); tracer = null;
       scene = null;
       delete window.cageRivals;
