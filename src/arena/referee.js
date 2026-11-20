@@ -46,14 +46,14 @@ import { bakeReferee } from './referee-poses.js';
 import { loadRefereeBody } from './referee-body.js';
 import { TIERS } from '../quality.js';
 import {
-  SPACING, cameraAhead, cameraSide, countSpot, dist, downedBody, segmentDistance, segmentsDistance, waypoint, watchSpot,
+  SPACING, besideSpot, cameraAhead, cameraSide, countSpot, dist, downedBody, gapSpot, segmentDistance, segmentsDistance, waypoint, watchSpot,
 } from './referee-spacing.js';
 
 const MODELS = ['Character_Male_36', 'Character_Male_40', 'Character_Male_34'];
 const CLEAR = 0.9; // closest he ever comes to a standing fighter's centre (bodies touching)
-const BESIDE = 0.95; // from the winner, arm raised
-// m/s, and m/s per s. giveWay: when the fight comes at him; step: stepping in on a knockdown.
-const SPEED = { walk: 1.6, step: 2.0, giveWay: 2.6, rush: 3.0, accel: 6, ease: 2.4 };
+// m/s, and m/s per s. giveWay: when the fight comes at him; step: stepping in on a knockdown; run: hurrying
+// across the cage to one (a run, so he is beside the fallen fighter inside three seconds from anywhere).
+const SPEED = { walk: 1.6, step: 2.0, giveWay: 2.6, rush: 3.0, run: 4.0, accel: 8, ease: 3 };
 const GIVE = 0.35; // inside SPACING.room + this, a standing fighter pushes him straight off
 const TURN = 4.5; // radians per second at most
 const BLEND = 0.18; // seconds to blend between poses
@@ -66,7 +66,6 @@ const PAIR = 1.2; // fighters closer than 2 * CLEAR + PAIR are walked round as o
 const SEPARATE_HOLD = 1.6; // seconds in the centre at the bell before he walks off
 const HEADING = { speed: 1.2, far: 2.5 }; // faster than this (m/s), with the goal further than this (m), he faces where he walks
 const TRACK = 0.12; // seconds over which the fighters' speeds are smoothed
-const FALL_TIME = 0.8; // seconds a knocked-down fighter takes to land on his back
 const BACK_OFF = 2.5; // metres the standing fighter backs off to from a downed one (the fight's KNOCKDOWN.backOff)
 const RETHINK = 0.05; // seconds between choosing a new spot while they fight or on a knockdown
 const HEIGHT = 1.78; // metres, the character body
@@ -118,8 +117,11 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
   let fenceSide = 1;
   let watchSide = 0; // which side of the fighters' line he keeps to; 0 picks anew
   let countSide = 0;
-  let fall = null; // the way the downed fighter fell, fixed when he goes down
-  let fallFor = null; // which fighter that was
+  let counting = null; // the downed fighter he is counting over (0 or 1) during a knockdown
+  let countGoal = null; // the spot he chose to count from, so he sticks to it
+  // A fighter who is down, from the frame he goes down: the way he fell (away from the other one), fixed then,
+  // and the seconds since, for how far he has landed. null while he stands.
+  const fallen = [null, null];
   let seen = null; // the fighters last frame, for their speeds
   const fighterVel = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
   let ahead = null; // where the fighters will be SPACING.ahead from now
@@ -313,53 +315,42 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     const lead = act === 'observe' && togo > 0.5 ? 1.5 / togo : 0;
     const moving = { x: vel.x + (goal.x - pos.x) * lead, z: vel.z + (goal.z - pos.z) * lead };
     const found = watchSpot({ fighters, ahead, camera, from: pos, moving, keep, side: watchSide, cage });
-    if (!found) return clampInside({ ...pos });
     watchSide = found.side;
     return found.spot;
   }
 
-  // A knockdown: beside the downed fighter, away from the one still up
-  // (referee-spacing.js). The way he fell is fixed when he goes down.
+  // A knockdown, or the count over a knockout: beside the downed fighter's
+  // upper body, away from the one still up (referee-spacing.js).
   function countFor(fighters, down, cam) {
-    if (fallFor !== down || !fall) {
-      const d = fighters[down];
-      const up = fighters[1 - down];
-      const l = dist(d, up);
-      const out = dist(d, centre);
-      fall = l > 0.05 ? { x: (d.x - up.x) / l, z: (d.z - up.z) / l }
-        : out > 0.05 ? { x: (d.x - centre.x) / out, z: (d.z - centre.z) / out } : { x: across.x, z: across.z };
-      fallFor = down;
-    }
     if (rethink > 0 && actTime > lastDt + 1e-9) return { ...goal };
-    rethink = RETHINK;
+    rethink = RETHINK * 2; // the dearest of them: a tenth of a second between choices
     const keep = actTime > lastDt + 1e-9 ? [{ ...pos }, { ...goal }] : [];
     const camera = cam ? [cam, cameraAhead(cam, fighters, centre) ?? cam] : null;
-    const found = countSpot({ fighters, down, fall, ahead, camera, from: pos, keep, side: countSide, cage });
-    if (!found) return clampInside({ ...pos });
+    const found = countSpot({ fighters, down, fall: fallen[down].fall, ahead, retreat: retreatOf(fighters, down), camera, from: pos, keep, side: countSide, commit: countGoal, cage });
     countSide = found.side;
+    countGoal = found.spot;
     return found.spot;
   }
 
-  // Between two fighters, pushed off their line when they are too close for that.
-  function betweenSpot(a, b, cam) {
-    const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    const half = dist(a, b) / 2;
-    if (half >= CLEAR + 0.05) return mid;
-    const len = half * 2 || 1;
-    const nx = -(b.z - a.z) / len;
-    const nz = (b.x - a.x) / len;
-    const h = Math.sqrt(Math.max((CLEAR + 0.05) ** 2 - half * half, 0));
-    const options = [1, -1].map((s) => ({ x: mid.x + nx * s * h, z: mid.z + nz * s * h }))
-      .filter((p) => inside(p));
-    options.sort((p, q) => (dist(p, pos) + cameraSide(cam, mid, p)) - (dist(q, pos) + cameraSide(cam, mid, q)));
-    return options[0] ?? clampInside(mid);
+  // The downed fighters' bodies, as far as they have landed (`due`: where they will lie, or as they are now).
+  function lying(fighters, due) {
+    return fighters.map((f, i) => (f.down && fallen[i]
+      ? downedBody(f, fallen[i].fall, due ? 1 : smooth(Math.min(1, fallen[i].t / SPACING.fall))) : null));
   }
 
-  // Beside the winner, both facing the camera (or the centre), on the side
-  // away from the loser. Returns the spot, the way to face and the arm.
-  function besideSpot(fighters, winner, cam) {
+  // Near both of them but on neither (spacing's gapSpot), steady between frames like the others.
+  function gapFor(fighters, cam) {
+    if (rethink > 0 && actTime > lastDt + 1e-9) return { ...goal };
+    rethink = RETHINK;
+    const camera = cam ? [cam, cameraAhead(cam, fighters, centre) ?? cam] : null;
+    const keep = actTime > lastDt + 1e-9 ? [{ ...pos }, { ...goal }] : [];
+    return gapSpot({ fighters, bodies: lying(fighters, true), camera, from: pos, keep, cage }).spot;
+  }
+
+  // Beside the winner, both facing the camera (or the centre), on a side with room, off the loser. Returns the
+  // spot, the way to face and the arm.
+  function besideFor(fighters, winner, cam) {
     const w = fighters[winner];
-    const l = fighters[1 - winner];
     let fx;
     let fz;
     if (cam && dist(cam, w) > 0.5) [fx, fz] = [cam.x - w.x, cam.z - w.z];
@@ -368,10 +359,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     const fl = Math.hypot(fx, fz) || 1;
     fx /= fl;
     fz /= fl;
-    const options = [1, -1].map((s) => ({ x: w.x + fz * s * BESIDE, z: w.z - fx * s * BESIDE }))
-      .filter((p) => inside(p) && dist(p, l) >= CLEAR + 0.1);
-    options.sort((p, q) => (dist(q, l) - dist(p, l)) * 0.5 + (dist(p, pos) - dist(q, pos)) * 0.3);
-    const spot = options[0] ?? clampInside({ x: w.x + fz * BESIDE, z: w.z - fx * BESIDE });
+    const { spot } = besideSpot({ fighters, winner, bodies: lying(fighters, true), face: { x: fx, z: fz }, camera: cam, from: pos, cage });
     // His left in the world, facing (fx, fz), is (fz, -fx).
     const left = (w.x - spot.x) * fz + (w.z - spot.z) * -fx > 0;
     return { spot, face: { x: spot.x + fx, z: spot.z + fz }, arm: left ? 'raiseLeft' : 'raiseRight' };
@@ -385,7 +373,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     rethink = 0;
     watchSide = 0; // the side is picked anew (away from the camera) once per act
     countSide = 0;
-    fallFor = null;
+    counting = null;
+    countGoal = null;
   }
 
   function readFighters(view) {
@@ -439,7 +428,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         // come in toward the middle, the gesture is dropped (or cut short).
         speed = SPEED.rush;
         const near = fighters && fighters.some((f) => dist(f, centre) < CLEAR + 0.05);
-        go(near ? betweenSpot(fighters[0], fighters[1], cam) : centre);
+        go(near ? gapFor(fighters, cam) : centre);
         // Face across the cage, toward the camera when it is known.
         const s = cam ? (cameraSide(cam, centre, { x: centre.x + across.x, z: centre.z + across.z }) >= 0 ? 1 : -1) : -fenceSide;
         look = { x: centre.x + across.x * s * 3, z: centre.z + across.z * s * 3 };
@@ -477,27 +466,30 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
       case 'knockdown': {
         next = 'watch';
         const down = fighterIndex(view?.knockdown?.fighter) ?? (downIndex(1) ? 1 : 0);
-        if (fighters) {
+        counting = fighters && fallen[down] ? down : null;
+        if (counting !== null) {
           go(countFor(fighters, down, cam));
-          look = downedBody(fighters[down], fall, cage).hips;
+          look = fighters[down]; // his hips are over his root
           // Hurrying in from across the cage (round the fighter still up, if
           // need be), stepping in the last metres.
-          speed = dist(pos, goal) > 2 ? SPEED.rush
+          speed = dist(pos, goal) > 2 ? SPEED.run
             : crowded(fighters, [1 - down], SPACING.room + 0.3) ? SPEED.giveWay : SPEED.step;
         } else go(fenceSpot(cam));
         break;
       }
       case 'ko': {
-        speed = SPEED.rush;
+        // He steps in beside the loser, as for a count, and stops the fight.
+        speed = SPEED.run;
         next = Math.floor(actTime / WAVE) % 2 === 0 ? 'waveCross' : 'waveOpen';
         const winner = fighterIndex(view?.winner) ?? (downIndex(1) ? 0 : downIndex(0) ? 1 : null);
-        if (fighters && winner !== null) {
-          go(betweenSpot(fighters[winner], fighters[1 - winner], cam));
-          // The signal is for the crowd: he faces the camera when it is
-          // known, otherwise the winner.
-          look = cam ?? fighters[winner];
+        const loser = winner !== null ? 1 - winner : null;
+        if (fighters && loser !== null && fallen[loser]) {
+          go(countFor(fighters, loser, cam));
+          // The signal is for the crowd: he faces the camera when it is known, otherwise the loser.
+          look = cam ?? fighters[loser];
         } else if (fighters) {
-          go(betweenSpot(fighters[0], fighters[1], cam));
+          go(gapFor(fighters, cam));
+          look = cam ?? { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
         } else go(fenceSpot(cam));
         break;
       }
@@ -505,7 +497,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         const winner = fighterIndex(view?.winner);
         if (winner !== null) {
           if (fighters) {
-            const { spot, face, arm } = besideSpot(fighters, winner, cam);
+            const { spot, face, arm } = besideFor(fighters, winner, cam);
             go(spot);
             look = face;
             next = atGoal() || dist(pos, goal) < 0.6 ? arm : 'stand';
@@ -516,13 +508,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         } else {
           next = 'draw';
           if (fighters) {
-            go(betweenSpot(fighters[0], fighters[1], cam));
-            const [a, b] = fighters;
-            const len = dist(a, b) || 1;
-            const nx = -(b.z - a.z) / len;
-            const nz = (b.x - a.x) / len;
-            const s = cam ? (cameraSide(cam, goal, { x: goal.x + nx, z: goal.z + nz }) >= 0 ? 1 : -1) : 1;
-            look = { x: goal.x + nx * s, z: goal.z + nz * s };
+            go(gapFor(fighters, cam));
+            look = cam ?? { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
           } else go(fenceSpot(cam));
         }
         break;
@@ -530,16 +517,10 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
       case 'separate': {
         next = 'separate';
         if (fighters) {
-          go({ x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 });
-          const [a, b] = fighters;
-          const len = dist(a, b) || 1;
-          const nx = -(b.z - a.z) / len;
-          const nz = (b.x - a.x) / len;
-          const s = cam ? (cameraSide(cam, goal, { x: goal.x + nx, z: goal.z + nz }) >= 0 ? 1 : -1) : -fenceSide;
-          look = { x: goal.x + nx * s, z: goal.z + nz * s };
-          // He cannot stand inside a fighter; the push below keeps him clear,
-          // so "there" is as close as that allows.
-          if (dist(pos, goal) < CLEAR + 0.35 || actTime > 2.5) held += lastDt;
+          // He steps in near them, on neither: a spot that is clear of both already.
+          go(gapFor(fighters, cam));
+          look = { x: (fighters[0].x + fighters[1].x) / 2, z: (fighters[0].z + fighters[1].z) / 2 };
+          if (dist(pos, goal) < 0.4 || actTime > 2.5) held += lastDt;
         } else {
           go(fenceSpot(cam));
           held += lastDt;
@@ -565,47 +546,51 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
   // `hard`, the bodies he is never inside (pushed out if one walks into him),
   // `path`, what he walks round on the way to his spot (the fighters, where
   // they are heading and, while they fight, the camera's lines to them), and
-  // `now`, the fighters alone, for when that leaves him no way at all.
+  // `now`, the fighters alone, for when that leaves him no way at all. A
+  // downed fighter is the five capsules of his hull, fatter by a margin.
+  const hullOf = (body, margin) => body.hull.map((h) => ({ a: h.a, b: h.b, r: h.r + margin }));
+
   function bodies(fighters, cam) {
-    if (!fighters) return { hard: [], path: [], now: [] };
+    if (!fighters) return { hard: [], path: [], tight: [], now: [] };
     const [a, b] = fighters;
     // Giving way comes before keeping out of the picture.
     const pressed = crowded(fighters, [0, 1], SPACING.room + SPACING.spare + 0.2);
     const sight = (list) => (cam && !pressed ? list.map((f) => ({ a: cam, b: f, r: SPACING.sight - 0.1, soft: true })) : []);
-    if (act === 'knockdown' && fall && fallFor !== null) {
-      // The fighter still up keeps his room; the downed one is a body on the
-      // mat, walked round.
-      const up = fighters[1 - fallFor];
-      const body = downedBody(fighters[fallFor], fall, cage);
-      const now = [{ a: up, r: SPACING.room }, { a: body.feet, b: body.head, r: 0.6 }];
+    const landing = lying(fighters, false); // where they are now: it only shoves him as it falls
+    const landed = lying(fighters, true); // where they will lie: he walks round that
+    if (act === 'knockdown' && counting !== null && landed[counting]) {
+      // The fighter still up keeps his room; the downed one is a body on the mat, walked round.
+      const up = fighters[1 - counting];
+      const now = [{ a: up, r: SPACING.room }, ...hullOf(landed[counting], 0.5)];
       // He backs off from the downed one: the way he backs is his too, so the
       // referee goes round the side of it he is on, not round the end of it
       // that the fighter is backing toward.
-      const path = [...now, { a: up, b: retreatOf(fighters), r: SPACING.room },
-        ...(ahead ? [{ a: up, b: ahead[1 - fallFor], r: SPACING.room, soft: true }] : [])];
-      // He walks round where the body will lie; it only shoves him as it falls.
-      const k = Math.min(1, actTime / FALL_TIME);
-      const head = { x: body.feet.x + (body.head.x - body.feet.x) * k, z: body.feet.z + (body.head.z - body.feet.z) * k };
-      return { hard: [{ a: up, r: CLEAR }, { a: body.feet, b: head, r: 0.5 }], path, now };
+      const path = [...now, ...(ahead ? [{ a: up, b: ahead[1 - counting], r: SPACING.room, soft: true }] : [])];
+      // Where that leaves no way (he is in the pocket by the downed fighter's feet), a tighter way past the
+      // feet and the fighter still up: a step off the body, a metre and a quarter off him.
+      const tight = [{ a: up, b: retreatOf(fighters, counting), r: SPACING.room - 0.25 }, ...hullOf(landed[counting], 0.3)];
+      return { hard: [{ a: up, r: CLEAR }, ...hullOf(landing[counting], 0.3)], path, tight, now };
     }
-    const hard = [{ a, r: CLEAR }, { a: b, r: CLEAR }];
+    const hard = fighters.flatMap((f, i) => (landing[i] ? hullOf(landing[i], 0.3) : [{ a: f, r: CLEAR }]));
     if (act === 'observe') {
       // The pair and the line between them are one obstacle: round the
       // outside, never between them, now and where they are heading.
       const now = [{ a, b, r: SPACING.room }];
       const path = [...now, ...(ahead ? [{ a: ahead[0], b: ahead[1], r: SPACING.room, soft: true }] : []), ...sight([a, b])];
-      return { hard, path, now };
+      return { hard, path, tight: path, now };
     }
-    const path = [...hard];
-    if (dist(a, b) < 2 * CLEAR + PAIR) path.push({ a, b, r: CLEAR }); // walked round as one, not squeezed between
-    return { hard, path, now: path };
+    // Stopping the fight and the result: the standing fighters keep their room, bodies keep theirs.
+    const room = act === 'start' ? CLEAR : SPACING.room;
+    const path = fighters.flatMap((f, i) => (landed[i] ? hullOf(landed[i], 0.5) : [{ a: f, r: room }]));
+    if (!landed[0] && !landed[1] && dist(a, b) < 2 * CLEAR + PAIR) path.push({ a, b, r: room }); // walked round as one, not squeezed between
+    return { hard, path, tight: path, now: path };
   }
 
   // On a knockdown, where the fighter still standing backs off to: BACK_OFF
   // from the downed one, straight away from him, inside the fence.
-  function retreatOf(fighters) {
-    const up = fighters[1 - fallFor];
-    const downed = fighters[fallFor];
+  function retreatOf(fighters, down) {
+    const up = fighters[1 - down];
+    const downed = fighters[down];
     const gap = dist(up, downed);
     const back = gap > 0.05 ? Math.max(0, BACK_OFF - gap) / gap : 0;
     return clampInside({ x: up.x + (up.x - downed.x) * back, z: up.z + (up.z - downed.z) * back });
@@ -740,15 +725,51 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
       : { x: f.x + fighterVel[i].x * SPACING.ahead, z: f.z + fighterVel[i].z * SPACING.ahead }));
   }
 
+  // Which fighters are down, the way each fell (away from the other one, fixed when he went down) and for how long.
+  function trackDown(fighters, dt) {
+    for (let i = 0; i < 2; i++) {
+      const f = fighters?.[i];
+      if (!f?.down) {
+        fallen[i] = null;
+      } else if (fallen[i]) {
+        fallen[i].t += dt;
+      } else {
+        const other = fighters[1 - i];
+        const l = dist(f, other);
+        const out = dist(f, centre);
+        const fall = l > 0.05 ? { x: (f.x - other.x) / l, z: (f.z - other.z) / l }
+          : out > 0.05 ? { x: (f.x - centre.x) / out, z: (f.z - centre.z) / out } : { x: across.x, z: across.z };
+        fallen[i] = { fall, t: 0 };
+      }
+    }
+  }
+
+  // What pushes him off when it comes at him, as [from, to] lines (a point when from and to are the same one):
+  // the fight and where it is heading while they fight, the fighter still up and the way he backs on a
+  // knockdown, the fighters standing at the bell and at a knockout.
+  function pushers(fighters) {
+    const standing = [0, 1].filter((i) => !fighters[i].down);
+    if (act === 'observe') return [[fighters[0], fighters[1]], ...(ahead ? [[ahead[0], ahead[1]]] : [])];
+    if (act === 'knockdown' && counting !== null) {
+      return [[fighters[1 - counting], retreatOf(fighters, counting)], ...(ahead ? [[fighters[1 - counting], ahead[1 - counting]]] : [])];
+    }
+    if (act === 'separate' || act === 'ko') return standing.flatMap((i) => [[fighters[i], fighters[i]], ...(ahead ? [[ahead[i], ahead[i]]] : [])]);
+    return [];
+  }
+
   function move(dt, speed, fighters, cam) {
-    const { hard, path, now } = bodies(fighters, cam);
+    const { hard, path, tight, now } = bodies(fighters, cam);
     const start = { x: pos.x, z: pos.z };
-    // A way round everything; failing that a step that gets him nearer round
-    // everything (the way may open up as he goes); failing that a way round
-    // the fighters alone (where they are heading and the camera's lines are
-    // only guesses and wishes); failing that as far as he can get.
-    const toward = waypoint(pos, goal, path, cage, false) ?? waypoint(pos, goal, path, cage)
-      ?? waypoint(pos, goal, now, cage) ?? pos;
+    // A way round everything; failing that a tighter way past the bodies;
+    // failing that a way round the fighters and bodies as they are now (where
+    // they are heading and the camera's lines are only guesses and wishes);
+    // failing that a step that gets him nearer round everything (the way may
+    // open up as he goes), or round the fighters alone; failing that as far
+    // as he can get.
+    const toward = waypoint(pos, goal, path, cage, false)
+      ?? (tight === path ? null : waypoint(pos, goal, tight, cage, false))
+      ?? (now === path ? null : waypoint(pos, goal, now, cage, false))
+      ?? waypoint(pos, goal, path, cage) ?? waypoint(pos, goal, now, cage) ?? pos;
     const dx = toward.x - pos.x;
     const dz = toward.z - pos.z;
     const d = Math.hypot(dx, dz);
@@ -765,10 +786,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     // off the fighter still standing and the way he is backing. Inside
     // SPACING.room he hurries.
     let fast = Math.max(speed, SPEED.giveWay);
-    if (fighters && (act === 'observe' || act === 'knockdown')) {
-      const pairs = act === 'observe'
-        ? [[fighters[0], fighters[1]], ...(ahead ? [[ahead[0], ahead[1]]] : [])]
-        : [[fighters[1 - fallFor], retreatOf(fighters)], ...(ahead ? [[fighters[1 - fallFor], ahead[1 - fallFor]]] : [])];
+    const pairs = fighters ? pushers(fighters) : [];
+    if (pairs.length) {
       for (const [a, b = a] of pairs) {
         const ex = b.x - a.x;
         const ez = b.z - a.z;
@@ -831,7 +850,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     keepClear(hard, dt);
     // However hard he is shoved, he never moves faster than a run: no jumps.
     const step = dist(pos, start);
-    const most = SPEED.rush * 1.2 * dt;
+    const most = SPEED.run * 1.1 * dt;
     if (!fresh && step > most) {
       pos.x = start.x + ((pos.x - start.x) * most) / step;
       pos.z = start.z + ((pos.z - start.z) * most) / step;
@@ -868,6 +887,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     fresh = true;
     seen = null;
     ahead = null;
+    fallen[0] = fallen[1] = null;
     begin('start');
     yaw = Math.atan2(-across.x * fenceSide, -across.z * fenceSide);
     yawRate = 0;
@@ -899,6 +919,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         const fighters = readFighters(view);
         const cam = readCamera(view);
         track(fighters, lastDt);
+        trackDown(fighters, lastDt);
         choose(view);
         const { look, pose: next, speed } = plan(view, fighters, cam);
         setPose(next, next.startsWith('wave') ? WAVE * 0.9 : BLEND);
