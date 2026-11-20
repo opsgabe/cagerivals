@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
-import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
+import {
+  HURTBOXES, STRIKERS, closestSegments, createDebug, hurtboxRadius, strikerPosition, sweepStrike, updateDebug,
+} from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
-import { shapeBody } from '../characters/body-shape.js';
+import { boneGain, shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
@@ -65,7 +67,12 @@ const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their trav
 // and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
 const STRIKE_SPEED = 1.5;
 const TARGET_DEPTH = 0.2;  // spacing estimate: target sits this far past the opponent's centre line
-const MIN_GAP = 0.6;       // bodies can't get closer than this
+const MIN_GAP = 0.6;       // roots can't get closer than this
+// Nor can the bodies: the head, neck, chest, belly and shoulder hurtboxes of one fighter are kept off the
+// other's (separateBodies), so a strike clip leaning in can't sink a head into a chest. Gloves, arms and legs
+// may still touch. BODY_SKIN: overlap allowed before they are pushed apart.
+const BODY_BOXES = HURTBOXES.filter(b => b.zone === 'head' || b.zone === 'body');
+const BODY_SKIN = 0.01;
 // A strike can land from ACTIVE_BEFORE before its peak until ACTIVE_AFTER after; the striker sphere is
 // swept along its real path each frame of that window against the opponent's hurtboxes.
 const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
@@ -811,10 +818,89 @@ function updateCounter(f) {
   }
 }
 
-function spark(pos, blocked) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8),
-    new THREE.MeshBasicMaterial({ color: blocked ? 0x88ccff : 0xffdd55, transparent: true, blending: THREE.AdditiveBlending }));
-  m.position.copy(pos); scene.add(m); sparks.push({ m, t: 0 });
+// ---------- Hit sparks ----------
+// Where a shot connects: a quick soft flash and a burst of short streaks flying off it, additive and gone within
+// SPARK.life of real time (hit-stop and slow motion don't stretch it). power 0..1 (a blocked tap .. a clean heavy
+// shot) scales the flash, the number of streaks and how bright they are. Unlit materials shared by every burst
+// (the flash's is cloned, same shader), so a hit adds two draw calls for a tenth of a second and no light.
+const SPARK = {
+  life: 0.11, flashLife: 0.07, flashSize: 0.3, flashToCamera: 0.08,
+  streaks: [4, 12], speed: [2.2, 5.5], drag: 10, trail: 0.014, width: 0.011, back: 0.6, up: 0.25,
+};
+const SPARK_COLORS = { hit: new THREE.Color(0xffc870), blocked: new THREE.Color(0x8cc4ff), core: new THREE.Color(0xfff4dc) };
+let sparkFlash = null, sparkStreak = null;
+// Sparks draw their own random numbers, so a cosmetic burst never shifts the fight's Math.random sequence.
+let sparkSeed = 1;
+const sparkRandom = () => (sparkSeed = (sparkSeed * 16807) % 2147483647) / 2147483647;
+function sparkMaterials() {
+  if (sparkFlash) return;
+  // A soft glow that is mostly gone well inside its square, so the flash never reads as a disc.
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [at, a] of [[0, 1], [0.12, 0.75], [0.35, 0.22], [0.7, 0.04], [1, 0]]) grad.addColorStop(at, `rgba(255,255,255,${a})`);
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
+  sparkFlash = new THREE.SpriteMaterial({ map, ...additive });
+  sparkStreak = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, ...additive });
+}
+// pos: contact point; dir: the shot's direction (optional), the streaks spray back off it and out to the sides.
+function spark(pos, blocked, power = blocked ? 0.4 : 0.7, dir = null) {
+  sparkMaterials();
+  const p = THREE.MathUtils.clamp(power, 0, 1), lerp = THREE.MathUtils.lerp;
+  const color = blocked ? SPARK_COLORS.blocked : SPARK_COLORS.hit;
+  const flash = new THREE.Sprite(sparkFlash.clone());
+  flash.material.color.copy(color).lerp(SPARK_COLORS.core, 0.5);
+  flash.position.copy(pos).addScaledVector(V().subVectors(camera.position, pos).normalize(), SPARK.flashToCamera);
+  const n = Math.round(lerp(SPARK.streaks[0], SPARK.streaks[1], p));
+  const back = dir?.lengthSq() > 1e-8 ? dir.clone().normalize().negate() : V(0, 1, 0);
+  const streaks = Array.from({ length: n }, () => {
+    const v = V(sparkRandom() * 2 - 1, sparkRandom() * 2 - 1, sparkRandom() * 2 - 1).normalize()
+      .addScaledVector(back, SPARK.back).add(V(0, SPARK.up, 0)).normalize();
+    return { at: pos.clone(), v: v.multiplyScalar(lerp(SPARK.speed[0], SPARK.speed[1], sparkRandom()) * (0.6 + 0.4 * p)) };
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 12), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 12), 3));
+  geo.setIndex(Array.from({ length: n }, (_, i) => [0, 1, 2, 2, 1, 3].map(k => i * 4 + k)).flat());
+  const mesh = new THREE.Mesh(geo, sparkStreak);
+  mesh.frustumCulled = false; // its vertices move every frame
+  scene.add(flash, mesh);
+  const s = { flash, mesh, streaks, color, power: p, t: 0 };
+  sparks.push(s);
+  drawSpark(s, 0);
+}
+const _toCam = V(), _side = V(), _tail = V();
+const hot = (c, b) => Math.min(1, c * 0.6 + 0.4) * b; // a streak's head runs hotter (whiter) than its colour
+function drawSpark(s, dt) {
+  const k = s.t / SPARK.flashLife, fade = 1 - s.t / SPARK.life;
+  s.flash.visible = k < 1;
+  s.flash.material.opacity = (0.45 + 0.45 * s.power) * (1 - k) ** 2;
+  s.flash.scale.setScalar(SPARK.flashSize * (0.55 + 0.45 * s.power) * (0.7 + 0.6 * Math.min(k, 1)));
+  const pos = s.mesh.geometry.attributes.position, col = s.mesh.geometry.attributes.color;
+  const drag = Math.exp(-SPARK.drag * dt);
+  s.streaks.forEach((st, i) => {
+    st.at.addScaledVector(st.v, dt); st.v.multiplyScalar(drag);
+    // A camera-facing quad from the head back along the motion: fast streaks are long, slowing ones shrink.
+    _tail.copy(st.at).addScaledVector(st.v, -SPARK.trail);
+    _side.subVectors(_tail, st.at).cross(_toCam.subVectors(camera.position, st.at)).normalize().multiplyScalar(SPARK.width * (0.5 + 0.5 * fade));
+    [[st.at, 1], [st.at, -1], [_tail, 1], [_tail, -1]].forEach(([q, side], j) => {
+      pos.setXYZ(i * 4 + j, q.x + _side.x * side, q.y + _side.y * side, q.z + _side.z * side);
+      // Additive: black adds nothing, so the tail fades out and the whole streak dims as it dies.
+      const b = j < 2 ? fade * (0.6 + 0.4 * s.power) : 0;
+      col.setXYZ(i * 4 + j, hot(s.color.r, b), hot(s.color.g, b), hot(s.color.b, b));
+    });
+  });
+  pos.needsUpdate = true; col.needsUpdate = true;
+}
+function updateSparks(dt) {
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i]; s.t += dt;
+    if (s.t >= SPARK.life) { removeSpark(s); sparks.splice(i, 1); } else drawSpark(s, dt);
+  }
+}
+function removeSpark(s) {
+  scene?.remove(s.flash, s.mesh); s.flash.material.dispose(); s.mesh.geometry.dispose();
 }
 
 // A standing knockout: the knockout clip plays for KO_FALL.handoff, then the ragdoll takes the body (handToRagdoll).
@@ -914,7 +1000,7 @@ function resolveHit(att, def, contact) {
   if (mv.straight && simTime < (def.parryUntil ?? 0)) {
     def.parryUntil = 0;
     setMove(att, PARRIED);
-    sfx.hit('arm', 0.2, true); spark(contact.point, true);
+    sfx.hit('arm', 0.2, true); spark(contact.point, true, 0.45, contact.dir);
     emit('parry');
     if (you) flash('PARRY!');
     return;
@@ -924,7 +1010,7 @@ function resolveHit(att, def, contact) {
     def.hp = Math.max(0, def.hp - mv.dmg * 0.1); // chip only: a checked kick is not landed, it scores nothing
     att.legDamage += mv.dmg * 0.6;
     setMove(att, HITS.leg);
-    sfx.hit('leg', 0.4, true); spark(contact.point, true);
+    sfx.hit('leg', 0.4, true); spark(contact.point, true, 0.45, contact.dir);
     att.lastHit = { zone: 'leg', box: contact.box.name, dmg: 0, clean: false };
     emit('check');
     if (you) flash('CHECKED!');
@@ -952,7 +1038,7 @@ function resolveHit(att, def, contact) {
   if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
   // Knockback is a short push that dies away (~0.15 s), not a jump: total travel is the same distance.
   (def.knock ??= V()).addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass) * KNOCK_DECAY);
-  spark(contact.point, !clean);
+  spark(contact.point, !clean, clean ? (mv.heavy || countered ? 1 : 0.7) : graze ? 0.35 : 0.25, contact.dir);
   sfx.hit(contact.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
@@ -1307,7 +1393,7 @@ function updateFighter(f, opp, dt, input) {
       const hp0 = f.hp;
       f.hp = Math.max(0, f.hp - mv.dmg);
       tally('damage', mv.attacker, hp0 - f.hp);
-      spark(f.bones.Hips.getWorldPosition(V()), false); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
+      spark(f.bones.Hips.getWorldPosition(V()), false, 1); sfx.fall(4); sfx.crowdSwell(0.9); shake = 0.14;
       if (f.hp <= 0) knockOut(mv.attacker, f, true, undefined, 'tko');
     }
     const hipsUp = f.bones.Hips.getWorldPosition(V()).y - f.root.position.y;
@@ -2218,12 +2304,40 @@ function simulate(dt) {
     const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
     if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
+    if (d < 1.6 && !you.ko && !cpu.ko && !grappling) separateBodies(you, cpu, sep);
     if (walking && you.intro) walkInCamera(you, dt); else broadcastCamera(you, cpu, dt, grappling);
   }
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i]; s.t += dt;
-    s.m.scale.setScalar(1 + s.t * 12); s.m.material.opacity = 1 - s.t / 0.18;
-    if (s.t > 0.18) { scene.remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); sparks.splice(i, 1); }
+}
+
+// Push the two roots apart along the line between them (half each, all of it onto one held at the edge of the
+// cage) until no head or torso hurtbox overlaps the other fighter's by more than BODY_SKIN. Runs after the strikes
+// are checked, so it never changes what landed this frame; it only stops the bodies sinking into each other.
+const _bodyA = BODY_BOXES.map(() => [V(), V()]), _bodyB = BODY_BOXES.map(() => [V(), V()]), _c1 = V(), _c2 = V();
+function bodyPoints(f, out) {
+  BODY_BOXES.forEach((box, i) => { f.bones[box.a].getWorldPosition(out[i][0]); f.bones[box.b].getWorldPosition(out[i][1]); });
+}
+// The hurtbox, grown by as much as the body sliders thicken the chest (they reshape the mesh, not the hitboxes).
+function bodyRadius(f, box) {
+  f.sliderGrow ??= Math.max(0, boneGain('Spine2', 0.5, f.cfg.shape, 1));
+  return hurtboxRadius(f, box, false) * (box.zone === 'head' ? 1 : 1 + f.sliderGrow);
+}
+function separateBodies(a, b, dir) {
+  for (let pass = 0; pass < 2; pass++) {
+    bodyPoints(a, _bodyA); bodyPoints(b, _bodyB);
+    let need = 0;
+    BODY_BOXES.forEach((x, i) => BODY_BOXES.forEach((y, j) => {
+      const { dist } = closestSegments(_bodyA[i][0], _bodyA[i][1], _bodyB[j][0], _bodyB[j][1], _c1, _c2);
+      const over = bodyRadius(a, x) + bodyRadius(b, y) - BODY_SKIN - dist;
+      if (over <= 0) return;
+      // Moving b along dir opens the gap by the contact normal's share of dir (at least half: a head over a head).
+      const along = dist > 1e-6 ? _c2.sub(_c1).dot(dir) / dist : 1;
+      need = Math.max(need, over / Math.max(along, 0.5));
+    }));
+    if (need <= 1e-4) return;
+    let pa = need / 2, pb = need / 2;
+    const room = (f, push, s) => LIMIT - V().copy(f.root.position).addScaledVector(dir, s * push).setY(0).length();
+    if (room(a, pa, -1) < 0) { pb += pa; pa = 0; } else if (room(b, pb, 1) < 0) { pa += pb; pb = 0; }
+    a.root.position.addScaledVector(dir, -pa); b.root.position.addScaledVector(dir, pb);
   }
 }
 
@@ -2366,6 +2480,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     camera,
     update(dt) {
       if (fighters.length !== 2) return;
+      updateSparks(dt); // real time: hit-stop and slow motion don't hold the sparks
       if (!started) { started = true; emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
       // Hit-stop: hold the frame for an instant on contact.
       if (hitStop > 0) { hitStop -= dt; return; }
@@ -2404,7 +2519,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
       for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
-      for (const sp of sparks) scene.remove(sp.m);
+      for (const sp of sparks) removeSpark(sp);
       sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer);
       scene = null;
       delete window.cageRivals;
@@ -2414,7 +2529,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
     fight, fighters: () => fighters, knockOut, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
-    step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
+    step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } },
   };
   return fight;
 }
