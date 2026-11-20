@@ -10,7 +10,7 @@
 // bounces up into faces, and, during a fight, three lights that move with the
 // action (track()): a front fill on the camera's side of the fighters, low
 // so it lights bodies far more than the canvas, and two near-white back
-// lights high behind them that skim the tops of heads and shoulders, so the
+// lights behind and above them that skim the tops of heads and shoulders, so the
 // fighters have a bright edge against the mat and the crowd. Between fights
 // the back lights hang at two high corners, cool, where they light the cage
 // for the walkout.
@@ -33,9 +33,15 @@ import { BACK, FOLLOW, POOL, backLightOut, ease, placeBackLight } from './fight-
 // then, so the cage gets more key, the corner rims, the ringside pool and a
 // fill hung over the walkout aisle (fillAt, [x, z]). Exposure stays the same,
 // so the crowd, the screens and the LEDs do not change when the fight starts.
+// tiers holds levels (key, fill, spill, rim, canvas) for a quality tier's light set
+// ('reduced', 'full') where they differ from the preset's.
 // bloomThreshold is the brightness (before exposure) a pixel needs to glow.
-// The fight preset sets it above the brightest lit skin and white glove and
-// below the LEDs, the screens and the lamps, so only they glow.
+// In the fight it sits above the brightest lit skin and the specular glints
+// on white gloves, so the fighters do not glow; on the walkout stage it is
+// lower, where the LEDs, the screens and the lamps are what should glow.
+// It eases with the light levels.
+const WIDE_TIER = { key: 45, fill: 160, rim: 185, spill: 90, canvas: 0.75 };
+
 export const PRESETS = {
   house: {
     background: 0x0b0c10, fog: 0.0025, exposure: 1.0, environment: 0.3,
@@ -47,10 +53,15 @@ export const PRESETS = {
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
     hemi: 0.15, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 62, fill: 240, spill: 5, ringside: 12, accent: 140, rim: 600, canvas: 0.69,
-    walkout: { key: 110, fill: 320, spill: 12, ringside: 30, rim: 900, fillAt: [6, 6] },
+    key: 62, fill: 205, spill: 5, ringside: 12, accent: 140, rim: 420, canvas: 0.9,
+    // The cheapest tier keeps the levels above. The other two tiers' materials
+    // return much more of the same light (the canvas and the fighters'
+    // highlights come out far brighter), so they get lower ones, measured on
+    // the same frozen fight.
+    tiers: { reduced: WIDE_TIER, full: WIDE_TIER },
+    walkout: { key: 110, fill: 320, spill: 12, ringside: 30, rim: 900, fillAt: [6, 6], bloomThreshold: 1.4 },
     ribbon: 2.0, screen: 1.6, lens: 3.2, portal: 1.6, led: 2.6, monitor: 1.2,
-    beam: true, bloom: 0.45, bloomThreshold: 1.7,
+    beam: true, bloom: 0.45, bloomThreshold: 2.5,
   },
 };
 
@@ -115,8 +126,9 @@ export function createLighting(scene, renderer, arena, postFx) {
   // In a fight track() moves them high behind the fighters as the camera sees
   // them (fight-rig.js) and makes them a near-white that keeps hair and skin
   // their own colour, so they draw a bright edge along heads and shoulders
-  // whichever way the camera looks. Their range stops just past the
-  // fighters, so the canvas in front of them and the stands are left alone.
+  // whichever way the camera looks. Their range is set so the far fighter
+  // still gets most of the light, and a narrow cone aimed at head height
+  // leaves the canvas in front of them and the stands alone.
   const RIM = { out: 9, y: cageTop + 6, aim: cageTop + 1.4, range: 24, colour: 0xc4d6ff, fight: 0xfff2e6 };
   const rimA = spot(RIM.colour, RIM.out, RIM.y, -RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
   const rimB = spot(RIM.colour, -RIM.out, RIM.y, RIM.out, 0.5, 0.6, 0, RIM.aim, 0, RIM.range);
@@ -158,17 +170,37 @@ export function createLighting(scene, renderer, arena, postFx) {
   // stage. A change of stage eases the lights to their new levels over about
   // half a second (step()); a change of preset sets them at once.
   // Changing a light's intensity costs nothing, unlike switching it on or off.
-  const LEVELS = ['key', 'fill', 'spill', 'ringside', 'rim'];
+  const LEVELS = ['key', 'fill', 'spill', 'ringside', 'rim', 'bloomThreshold'];
   const EASE = 0.15; // seconds; 95 % of the way after 0.45 s
-  const levelLights = { key: [key], fill: [fill], spill: [spill], ringside: [ringside], rim: [rimA, rimB] };
-  const level = { key: 0, fill: 0, spill: 0, ringside: 0, rim: 0 };
+  const MAX_STEP = 0.05; // seconds of easing one frame may take
+  const levelLights = { key: [key], fill: [fill], spill: [spill], ringside: [ringside], rim: [rimA, rimB], bloomThreshold: [] };
+  const level = { key: 0, fill: 0, spill: 0, ringside: 0, rim: 0, bloomThreshold: 1.4 };
   let stage = 'walkout';
+  // A preset's value for this quality tier's light set: the tier's own entry
+  // in `tiers` where it has one, else the preset's.
+  function tuned(name) {
+    const p = PRESETS[current];
+    const t = p.tiers?.[lightSet];
+    return t && name in t ? t[name] : p[name];
+  }
   function wanted(name) {
     const p = PRESETS[current];
-    return stage === 'walkout' && p.walkout && name in p.walkout ? p.walkout[name] : p[name];
+    return stage === 'walkout' && p.walkout && name in p.walkout ? p.walkout[name] : tuned(name);
   }
+  // Writes the levels into the lights. A light is visible only while its
+  // intensity is above zero (and its tier allows it), so when a level
+  // crosses zero the visibility is worked out again: a level that reaches
+  // zero turns its light off, and one that leaves zero turns it on.
   function writeLevels() {
-    for (const name of LEVELS) for (const light of levelLights[name]) light.intensity = level[name];
+    let crossed = false;
+    for (const name of LEVELS) {
+      for (const light of levelLights[name]) {
+        if ((light.intensity > 0) !== (level[name] > 0)) crossed = true;
+        light.intensity = level[name];
+      }
+    }
+    if (crossed) applyLightSet();
+    if (postFx) postFx.bloom.threshold = level.bloomThreshold;
   }
   function snapLevels() {
     if (!PRESETS[current]) return;
@@ -196,7 +228,7 @@ export function createLighting(scene, renderer, arena, postFx) {
     if (!following) goHome();
     snapLevels();
     const canvas = arena.group.getObjectByName('cage-mat');
-    if (canvas?.material?.color) canvas.material.color.setScalar(p.canvas ?? 1);
+    if (canvas?.material?.color) canvas.material.color.setScalar(tuned('canvas') ?? 1);
     m.ribbon.emissiveIntensity = p.ribbon;
     m.screen.emissiveIntensity = p.screen;
     m.lens.emissiveIntensity = p.lens;
@@ -213,7 +245,6 @@ export function createLighting(scene, renderer, arena, postFx) {
     applyLightSet();
     if (postFx) {
       postFx.bloom.strength = p.bloom;
-      postFx.bloom.threshold = p.bloomThreshold;
     }
     if (fogChanged) {
       // Fog switching on or off changes the shaders, so materials must rebuild.
@@ -376,10 +407,19 @@ export function createLighting(scene, renderer, arena, postFx) {
     stage = name === 'fight' ? 'fight' : 'walkout';
   }
 
-  // Once per frame: eases the light levels toward the stage's.
+  // Once per frame: eases the light levels toward the stage's. A long frame
+  // (the fight being built, a stalled tab) counts as at most 1/20 s, so the
+  // change still plays out over a few drawn frames instead of landing in one.
   function step(dt) {
     if (!PRESETS[current]) return;
-    for (const name of LEVELS) level[name] = ease(level[name], wanted(name), dt, EASE);
+    dt = Math.min(dt, MAX_STEP);
+    for (const name of LEVELS) {
+      const target = wanted(name);
+      const next = ease(level[name], target, dt, EASE);
+      // Close enough: land on it, so a level that is heading for zero gets
+      // there (and its light switches off) instead of only approaching it.
+      level[name] = Math.abs(next - target) < 0.05 ? target : next;
+    }
     writeLevels();
   }
 

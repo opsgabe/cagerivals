@@ -16,23 +16,38 @@ export const POOL = { offset: [1.2, 1.8], margin: 1.1, penumbra: 0.6, narrowest:
 // fighters and not the stands behind them.
 export const FOLLOW = { distance: 8.5, elevation: 0.55, aim: 1.15, angle: 0.4, reach: 2.2 };
 
-// A back light (a rim, or kicker) hangs high behind the fighters as the
-// camera sees them and points at their shoulders. Coming in steeply, it
-// skims the tops of heads, traps and shoulders, which a camera above the
-// fighters sees as a bright edge against the mat and the crowd.
+// A back light (a rim, or kicker) hangs behind and above the fighters as the
+// camera sees them and points at their heads and shoulders. Coming in at
+// about 40 degrees, it skims the tops of heads, traps and shoulders, which a
+// camera in front sees as a bright edge against the mat and the crowd. The
+// cone is narrow and aimed at head height, so most of the beam passes
+// overhead and the canvas in front of the fighters takes little of it.
 
 // distance: metres from the fighters' midpoint (at aim height) to the light
 // elevation: radians above the horizon, seen from the fighters
-// aim: aim height above the canvas (metres), about shoulder height
+// aim: aim height above the canvas (metres), about head height
 // side: radians each light of a pair turns away from straight behind
 // margin: metres the cone and the range reach past each fighter
 // narrowest, widest: limits of the cone half-angle (radians)
-// fit: the farthest shoulder sits at no more than this share of the range,
-//      so the range falloff leaves both fighters most of the light
+// penumbra: share of the cone that fades out
+// fit: the farthest fighter sits at no more than this share of the range
+//      (so three.js' distance falloff, (1 - (d / range)^4)^2, leaves him
+//      about 83 % of the light, and the nearer one more)
 export const BACK = {
-  distance: 7.5, elevation: 1.05, aim: 1.6, side: 0.6, margin: 0.6,
-  narrowest: 0.2, widest: 0.5, penumbra: 0.35, fit: 0.82,
+  distance: 6, elevation: 0.7, aim: 1.7, side: 0.6, margin: 0.6,
+  narrowest: 0.15, widest: 0.5, penumbra: 0.25, fit: 0.55,
 };
+
+// How much of a light's intensity three.js leaves at distance d, for a
+// light with the given range (its `distance`): (1 - (d / range)^4)^2, never
+// below zero. Beyond the range there is none. Inverse-square falloff comes
+// on top of this and is the same for any range.
+export function rangeFalloff(d, range) {
+  if (!(range > 0)) return 1;
+  const x = Math.min(1, Math.max(0, d / range));
+  const f = 1 - x * x * x * x;
+  return f * f;
+}
 
 // Where a back light hangs. (fx, fz) is the fighters' midpoint on the mat,
 // spread the distance between them, (camX, camZ) the camera, turn the
@@ -41,11 +56,10 @@ export const BACK = {
 // into `out`, with its cone half-angle and range, and returns `out`, so a
 // caller that does this every frame allocates nothing.
 //
-// The range is worked out from where the fighters can be: a fighter half
-// the spread on the far side of the midpoint (from the light), plus the
-// margin, at shoulder height, sits at `fit` of it. It never reaches past the
-// canvas just beyond that fighter's feet, so the mat in front of the
-// fighters, which the camera sees, gets little of it.
+// The range is worked out from where the fighters can be: the fighter half
+// the spread beyond the midpoint (from the light), plus the margin, sits at
+// `fit` of it, so the range falloff leaves both fighters nearly all of the
+// light. The cone, not the range, keeps the canvas out of the beam.
 export function placeBackLight(fx, fz, spread, camX, camZ, turn, floor, out, cfg = BACK) {
   if (!Number.isFinite(fx)) fx = 0;
   if (!Number.isFinite(fz)) fz = 0;
@@ -76,7 +90,7 @@ export function placeBackLight(fx, fz, spread, camX, camZ, turn, floor, out, cfg
   const half = Math.atan((spread / 2 + cfg.margin) / cfg.distance);
   out.angle = Math.min(cfg.widest, Math.max(cfg.narrowest, half / (1 - cfg.penumbra / 2)));
   const far = across + spread / 2 + cfg.margin;
-  out.range = Math.min(Math.hypot(far, rise) / cfg.fit, Math.hypot(far, rise + cfg.aim));
+  out.range = Math.hypot(far, rise) / cfg.fit;
   return out;
 }
 

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BACK, FOLLOW, POOL, backLightOut, ease, placeBackLight } from '../../src/arena/fight-rig.js';
+import { BACK, FOLLOW, POOL, backLightOut, ease, placeBackLight, rangeFalloff } from '../../src/arena/fight-rig.js';
 
 const FLOOR = 1.2;
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -25,7 +25,7 @@ test('a back light hangs behind the fighters as the camera sees them', () => {
     assert.ok(near(toCam[0] * toLight[1] - toCam[1] * toLight[0], 0, 1e-6));
     // High above shoulder height and steep, aimed at it, at the set distance.
     assert.deepEqual(b.target, [focus.x, FLOOR + BACK.aim, focus.z]);
-    assert.ok(b.position[1] > FLOOR + BACK.aim + 5);
+    assert.ok(b.position[1] > FLOOR + BACK.aim + 3);
     assert.ok(near(dist(b.position, b.target), BACK.distance, 1e-6));
   }
 });
@@ -59,35 +59,55 @@ test('the cone covers both fighters within its limits', () => {
   assert.ok(apart.angle >= close.angle);
 });
 
-// Fighters lined up in depth from the camera: the nearer one is farthest
-// from the back light. Both must sit well inside its range, or the range
-// falloff takes the rim off the nearer one.
-test('fighters in depth both get the rim, at any spread the range allows', () => {
-  const camera = [0, 9];
-  for (const spread of [0, 1.5, 3, 4.5]) {
-    const focus = { x: 0.4, z: -0.3, spread };
-    const dz = (focus.z - camera[1]) / Math.abs(focus.z - camera[1]);
-    const shoulders = [-1, 1].map((k) => [focus.x, FLOOR + BACK.aim, focus.z + k * dz * spread / 2]);
-    for (const turn of [0, BACK.side, -BACK.side]) {
-      const b = place(focus, camera, turn);
-      for (const s of shoulders) {
-        const share = dist(b.position, s) / b.range;
-        assert.ok(share <= 0.85, `spread ${spread} turn ${turn}: shoulder at ${share.toFixed(2)} of the range`);
+// Where a back light's beam is thick enough to matter: the fighters' heads
+// and shoulders. Both fighters, in depth from the camera (the nearer one is
+// farthest from the light, the other nearest) and across it, at any spread
+// and with the light turned either way.
+const bodyPoints = (focus, camera) => {
+  const dx = focus.x - camera[0];
+  const dz = focus.z - camera[1];
+  const l = Math.hypot(dx, dz) || 1;
+  const along = [dx / l, dz / l];
+  const across = [-along[1], along[0]];
+  const pts = [];
+  for (const dir of [along, across]) {
+    for (const k of [-1, 1]) {
+      for (const y of [BACK.aim, BACK.aim - 0.3]) {
+        pts.push([focus.x + k * dir[0] * focus.spread / 2, FLOOR + y, focus.z + k * dir[1] * focus.spread / 2]);
+      }
+    }
+  }
+  return pts;
+};
+
+test('three.js falls off over the range: at least 85 % of the rim reaches both fighters', () => {
+  // The falloff matches three.js: (1 - (d / range)^4)^2, none at the range.
+  assert.equal(rangeFalloff(0, 10), 1);
+  assert.equal(rangeFalloff(10, 10), 0);
+  assert.equal(rangeFalloff(25, 10), 0);
+  assert.ok(near(rangeFalloff(5.5, 10), (1 - 0.55 ** 4) ** 2, 1e-12));
+  for (const camera of [[0, 9], [9, 0], [-6, -6], [3, -8]]) {
+    for (const spread of [0, 0.8, 1.5, 3, 4.5, 6]) {
+      const focus = { x: 0.4, z: -0.3, spread };
+      for (const turn of [0, BACK.side, -BACK.side]) {
+        const b = place(focus, camera, turn);
+        for (const p of bodyPoints(focus, camera)) {
+          const f = rangeFalloff(dist(b.position, p), b.range);
+          assert.ok(f >= 0.85, `camera ${camera} spread ${spread} turn ${turn}: ${f.toFixed(3)} of the light at ${p.map((v) => v.toFixed(2))}`);
+        }
       }
     }
   }
 });
 
-test('the range ends at the canvas just past the fighters, and grows with spread', () => {
+test('the range grows with spread and is not cut short by the canvas', () => {
   let last = 0;
   for (const spread of [0, 1, 2, 3, 5]) {
-    const focus = { x: 0, z: 0, spread };
-    const b = place(focus, [0, 9]);
-    // The canvas a margin past the fighter nearest the camera, under the centre line.
-    const canvas = [0, FLOOR, spread / 2 + BACK.margin];
-    assert.ok(b.range <= dist(b.position, canvas) + 1e-9, `spread ${spread}`);
+    const b = place({ x: 0, z: 0, spread }, [0, 9]);
     assert.ok(b.range > last);
     last = b.range;
+    // The farthest fighter, with the margin, sits at `fit` of the range.
+    assert.ok(b.range * BACK.fit >= dist(b.position, b.target), `spread ${spread}`);
   }
 });
 
@@ -116,5 +136,6 @@ test('the follow settings are sane', () => {
   // The front fill's range ends a few metres past the far fence, short of the stands.
   assert.ok(FOLLOW.distance * FOLLOW.reach < 22);
   assert.ok(POOL.narrowest < POOL.widest);
-  assert.ok(BACK.elevation > 0.9 && BACK.elevation < 1.3);
+  assert.ok(BACK.elevation > 0.5 && BACK.elevation < 0.9);
+  assert.ok(BACK.penumbra < 0.5 && BACK.narrowest < BACK.widest);
 });
