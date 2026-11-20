@@ -16,6 +16,7 @@ import * as sfx from '../audio/audio.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { planRecovery, stepRecovery } from './round-recovery.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
+import { CLINCH, FIGHT_GAP, MIN_GAP, clinchPress, pushApart, walkStop } from './spacing.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -70,10 +71,10 @@ const ROOT_MOTION = new Set(['tdAtt', 'tdVic']); // paired clips keep their trav
 // and starts part-way in, so the measured moment of full extension of `limb` lands at `hit`.
 const STRIKE_SPEED = 1.5;
 const TARGET_DEPTH = 0.2;  // spacing estimate: target sits this far past the opponent's centre line
-const MIN_GAP = 0.6;       // roots can't get closer than this
-// Nor can the bodies: the head, neck, chest, belly and shoulder hurtboxes of one fighter are kept off the
-// other's (separateBodies), so a strike clip leaning in can't sink a head into a chest. Gloves, arms and legs
-// may still touch. BODY_SKIN: overlap allowed before they are pushed apart.
+// The fighters' roots are kept apart by the soft barrier in spacing.js (pushApart). On top of that the head, neck,
+// chest, belly and shoulder hurtboxes of one fighter are kept off the other's (separateBodies), so a strike clip
+// leaning in can't sink a head into a chest. Gloves, arms and legs may still touch. BODY_SKIN: overlap allowed
+// before they are pushed apart.
 const BODY_BOXES = HURTBOXES.filter(b => b.zone === 'head' || b.zone === 'body');
 const BODY_SKIN = 0.01;
 // A strike can land from ACTIVE_BEFORE before its peak until ACTIVE_AFTER after; the striker sphere is
@@ -506,6 +507,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 const keys = new Set();
 let practice = null, lastOutcome = null, inputOn = true, slowMo = 0, hitStop = 0;
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
+let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until then (spacing.js); pressIn: seconds the player has pushed against the barrier
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
 let lastMessage = '';
@@ -567,7 +569,7 @@ function resetFight() {
     Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0, recover: null });
     toSpawn(f, i);
   });
-  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; queued = null; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; queued = null; clinchUntil = 0; pressIn = 0; flash('FIGHT!');
   clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
@@ -1264,9 +1266,18 @@ function pickDefense(mv) {
 // Chance per second that the CPU steps in on a whiffed strike (25% a frame at 60 fps, so the same at 60 fps, but the
 // same at every frame rate: it is a rate, not a roll per frame).
 const WHIFF_PUNISH_RATE = -60 * Math.log(0.75);
+// A punch or kick lands from a little past its reach (measured: reach + 0.04 to 0.1 m), so the CPU swings from there.
+// It stands off at FIGHT_GAP (or the move's reach if that is farther), and after two strikes in a row backs off half the time.
+const CPU_LAND_SLACK = 0.06, CPU_RESET = { after: 2, chance: 0.5 };
+// Elbows, knees and the short punches are clinch work: the CPU throws them only while a clinch lasts.
+const CPU_CLINCH_MOVES = ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'bodyHook', 'leadElbow', 'rearElbow', 'knee', 'leadKnee'];
+const CPU_OPEN_MOVES = ['jab', 'jab', 'jab', 'bodyJab', 'cross', 'cross', 'bodyCross', 'hook', 'rearHook', 'overhand',
+  'thighKick', 'calfKick', 'calfKick', 'bodyKick', 'frontKick', 'headKick', 'spinKick'];
+
 function cpuThink(cpu, you, dt) {
   cpu.think -= dt;
   const d = cpu.root.position.distanceTo(you.root.position);
+  const clinching = simTime < clinchUntil;
   if (cpu.counter) return; // committed: a counter in progress is not interrupted by a new idea (that left the read strike voided for nothing)
   // Counter: step into a missed strike while it's still overextended and punish it.
   if (practice !== 'still' && practice !== 'retreat' && you.whiff && you.move && !cpu.move) {
@@ -1295,13 +1306,15 @@ function cpuThink(cpu, you, dt) {
     cpu.defense = null;
   }
   cpu.blocking = simTime < (cpu.blockUntil ?? 0) && !cpu.move && !cpu.dodge;
+  if (cpu.intent === 'in' && d <= (cpu.standAt ?? 0)) cpu.intent = 'stay'; // arrived: don't walk on to the next think
   if (cpu.think > 0) return;
   cpu.think = 0.3 + Math.random() * 0.45;
+  if (!clinching && cpu.streak >= CPU_RESET.after && Math.random() < CPU_RESET.chance) { cpu.streak = 0; cpu.intent = 'out'; return; } // reset after a combo
   // Follow a landed shot with another, like a real combination.
   if (cpu.lastHit && cpu.lastHit !== cpu.comboFrom && !cpu.move && Math.random() < 0.5) {
     cpu.comboFrom = cpu.lastHit;
     const follow = ['cross', 'hook', 'rearHook', 'bodyHook', 'uppercut', 'thighKick'][Math.random() * 6 | 0];
-    if (d < reachOf(cpu, MOVES[follow])) { startMove(cpu, follow); return; }
+    if (d < reachOf(cpu, MOVES[follow]) + CPU_LAND_SLACK) { startMove(cpu, follow); cpu.intent = 'stay'; cpu.streak = (cpu.streak ?? 0) + 1; return; }
   }
   // A tired CPU doesn't back straight onto the fence: it circles toward open space at a safe distance.
   if (cpu.exhausted || cpu.stamina < 20) {
@@ -1315,15 +1328,15 @@ function cpuThink(cpu, you, dt) {
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
   if (d < TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
-  // occasional big kick. Elbows and knees only when already close.
-  const options = d < 0.8
-    ? ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'bodyHook', 'leadElbow', 'rearElbow', 'knee', 'leadKnee']
-    : ['jab', 'jab', 'jab', 'bodyJab', 'cross', 'cross', 'bodyCross', 'hook', 'rearHook', 'overhand', 'uppercut',
-       'thighKick', 'calfKick', 'calfKick', 'bodyKick', 'frontKick', 'headKick', 'spinKick'];
+  // occasional big kick. Elbows, knees and the short punches only during a clinch.
+  const options = clinching ? CPU_CLINCH_MOVES : CPU_OPEN_MOVES;
   const pick = options[Math.random() * options.length | 0];
   const reach = reachOf(cpu, MOVES[pick]);
-  cpu.intent = d > reach - 0.05 ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
-  if (d < reach && Math.random() < 0.8) startMove(cpu, pick);
+  cpu.standAt = Math.max(clinching ? MIN_GAP + 0.05 : FIGHT_GAP, reach - 0.05);
+  cpu.intent = d > cpu.standAt ? 'in' : Math.random() < 0.15 ? 'out' : Math.random() < 0.2 ? 'circle' : 'stay';
+  const swing = d < reach + CPU_LAND_SLACK && Math.random() < 0.8;
+  if (swing) { startMove(cpu, pick); if (cpu.intent === 'in') cpu.intent = 'stay'; }
+  cpu.streak = swing ? (cpu.streak ?? 0) + 1 : 0;
 }
 
 // Practice dummy: holds its spot and does only the chosen defense, so spacing and timing decide the outcome.
@@ -1373,7 +1386,7 @@ function updateFighter(f, opp, dt, input) {
   // The break: both back off toward their corners (the next round snaps them onto their spots).
   if (resting()) { mz = !locked && dist < spawnOf(0).distanceTo(spawnOf(1)) - 0.4 ? -1 : 0; mx = 0; f.blocking = false; }
   const agility = (84 / f.mass) ** 0.25;
-  if (mz > 0 && dist < MIN_GAP + 0.05) mz = 0;
+  if (mz > 0 && dist < walkStop(simTime < clinchUntil)) mz = 0;
   f.locomotion = !f.move && !f.dodge && !f.check && !f.blocking && !f.ko && !locked && (mz || mx)
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
@@ -2309,6 +2322,21 @@ function walkInCamera(f, dt) {
   camera.lookAt(camTarget);
 }
 
+// The clinch: a takedown shot starts one, and so does the player holding forward against the barrier for CLINCH.press
+// seconds. While it lasts the barrier is MIN_GAP, so elbows, knees and the CPU's close work are in reach; when it
+// ends the CPU backs off and the barrier eases the bodies apart.
+function updateClinch(you, cpu, dt) {
+  const was = simTime < clinchUntil;
+  const d = you.root.position.distanceTo(cpu.root.position);
+  const pushing = keys.has('KeyW') && !you.move && !you.down && !cpu.down && !you.ko && !cpu.ko;
+  pressIn = was ? 0 : clinchPress(pressIn, pushing, d, dt); // holding on through a clinch does not start the next one
+  if (pressIn >= CLINCH.press) { clinchUntil = simTime + CLINCH.dur; pressIn = 0; }
+  if (you.move?.grab || cpu.move?.grab) clinchUntil = Math.max(clinchUntil, simTime + CLINCH.dur);
+  const now = simTime < clinchUntil;
+  you.clinching = cpu.clinching = now;
+  if (was && !now) { cpu.intent = 'out'; cpu.think = Math.min(cpu.think, 0.4); pressIn = -CLINCH.rest; }
+}
+
 function simulate(dt) {
   simTime += dt;
   if (fighters.length === 2) {
@@ -2326,6 +2354,7 @@ function simulate(dt) {
     }
     if (resting()) climbRecovery(dt);
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
+    if (!walking && !over && !resting()) updateClinch(you, cpu, dt);
     if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
@@ -2342,10 +2371,8 @@ function simulate(dt) {
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
-    const sep = V().subVectors(cpu.root.position, you.root.position);
-    const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
-    if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
+    pushApart(you.root.position, cpu.root.position, dt, { clinching: simTime < clinchUntil, grappling, ko: you.ko || cpu.ko, loose: !!(you.down || cpu.down || you.pair || cpu.pair) });
     if (d < 1.6 && !you.ko && !cpu.ko && !grappling) separateBodies(you, cpu, sep);
     if (walking && you.intro) walkInCamera(you, dt); else broadcastCamera(you, cpu, dt, grappling);
   }
