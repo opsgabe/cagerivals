@@ -10,14 +10,14 @@ const MAX_AFTER = 3.0;  // a press unresolved this long after the last press is 
 const DEG = Math.PI / 180;
 const round = (v, n = 3) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
 
-export async function createRunner({ fps: fps0 = 60, rules = null } = {}) {
+export async function createRunner({ fps: fps0 = 60, rules = null, arena = null, fighters = undefined } = {}) {
   installNodeEnv();
   const warn = console.warn;
   console.warn = (...a) => { if (!String(a[0]).startsWith('THREE.FBXLoader')) warn(...a); };
   const THREE = await import('three');
   const { HURTBOXES, STRIKERS, TRAILS, closestSegments, hurtboxEnds, hurtboxRadius, strikerPosition, trailPoints } = await import('../../src/gameplay/hitboxes.js');
   const { createFight } = await import('../../src/gameplay/fight.js');
-  const fight = createFight({ scene: new THREE.Scene(), rules });
+  const fight = createFight({ scene: new THREE.Scene(), rules, arena, ...(fighters ? { fighters } : {}) });
   for (let i = 0; i < 1200 && window.cageRivals?.fighters().length !== 2; i++) await new Promise(r => setTimeout(r, 25));
   const hooks = window.cageRivals;
   if (hooks.fighters().length !== 2) throw new Error('strike harness: the fighters did not load');

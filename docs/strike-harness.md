@@ -111,3 +111,11 @@ crosses the end of the active window counts as a tested frame (cut where the win
 or an elbow still on its way in. `aimErr` is the distance from the committed aim to the point the fight aims at (the head
 joint plus `aim.punch` toward the attacker and `aim.up` up, for a head punch), for either fighter. The numbers before and after
 the step are in the step's report.
+
+## Takedown probe
+
+`tools/strike-harness/takedown-probe.mjs` runs the same headless fight for the takedown (`start`, `grab`, `fence`, `reach`, `align`; see the
+header of the file). `start` presses C (and the CPU's call) over ranges 0.5 to 1.8 m and facings, and says whether it started and whether it
+finished or was stuffed; `grab` measures the hands against the victim's thighs, hip heights, body overlap and where both end up, per body pair;
+`fence` puts the pair against two flats and two posts of the real octagon and reports where each fighter is before and after; `reach` samples
+how close the live AI stands; `align` plays the raw clip pair for the start separation that `TD_PAIRS` in `fight.js` is fitted to.

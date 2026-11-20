@@ -10,6 +10,7 @@ installNodeEnv();
 const THREE = await import('three');
 const hb = await import('../../src/gameplay/hitboxes.js');
 const bodyShape = await import('../../src/characters/body-shape.js');
+const { cageDepth } = await import('../../src/arena/cage-bounds.js');
 
 let runner, lab, you, cpu;
 before(async () => {
@@ -65,12 +66,15 @@ test('at clinch range two fighters do not sink into each other: head and torso o
 });
 
 test('a fighter held at the cage limit is not pushed out of it: the other fighter gives way', () => {
-  lab.prepare({ seed: 3, range: 0.6, practice: null });
+  // The CPU is held still: this is about the cage, and a live CPU's own choices (a counter, a body-hit reaction, during which
+  // separation is off by design) change what overlaps for a few frames.
+  lab.prepare({ seed: 3, range: 0.6, practice: 'still' });
   // you stand on the cage limit along +x, the opponent between you and the centre, both facing in
   const limit = 6.0;
   you.root.position.set(limit, you.root.position.y, 0); you.root.rotation.y = -Math.PI / 2;
   cpu.root.position.set(limit - 0.6, cpu.root.position.y, 0); cpu.root.rotation.y = Math.PI / 2;
-  const r = f => Math.hypot(f.root.position.x, f.root.position.z);
+  // the root limit is a flat of the octagon (cage-bounds.js), so how far out a fighter is = how far along the flat it stands on
+  const r = f => cageDepth(f.root.position.x, f.root.position.z);
   let worst = 0, over = -Infinity;
   for (const name of ['hook', 'overhand', 'leadElbow', 'rearHook']) {
     lab.chord(name);
