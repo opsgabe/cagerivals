@@ -3,6 +3,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
+import { leatherNormalMap } from '../characters/leather.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
@@ -248,11 +249,11 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 }
 
 // ---------- Gloves ----------
-// 4 oz MMA gloves, modelled to each fighter's hand: a padded knuckle section over the back of the hand, a
-// rolled section under it that covers the curled fingers, a palm, a thumb sleeve, and a wrist cuff with a
-// contrasting strap.
+// 4 oz MMA gloves, modelled to each fighter's hand: one padded shell round the closed fist (back of the hand,
+// knuckles and the curled fingers), a thicker knuckle pad on top of it, a thumb sleeve lying across the front
+// of the fingers, and a wrist cuff with a contrasting strap and its tab.
 // Built in the bind pose from where the wrist, knuckles and fingers really are, then attached to the hand.
-function roundedBox(w, h, d, r, seg = 6) {
+function roundedBox(w, h, d, r, seg = 8) {
   const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg), p = g.attributes.position, v = V(), inner = V();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
@@ -275,35 +276,54 @@ function handFrame(bones, side, out = {}) {
 }
 function buildGlove(bones, side, color, parent) {
   const s = handFrame(bones, side).len / 0.1; // sized to this hand (knuckles ~10 cm from the wrist)
-  const leather = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.5 });
-  const light = new THREE.Color(color).getHSL({}).l > 0.5;
-  const strapMat = new THREE.MeshPhysicalMaterial({ color: light ? 0x161616 : 0xf2f2f2, roughness: 0.6, clearcoat: 0.2 });
+  const { leather, strapMat } = gloveMaterials(color);
   const g = new THREE.Group();
-  const px = (side === 'Left' ? -1 : 1) * 0.006 * s; // the hand runs wider on the little-finger side of the middle knuckle
-  const knuckles = new THREE.Mesh(roundedBox(0.112 * s, 0.05 * s, 0.098 * s, 0.022 * s), leather);
-  knuckles.position.set(px, 0.014 * s, 0.072 * s);                     // padding on the back of the hand, ending past the knuckles
-  const palm = new THREE.Mesh(roundedBox(0.116 * s, 0.062 * s, 0.085 * s, 0.022 * s), leather);
-  palm.position.set(px, -0.03 * s, 0.05 * s);
-  const fingers = new THREE.Mesh(roundedBox(0.122 * s, 0.074 * s, 0.06 * s, 0.026 * s), leather);
-  fingers.position.set(px, -0.025 * s, 0.098 * s);                       // rolled section over the curled fingers
-  const heel = new THREE.Mesh(roundedBox(0.05 * s, 0.048 * s, 0.065 * s, 0.02 * s), leather);
-  heel.position.set((side === 'Left' ? 1 : -1) * 0.032 * s, -0.03 * s, 0.032 * s); // over the ball of the thumb
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 28, 1), leather);
+  const box = (w, h, d, r, x, y, z, mat = leather) => {
+    const m = new THREE.Mesh(roundedBox(w * s, h * s, d * s, r * s), mat);
+    m.position.set(x * s, y * s, z * s);
+    g.add(m);
+    return m;
+  };
+  const px = (side === 'Left' ? -1 : 1) * 0.006; // the hand runs wider on the little-finger side of the middle knuckle
+  box(0.1, 0.084, 0.114, 0.03, px, -0.008, 0.067);              // shell: back of the hand to the palm side of the curled fingers
+  box(0.106, 0.042, 0.083, 0.02, px, 0.016, 0.0865);           // knuckle pad, rolled over the front of the fist
+  box(0.052, 0.056, 0.076, 0.02, (side === 'Left' ? 1 : -1) * 0.028, -0.029, 0.039); // over the ball of the thumb
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 32, 1), leather);
   cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.12, 1, 0.8); cuff.position.set(0, 0, -0.006 * s);
-  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.049 * s, 0.049 * s, 0.036 * s, 28, 1), strapMat);
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.049 * s, 0.049 * s, 0.036 * s, 32, 1), strapMat);
   strap.rotation.x = Math.PI / 2; strap.scale.set(1.12, 1, 0.8); strap.position.set(0, 0, -0.01 * s);
-  g.add(knuckles, palm, fingers, cuff, strap, heel);
+  g.add(cuff, strap);
+  box(0.034, 0.008, 0.04, 0.0035, 0, 0.04, -0.01, strapMat);     // the strap's tab on the back of the wrist
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const fist = new THREE.Object3D(); fist.position.set(0, 0.008 * s, 0.075 * s); g.add(fist); // centre of the striking surface
   // Thumb sleeve: follows the thumb bones (placeGloves), since the thumb moves against the hand.
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.021 * s, 0.04 * s, 4, 12), leather);
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.019 * s, 0.04 * s, 6, 16), leather);
   thumb.castShadow = true; thumb.matrixAutoUpdate = false;
   parent.add(g, thumb);
-  return { group: g, fist, side, thumb, thumbLen: 0.04 * s };
+  return { group: g, fist, side, thumb, thumbLen: (0.04 + 2 * 0.019) * s, thumbR: 0.019 * s };
+}
+// Leather: semi-gloss with a pebbled grain and a soft sheen on the edges; the strap is a matte contrast colour.
+// Shared by every glove of the same colour.
+const gloveMats = new Map();
+function gloveMaterials(color) {
+  if (gloveMats.has(color)) return gloveMats.get(color);
+  const grain = leatherNormalMap().clone(); grain.repeat.set(3, 3); grain.needsUpdate = true;
+  const c = new THREE.Color(color), light = c.getHSL({}).l > 0.5;
+  const leather = new THREE.MeshPhysicalMaterial({
+    color, roughness: light ? 0.5 : 0.46, normalMap: grain, normalScale: new THREE.Vector2(0.35, 0.35),
+    sheen: 0.3, sheenRoughness: 0.45, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.35), clearcoat: 0.12, clearcoatRoughness: 0.35,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ color: light ? 0x161616 : 0xf0f0f0, roughness: 0.75, normalMap: grain, normalScale: new THREE.Vector2(0.2, 0.2) });
+  const mats = { leather, strapMat };
+  gloveMats.set(color, mats);
+  return mats;
 }
 // Fists: each finger joint is set to a fixed bend (degrees toward the palm at the knuckle, middle and tip
-// joints), whatever the clip holds, so the fist is the same every frame. The thumb folds across the fingers.
-const FIST = { bend: [90, 95, 45], thumb: 0.3 }; // thumb: how far in front of the fingers, in hand lengths
+// joints), whatever the clip holds, so the fist is the same every frame. The thumb folds across the fingers:
+// THUMB holds where its middle joint, last joint and tip go, in hand lengths from the wrist
+// (toward the index finger, toward the back of the hand, along the hand).
+const FIST = { bend: [90, 95, 45] };
+const THUMB = [[0.35, -0.42, 0.61], [0.11, -0.5, 0.81], [-0.12, -0.53, 0.9]];
 const _d0 = V(), _d1 = V();
 function makeFists(f) {
   if (f.ragdoll) return;
@@ -326,20 +346,17 @@ function makeFists(f) {
         rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
       }
     }
-    // Thumb: straight (so the sleeve along it covers it), aimed from its base to just in front of the middle
-    // finger's second joint, across the fingers.
-    const t1 = f.bones[`${side}HandThumb1`], tip = f.bones[`${side}HandThumb4`] ?? f.bones[`${side}HandThumb3`], m2 = f.bones[`${side}HandMiddle2`];
-    if (t1 && tip && m2) {
-      for (const k of [2, 3]) {
-        const b = f.bones[`${side}HandThumb${k}`], next = f.bones[`${side}HandThumb${k + 1}`];
-        if (!b || !next) continue;
-        _d0.copy(b.getWorldPosition(_d1)).sub(b.parent.getWorldPosition(V())).normalize();
-        _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
-        rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
-      }
-      const base = t1.getWorldPosition(V());
-      const want = m2.getWorldPosition(V()).addScaledVector(h.back, -FIST.thumb * h.len).sub(base).normalize();
-      rotateWorld(t1, qTmp.setFromUnitVectors(tip.getWorldPosition(V()).sub(base).normalize(), want));
+    // Thumb: the first bone runs forward along the index side of the palm, the rest lie across the front of
+    // the curled fingers (THUMB), each bone aimed at its point, so the sleeve along it stays on the glove.
+    const index = side === 'Left' ? 1 : -1;
+    for (let k = 1; k <= 3; k++) {
+      const b = f.bones[`${side}HandThumb${k}`], next = f.bones[`${side}HandThumb${k + 1}`];
+      if (!b || !next) break;
+      const [x, y, z] = THUMB[k - 1];
+      _d0.copy(h.wrist).addScaledVector(h.across, index * x * h.len).addScaledVector(h.back, y * h.len).addScaledVector(h.fwd, z * h.len)
+        .sub(b.getWorldPosition(_d1)).normalize();
+      _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
+      rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
     }
   }
 }
@@ -352,12 +369,13 @@ function placeGloves(f) {
     gl.group.matrixAutoUpdate = false;
     gl.group.matrix.copy(gl.group.parent.matrixWorld).invert().multiply(_gm);
     gl.group.updateMatrixWorld(true);
-    const a = f.bones[`${gl.side}HandThumb1`], b = f.bones[`${gl.side}HandThumb4`] ?? f.bones[`${gl.side}HandThumb3`];
+    // The sleeve covers the two outer thumb bones (the first one is inside the shell), ending just past the tip.
+    const a = f.bones[`${gl.side}HandThumb2`], b = f.bones[`${gl.side}HandThumb4`] ?? f.bones[`${gl.side}HandThumb3`];
     gl.thumb.visible = !!(a && b);
     if (!gl.thumb.visible) continue;
     const p0 = a.getWorldPosition(V()), p1 = b.getWorldPosition(V()), dir = p1.clone().sub(p0).normalize();
-    p1.addScaledVector(dir, 0.5 * gl.thumbLen);                         // past the last joint to cover the tip
-    const len = p0.distanceTo(p1);
+    p0.addScaledVector(dir, -gl.thumbR); p1.addScaledVector(dir, 0.5 * gl.thumbR); // back over its knuckle
+    const len = p0.distanceTo(p1);                                       // end to end, rounded ends included
     _gq.setFromUnitVectors(UP, dir);
     _gm.compose(p0.lerp(p1, 0.5), _gq, _gs.set(1, len / gl.thumbLen, 1));
     gl.thumb.matrix.copy(gl.thumb.parent.matrixWorld).invert().multiply(_gm);
