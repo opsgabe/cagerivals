@@ -1,8 +1,9 @@
 // The main menu, in two views inside one element. HOME has the title, a
 // one-line matchup, the FIGHT button and the way to everything else (choose
 // fighters, arena tour, controls, settings). SETUP has one panel per corner
-// with the pickers the fight module uses. It builds its own DOM inside the
-// parent it is given and knows nothing about the 3D scene.
+// with the pickers the fight module uses and, when the roster lists body
+// sliders (roster.shape), a folded Body section under them. It builds its own
+// DOM inside the parent it is given and knows nothing about the 3D scene.
 //
 //   const menu = createMenu(document.getElementById('ui'), roster);
 //   menu.onFight((choices) => startFight(choices));   // choices = [red, blue]
@@ -12,6 +13,9 @@
 //   menu.getRounds();                                  // 1, 3 or 5, from SETUP's Rounds picker
 
 import { ROUND_SECONDS, RULE_OPTIONS } from '../services/config.js';
+import { cleanShape } from '../shell/fight-contract.js';
+import { createBodySection, shapeKeysFor } from './body-sliders.js';
+import { loadShape, saveShape } from './fighter-store.js';
 
 const CORNERS = [
   { key: 'red', tag: 'Red', title: 'Red corner', who: 'You' },
@@ -105,7 +109,9 @@ export function createMenu(parent, roster) {
   const retryChannel = channel();
   const backChannel = channel();
   const pickers = pickersFor(roster);
+  const shapeKeys = shapeKeysFor(roster.shape);
   const selects = [];   // [corner index][picker key] -> <select>, shown pickers only
+  const bodies = [];    // [corner index] -> Body section, only when the roster has sliders
   const allSelects = [];
   const actionButtons = [];
   const fightButtons = [];
@@ -212,6 +218,19 @@ export function createMenu(parent, roster) {
 
     selects.push(cornerSelects);
     panel.append(heading, fields);
+    // The sliders last set for this corner, kept across reloads; without
+    // any, the roster's default for the corner, which is normally stock.
+    if (shapeKeys.length > 0) {
+      const body = createBodySection({
+        idPrefix: `${uid}-${corner.key}-body`,
+        cornerLabel: corner.tag,
+        keys: shapeKeys,
+        initial: loadShape(corner.key) ?? defaults.shape ?? null,
+        onChange: (shape) => saveShape(corner.key, shape),
+      });
+      bodies[index] = body;
+      panel.append(body.element);
+    }
     corners.append(panel);
     if (index === 0) {
       const versus = el('div', 'cr-menu-versus', 'VS');
@@ -251,7 +270,7 @@ export function createMenu(parent, roster) {
     errors.home.retry, errors.setup.retry);
 
   // Shown pickers come from their selects; the rest keep the roster's
-  // defaults, so a fight module gets the full shape it always got. Keys with
+  // defaults, so a fight module gets every key it always got. Keys with
   // no default are left out rather than set to undefined, because a module
   // that spreads the choice over its defaults would lose the default.
   function getChoices() {
@@ -263,6 +282,10 @@ export function createMenu(parent, roster) {
         const value = select ? select.value : defaults[picker.key];
         if (value !== undefined) choice[picker.key] = value;
       }
+      // Only a shape that is not the stock body, so a stock fighter's choice
+      // is exactly what it was before sliders existed.
+      const shape = bodies[index] ? bodies[index].get() : cleanShape(defaults.shape);
+      if (shape) choice.shape = shape;
       return choice;
     });
   }
@@ -373,7 +396,8 @@ export function createMenu(parent, roster) {
       return view;
     },
 
-    // Returns [red, blue], each { model, height, weight, skin, shorts, gloves }.
+    // Returns [red, blue], each { model, height, weight, skin, shorts, gloves },
+    // plus `shape` when that fighter's body sliders are not all 0.
     getChoices,
 
     // The rounds picked in SETUP: 1, 3 or 5. Kept like the other pickers.
@@ -392,6 +416,7 @@ export function createMenu(parent, roster) {
         else action.removeAttribute('aria-disabled');
       }
       for (const select of allSelects) select.disabled = busy;
+      for (const body of bodies) if (body) body.setDisabled(busy);
       for (const fight of fightButtons) {
         fight.textContent = busy && text ? String(text) : FIGHT_LABEL;
         if (busy) fight.setAttribute('aria-busy', 'true');

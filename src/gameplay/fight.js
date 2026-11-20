@@ -7,6 +7,7 @@ import { leatherNormalMap } from '../characters/leather.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
+import { shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
@@ -426,6 +427,9 @@ async function buildFighter(cfg) {
   const lookBox = new THREE.Box3().setFromObject(look.obj), lh = lookBox.max.y - lookBox.min.y;
   look.obj.scale.multiplyScalar(height / lh);
   look.obj.position.y -= lookBox.min.y * (height / lh);
+  // Body sliders (cfg.shape) only reshape the visible mesh, after its height is set from the stock body: f.bulk,
+  // f.mass, the height and the hitboxes keep the weight class.
+  look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, cfg.shape, b => KIT_TO_MIXAMO[boneKey(b)]));
 
   const root = new THREE.Group(); root.add(obj, look.obj);
   scene.add(root);
@@ -2316,7 +2320,8 @@ const onBlur = () => keys.clear();
 //   dispose()     remove the fighters and the keyboard listeners
 // arena: { bounds: { inradius, floorY }, spawnPoints: { red, blue } } as createArena returns. Without one,
 // the fight uses its old 6.47 m cage at floor height 0.
-// fighters: two { name, body, skinTone, hair, hairColor, beard, outfit, height, weight, shorts, gloves } (see ROSTER);
+// fighters: two { name, body, skinTone, hair, hairColor, beard, outfit, height, weight, shorts, gloves, shape? } (see ROSTER;
+// shape is the optional body sliders, looks only: src/characters/body-shape.js);
 // index 0 is the player, 1 the CPU.
 // shortcut: fight state lives at module level, so only one fight can exist at a time; fine for one cage.
 // Everything a fighter-select screen can offer; each fighter config takes one value from each list.

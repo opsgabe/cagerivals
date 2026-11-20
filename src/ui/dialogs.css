@@ -593,3 +593,192 @@ kbd.cr-key + kbd.cr-key {
 .cr-corner-tag.cr-blue {
   border-left-color: var(--cr-blue);
 }
+
+/* ---- Body sliders ---- */
+
+/* A fighter's Body section (body-sliders.js), in the setup menu's corner
+   panels and the lobby's editor: folded under a summary, then presets, then
+   one slider per body part. Full width wherever it sits. */
+.cr-body {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: var(--cr-space-3);
+  border-top: 1px solid var(--cr-line);
+}
+
+.cr-body-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-2);
+  min-height: 44px;
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cr-body-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron that points down when folded and up when open. Its turn follows
+   the reduce motion rules in base.css like every other transition. */
+.cr-body-summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--cr-space-2);
+  border-right: 2px solid var(--cr-dim);
+  border-bottom: 2px solid var(--cr-dim);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--cr-fast) var(--cr-ease);
+}
+
+.cr-body[open] > .cr-body-summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.cr-body-summary:hover::after {
+  border-color: var(--cr-text);
+}
+
+.cr-body-summary:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-body-summary-text {
+  min-width: 0;
+}
+
+.cr-body-dot,
+.cr-body-state {
+  color: var(--cr-dim);
+}
+
+.cr-body-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-space-2);
+  margin-bottom: var(--cr-space-3);
+}
+
+.cr-body-presets > .cr-btn {
+  min-height: 44px;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border-color: var(--cr-line-strong);
+  font-size: var(--cr-step--1);
+}
+
+.cr-body-preset[aria-pressed="true"] {
+  border-color: var(--cr-gold);
+  color: var(--cr-gold);
+}
+
+.cr-body-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--cr-space-2) var(--cr-space-3);
+  padding-bottom: var(--cr-space-2);
+}
+
+.cr-body-field {
+  min-width: 0;
+}
+
+.cr-body-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-2);
+  margin: 0;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-body-value {
+  min-width: 3ch;
+  color: var(--cr-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cr-body-value[data-zero] {
+  color: var(--cr-dim);
+}
+
+/* A slider with a tick at 0 (the stock body) in the middle of its track. */
+.cr-range {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.cr-range::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: 6px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 999px;
+  background: linear-gradient(var(--cr-line-strong), var(--cr-line-strong)) center / 2px 100% no-repeat, var(--cr-surface-2);
+}
+
+.cr-range::-moz-range-track {
+  box-sizing: border-box;
+  height: 6px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 999px;
+  background: linear-gradient(var(--cr-line-strong), var(--cr-line-strong)) center / 2px 100% no-repeat, var(--cr-surface-2);
+}
+
+.cr-range::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px; /* centres the thumb on the 6px track inside its border */
+  border: 2px solid var(--cr-surface);
+  border-radius: 50%;
+  background: var(--cr-corner, var(--cr-text));
+  box-shadow: 0 0 0 1px var(--cr-line-strong);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.cr-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--cr-surface);
+  border-radius: 50%;
+  background: var(--cr-corner, var(--cr-text));
+  box-shadow: 0 0 0 1px var(--cr-line-strong);
+}
+
+.cr-range:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-range:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

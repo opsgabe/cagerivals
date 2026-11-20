@@ -32,7 +32,8 @@
 // wins over them, so test links keep working.
 //
 // Choices in the URL:
-//   ?screen=menu|tour|fight     where to start; fight begins at once with the default fighters
+//   ?screen=menu|tour|fight     where to start; fight begins at once with the setup menu's fighters
+//                               (the defaults, in the body sliders saved for each corner)
 //   ?view=upper&light=fight&mode=fight   viewer settings; any of these, or fov, tone or bloom, opens the tour
 //   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks (opens the tour)
 //   ?quality=high|medium|lite   overrides the automatic choice for this machine
@@ -57,6 +58,7 @@ import { GAME_VERSION, parseRoomCode } from './services/contract.js';
 import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
 import { createRecordBook, formatRecord, outcomeFor } from './services/records.js';
 import { createMenu } from './ui/menu.js';
+import { loadShape, savedFighters } from './ui/fighter-store.js';
 import { createHome, createNameDialog } from './ui/home.js';
 import { createOnlineHub } from './ui/online.js';
 import { HONESTY_LINE, createLobby } from './ui/lobby.js';
@@ -947,7 +949,8 @@ lobby.onLeave(async () => {
 });
 
 // A new seat starts with the roster's fighter for its corner, so Ready works
-// without touching a picker. Asked once per room and corner.
+// without touching a picker, wearing the body sliders the player last used
+// online when this fight module has sliders. Asked once per room and corner.
 const fighterAsked = new Set();
 function ensureFighter(room) {
   const me = room?.members?.find((m) => m.id === service.identity.get().id);
@@ -955,8 +958,11 @@ function ensureFighter(room) {
   const key = `${room.code}:${me.corner}`;
   if (fighterAsked.has(key)) return;
   fighterAsked.add(key);
-  const choice = roster.defaults?.[me.corner === 'blue' ? 1 : 0];
-  if (choice) lobbyCommand('fighter', () => service.rooms.setFighter(choice));
+  const base = roster.defaults?.[me.corner === 'blue' ? 1 : 0];
+  if (!base) return;
+  const shape = Array.isArray(roster.shape) ? loadShape('online') : null;
+  const choice = shape ? { ...base, shape } : base;
+  lobbyCommand('fighter', () => service.rooms.setFighter(choice));
 }
 
 const onlineMatch = createOnlineMatch({
@@ -1159,7 +1165,7 @@ const firstScreen = ['menu', 'tour', 'fight'].includes(asked)
   ? asked
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
-else if (firstScreen === 'fight') flow.startFight(roster.defaults, { skipWalk: true, rules: offlineRules() });
+else if (firstScreen === 'fight') flow.startFight(savedFighters(roster), { skipWalk: true, rules: offlineRules() });
 else {
   if (invitedCode) landing = 'online';
   flow.toMenu();

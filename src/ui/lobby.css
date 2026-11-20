@@ -752,6 +752,26 @@
   font-size: var(--cr-step--1);
 }
 
+/* The Body section (dialogs.css) reads like the pickers above it here: the
+   summary and the slider names in the body font and sentence case, as in
+   .cr-lobby-field-label, not the setup menu's condensed capitals. */
+.cr-lobby-editor .cr-body-summary,
+.cr-lobby-editor .cr-body-label {
+  font-family: inherit;
+  font-size: var(--cr-step--1);
+  font-stretch: normal;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.cr-lobby-editor .cr-body-summary {
+  font-weight: 600;
+}
+
+.cr-lobby-editor .cr-body-label {
+  font-weight: 400;
+}
+
 .cr-lobby-select {
   width: 100%;
   min-width: 0;

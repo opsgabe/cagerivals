@@ -5,7 +5,7 @@
 
 // Bumped whenever the room protocol or the fight contract changes. Players on
 // different versions cannot share a room.
-export const GAME_VERSION = '0.1.0';
+export const GAME_VERSION = '0.2.0';
 
 // Two fighters per room. Spectators, when the host allows them, are extra.
 export const ROOM_SIZE = 2;

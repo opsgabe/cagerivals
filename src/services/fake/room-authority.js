@@ -18,6 +18,7 @@ import {
 import {
   CORNERS, applyRules, checkDisplayName, checkFighter, fail, ok,
 } from '../contract.js';
+import { checkShape, cleanShape } from '../../shell/fight-contract.js';
 
 // How long after both players report loaded the fight starts, so both tabs
 // have a moment to hear the news and count down together.
@@ -34,11 +35,14 @@ const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stri
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Only the known picker keys, as strings, always in the same order, so two
-// equal choices compare equal however they were built.
+// equal choices compare equal however they were built. The body sliders come
+// last, in their clean form, and only when they are not the stock body.
 function cleanChoice(choice) {
   if (!choice || typeof choice !== 'object') return null;
   const out = {};
   for (const key of PICK_KEYS) if (typeof choice[key] === 'string') out[key] = choice[key];
+  const shape = cleanShape(choice.shape);
+  if (shape) out.shape = shape;
   return out;
 }
 
@@ -406,6 +410,10 @@ const COMMANDS = {
     const wrong = lobbyOnly(draft);
     if (wrong) return wrong;
     const me = findMember(draft, from);
+    // cleanChoice quietly drops bad slider values, so they are refused on
+    // the raw input first.
+    const shapeProblems = checkShape(args.choice?.shape);
+    if (shapeProblems.length > 0) return fail('INVALID_FIGHTER', shapeProblems[0]);
     const choice = cleanChoice(args.choice);
     // Checked against the roster and rules only. Rules that compare the two
     // fighters (the same weight class) are checked when readying and at the

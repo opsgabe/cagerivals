@@ -20,6 +20,7 @@
 import {
   GAME_VERSION, NAME_MAX, NAME_MIN, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, RULE_OPTIONS,
 } from './config.js';
+import { checkShape } from '../shell/fight-contract.js';
 
 /**
  * The player on this device. Until accounts exist the id is made locally and
@@ -278,9 +279,12 @@ export function inviteLink(code, href = globalThis.location?.href ?? '') {
 // Problems with a fighter under a room's rules, in plain words; empty when
 // it is allowed. `roster` is the fight module's roster (fight-contract.js).
 // `other` is the opponent's current choice, for rules that compare the two.
+// The body sliders are checked whatever the roster offers; they never change
+// what a room's rules allow.
 export function checkFighter(choice, rules, roster, other = null) {
   const problems = [];
   if (!choice || typeof choice !== 'object') return ['No fighter chosen.'];
+  problems.push(...checkShape(choice.shape));
   const tables = {
     model: (roster?.models ?? []).map((m) => (typeof m === 'string' ? m : m.id)),
     height: Object.values(roster?.heights ?? {}),
