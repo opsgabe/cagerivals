@@ -4,6 +4,7 @@ import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from 
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
+import { gloveGeometry } from '../characters/glove.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
@@ -267,21 +268,9 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 }
 
 // ---------- Gloves ----------
-// 4 oz MMA gloves, modelled to each fighter's hand: one padded shell round the closed fist (back of the hand,
-// knuckles and the curled fingers), a thicker knuckle pad on top of it, a thumb sleeve lying across the front
-// of the fingers, and a wrist cuff with a contrasting strap and its tab.
-// Built in the bind pose from where the wrist, knuckles and fingers really are, then attached to the hand.
-function roundedBox(w, h, d, r, seg = 8) {
-  const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg), p = g.attributes.position, v = V(), inner = V();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    inner.set(THREE.MathUtils.clamp(v.x, -w / 2 + r, w / 2 - r), THREE.MathUtils.clamp(v.y, -h / 2 + r, h / 2 - r), THREE.MathUtils.clamp(v.z, -d / 2 + r, d / 2 - r));
-    v.sub(inner).setLength(r).add(inner);
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  g.computeVertexNormals();
-  return g;
-}
+// 4 oz MMA gloves, grown from each fighter's own hand (characters/glove.js): a knuckle pad, thin finger loops
+// and palm strip, open fingers and thumb, and a wrist wrap with a strap in a contrasting colour. One skinned
+// mesh for both hands, on the body's own skeleton, so the gloves are the size of the hands and move with them.
 // The hand frame from where the wrist, middle knuckle and the index and little-finger knuckles are right now.
 function handFrame(bones, side, out = {}) {
   const at = n => bones[`${side}Hand${n}`]?.getWorldPosition(V());
@@ -292,33 +281,22 @@ function handFrame(bones, side, out = {}) {
   across.crossVectors(fwd, back).normalize();
   return Object.assign(out, { wrist, fwd, back, across, len: mid.distanceTo(wrist) });
 }
-function buildGlove(bones, side, color, parent) {
-  const s = handFrame(bones, side).len / 0.1; // sized to this hand (knuckles ~10 cm from the wrist)
+function buildGloves(look, bones, color) {
   const { leather, strapMat } = gloveMaterials(color);
-  const g = new THREE.Group();
-  const box = (w, h, d, r, x, y, z, mat = leather) => {
-    const m = new THREE.Mesh(roundedBox(w * s, h * s, d * s, r * s), mat);
-    m.position.set(x * s, y * s, z * s);
-    g.add(m);
-    return m;
-  };
-  const px = (side === 'Left' ? -1 : 1) * 0.006; // the hand runs wider on the little-finger side of the middle knuckle
-  box(0.1, 0.084, 0.114, 0.03, px, -0.008, 0.067);              // shell: back of the hand to the palm side of the curled fingers
-  box(0.106, 0.042, 0.083, 0.02, px, 0.016, 0.0865);           // knuckle pad, rolled over the front of the fist
-  box(0.052, 0.056, 0.076, 0.02, (side === 'Left' ? 1 : -1) * 0.028, -0.029, 0.039); // over the ball of the thumb
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.046 * s, 0.042 * s, 0.075 * s, 32, 1), leather);
-  cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.12, 1, 0.8); cuff.position.set(0, 0, -0.006 * s);
-  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.049 * s, 0.049 * s, 0.036 * s, 32, 1), strapMat);
-  strap.rotation.x = Math.PI / 2; strap.scale.set(1.12, 1, 0.8); strap.position.set(0, 0, -0.01 * s);
-  g.add(cuff, strap);
-  box(0.034, 0.008, 0.04, 0.0035, 0, 0.04, -0.01, strapMat);     // the strap's tab on the back of the wrist
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  const fist = new THREE.Object3D(); fist.position.set(0, 0.008 * s, 0.075 * s); g.add(fist); // centre of the striking surface
-  // Thumb sleeve: follows the thumb bones (placeGloves), since the thumb moves against the hand.
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.019 * s, 0.04 * s, 6, 16), leather);
-  thumb.castShadow = true; thumb.matrixAutoUpdate = false;
-  parent.add(g, thumb);
-  return { group: g, fist, side, thumb, thumbLen: (0.04 + 2 * 0.019) * s, thumbR: 0.019 * s };
+  const body = look.mesh, mesh = new THREE.SkinnedMesh(gloveGeometry(body), [leather, strapMat]);
+  mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+  body.parent.add(mesh);
+  mesh.bind(body.skeleton, body.bindMatrix);
+  mesh.castShadow = true; mesh.frustumCulled = false;
+  // The striker point (hitboxes: centre of the striking surface) rides the driver rig's hand.
+  const fists = {};
+  for (const side of ['Left', 'Right']) {
+    const h = handFrame(bones, side), hand = bones[`${side}Hand`];
+    fists[side] = new THREE.Object3D();
+    fists[side].position.copy(hand.worldToLocal(h.wrist.clone().addScaledVector(h.back, 0.08 * h.len).addScaledVector(h.fwd, 0.75 * h.len)));
+    hand.add(fists[side]);
+  }
+  return { mesh, fists };
 }
 // Leather: semi-gloss with a pebbled grain and a soft sheen on the edges; the strap is a matte contrast colour.
 // Shared by every glove of the same colour.
@@ -378,29 +356,7 @@ function makeFists(f) {
     }
   }
 }
-// Gloves ride the hands: placed from the live hand frame each frame (after posing), so they always sit square.
-const _hf = {}, _gm = new THREE.Matrix4();
-function placeGloves(f) {
-  for (const gl of Object.values(f.gloveRigs)) {
-    const h = handFrame(f.bones, gl.side, _hf);
-    _gm.makeBasis(h.across, h.back, h.fwd).setPosition(h.wrist);
-    gl.group.matrixAutoUpdate = false;
-    gl.group.matrix.copy(gl.group.parent.matrixWorld).invert().multiply(_gm);
-    gl.group.updateMatrixWorld(true);
-    // The sleeve covers the two outer thumb bones (the first one is inside the shell), ending just past the tip.
-    const a = f.bones[`${gl.side}HandThumb2`], b = f.bones[`${gl.side}HandThumb4`] ?? f.bones[`${gl.side}HandThumb3`];
-    gl.thumb.visible = !!(a && b);
-    if (!gl.thumb.visible) continue;
-    const p0 = a.getWorldPosition(V()), p1 = b.getWorldPosition(V()), dir = p1.clone().sub(p0).normalize();
-    p0.addScaledVector(dir, -gl.thumbR); p1.addScaledVector(dir, 0.5 * gl.thumbR); // back over its knuckle
-    const len = p0.distanceTo(p1);                                       // end to end, rounded ends included
-    _gq.setFromUnitVectors(UP, dir);
-    _gm.compose(p0.lerp(p1, 0.5), _gq, _gs.set(1, len / gl.thumbLen, 1));
-    gl.thumb.matrix.copy(gl.thumb.parent.matrixWorld).invert().multiply(_gm);
-    gl.thumb.matrixWorldNeedsUpdate = true;
-  }
-}
-const _gq = new THREE.Quaternion(), _gs = V();
+const _hf = {};
 
 async function buildFighter(cfg) {
   // The Mixamo model is only the driver rig (animation, IK, hitboxes); the kit body is what you see.
@@ -451,9 +407,8 @@ async function buildFighter(cfg) {
   const forwardLocal = {};
   for (const k of ['Neck', 'Head']) forwardLocal[k] = V(0, 0, 1).applyQuaternion(bones[k].getWorldQuaternion(new THREE.Quaternion()).invert());
 
-  const gloves = {}, gloveRigs = {};
   root.updateMatrixWorld(true);
-  for (const side of ['Left', 'Right']) { gloveRigs[side] = buildGlove(bones, side, cfg.gloves, root); gloves[side] = gloveRigs[side].fist; }
+  const { mesh: gloveMesh, fists: gloves } = buildGloves(look, bones, cfg.gloves);
 
   const hipsName = bones.Hips.name;
   const idleHips = clips.idle.tracks.find(t => t.name === `${hipsName}.position`);
@@ -480,7 +435,7 @@ async function buildFighter(cfg) {
     actions[key] = a;
   }
   const f = {
-    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, gloveRigs, retargeter,
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, gloveMesh, retargeter,
     body: look.mesh, soleLift, sole: sole.filter((_, i) => i % Math.ceil(sole.length / 24) === 0),
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
@@ -2210,7 +2165,6 @@ function simulate(dt) {
     poseBody(you);
     poseBody(cpu);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
-    placeGloves(you); placeGloves(cpu);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
