@@ -354,8 +354,8 @@ const REGIONS = ['chest', 'waist', 'hips', 'thighs', 'delt', 'chestFront', 'delt
 const PRESETS = await import('../../src/ui/body-sliders.js').then(m => m.SHAPE_PRESETS).catch(() => [
   { label: 'Lean', shape: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -8, legs: -5, neck: -4 } },
   { label: 'Athletic', shape: { build: 0, shoulders: 10, chest: 10, arms: 5, forearms: 2, waist: -10, legs: 0, neck: 2 } },
-  { label: 'Stocky', shape: { build: 2, shoulders: -10, chest: 8, arms: 0, forearms: 10, waist: 10, legs: 10, neck: 10 } },
-  { label: 'Heavy', shape: { build: 10, shoulders: 10, chest: 10, arms: 10, forearms: 6, waist: -2, legs: 10, neck: 0 } },
+  { label: 'Stocky', shape: { build: 0, shoulders: -10, chest: 8, arms: -3, forearms: 10, waist: 10, legs: 10, neck: 10 } },
+  { label: 'Heavy', shape: { build: 10, shoulders: 10, chest: 10, arms: 10, forearms: 6, waist: -4, legs: 10, neck: 0 } },
 ]);
 // Whole-body shapes: the extremes and every preset. CASES adds each slider alone at +10 and -10.
 const BODIES = [
