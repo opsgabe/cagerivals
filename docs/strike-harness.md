@@ -1,0 +1,88 @@
+# Strike harness
+
+`tools/strike-harness.mjs` presses every strike against the real fight and logs exactly one classified result per press, so
+"my punch did not register" can be counted instead of felt. It runs `createFight` from `src/gameplay/fight.js` headless in node:
+no browser, no GPU, no page.
+
+## Run it
+
+```
+node tools/strike-harness.mjs --reduced --out rows.jsonl        small grid, about a minute
+node tools/strike-harness.mjs --workers 4 --out rows.jsonl      the full grid, about 27 000 trials, 15 to 20 minutes on 4 cores
+node tools/strike-harness.mjs --summary rows.jsonl              counts per result and per reason, ranked
+node tools/strike-harness.mjs --probes probes.json              the targeted probes (see below); --only a,b runs some
+node tools/strike-harness.mjs --hypotheses rows.jsonl --probe-file probes.json   the numbers behind each of the 18 audit hypotheses
+node --test tools/tests/strike-harness.test.mjs                 the reduced-grid test
+```
+
+Options: `--seed N` (default 1), `--workers N` (default 1), `--fps N` (default 60), and `--strikes`, `--behaviours`, `--ranges`,
+`--angles`, `--gaps` (comma lists) to narrow the grid. `--gaps none,0.1` means an isolated press and a second press 0.1 s later.
+
+## The grid
+
+| Axis | Values |
+|---|---|
+| strike | all 19 in `MOVES`: jab, cross, hook, rear hook, uppercut, overhand, three body punches, lead and rear elbow, knee, lead knee, body, head, thigh, calf, front and spinning kick |
+| range | 0.4 to 1.6 m in 0.1 steps, root to root. The fight keeps bodies 0.6 m apart (`MIN_GAP`), so 0.4 and 0.5 m rows really fight at 0.6 m (`rangeAtHit` says so) |
+| angle | 0, 20, 45 degrees: how far the player's facing is off the opponent at the press (side picked per trial from its seed) |
+| opponent | `idle`, `walking_back`, `guarding`, `striking` (it throws a jab, cross, hook or body kick as the press lands), `getting_up` (pressed while down, rising or just risen), `live_ai` (the real CPU brain, from the press on) |
+| timing | an isolated press, or a second press 0.05, 0.1, 0.15, 0.25 or 0.4 s after the first (the natural follow-up strike, or the same kick for the thigh kick) |
+
+`getting_up` and `walking_back` use the fight's practice hooks; `walking_back` is the practice mode `retreat`, which only
+`window.cageRivals.setPractice('retreat')` selects (it is not on the P/O cycle).
+
+## Results
+
+Every press ends as one of these, plus a `reason`:
+
+| Result | Meaning | Reasons |
+|---|---|---|
+| `NO_START` | the strike never came out | `cooldown`, `cooldown_after_buffer`, `stamina`, `exhausted`, `opponent_down`, `became_counter`, `buffer_expired`, `buffer_replaced`, `buffer_cleared`, `over`, `ko`, `down`, `key_ignored` |
+| `WHIFF` | it came out and touched nothing; `gapTarget`, `gapAny` and `gapBox` give the closest approach of the striking sphere to a hurtbox in metres (negative: overlapping) | `out_of_reach`, `overlap_outside_window`, `overlap_unregistered`, `target_immune`, `target_down`, `target_ko` |
+| `BLOCKED` | it hit a raised guard, a parry or a checked shin | `guard`, `parried`, `checked` |
+| `GRAZE` | it touched, scored 30 percent and no significant strike | the hurtbox hit |
+| `LANDED` | a clean hit | the zone hit |
+| `CANCELLED_BY_REACTION` | a hit reaction or takedown replaced the strike before it resolved (`cancelAt`, `pastHit`) | the move that replaced it |
+| `COUNTERED` | the opponent read it and the strike was voided | `counter_read`, `counter_abandoned` |
+
+`overlap_unregistered` is the one that must stay at zero: the sweep overlapped a hurtbox inside the frames the fight tests and
+still came back a miss. `overlap_outside_window` is contact in a frame the fight does not test.
+
+Rows are JSON lines: `id`, `trial`, `press` (1 or 2), `strike`, `behaviour`, `sub`, `range`, `angle`, `gap`, `tPress`, `result`,
+`reason`, the state at the press (`busy`, `lockLeft`, `stamina`, `cpu`, `cooldownLeft`), and for strikes that started the timing,
+the gaps, `aimErr`, `freeze` (frames of hit-stop), `punishAfter`, `rangeAtHit`, `cpuAtOutcome` and the hit details.
+
+## Determinism
+
+- `Math.random` is replaced per trial by a generator seeded from the grid seed and the trial's own key, and the fight's clock
+  is restarted per trial (`window.cageRivals.resetClock`), so a trial does not depend on the ones before it beyond sub-millimetre
+  float noise in poses.
+- Same seed, grid, fps and worker count give a byte-identical file. A different worker count can move a measurement by about
+  a millimetre; it never moved a result in the checks made.
+- Time moves in fixed steps through `fight.update`; keys go through the same `window` listeners as the game.
+
+## How the real fight runs in node
+
+`tools/strike-harness/node-env.mjs` stands in for the browser: a `window` with an event hub, a `fetch` that reads `file:` URLs,
+images that load instantly at 64 x 64 and a canvas that draws nothing, and `three-hooks.mjs` points the bare `three` imports at
+`src/vendor/three`. Textures are looks only. The cloth on the shorts is taken out of the scene graph (it costs most of a frame and
+changes no bone). The fighters, clips, IK, hitboxes and rules are the game's own.
+
+## Changes to `fight.js`
+
+All additive and off by default:
+
+- `window.cageRivals.setTrace(fn)`: the fight reports `press`, `no-start`, `queued`, `queue-drop`, `start`, `swing`, `outcome`, `hit`,
+  `replaced`, `counter`, `counter-abandoned` and `counter-strike` events to `fn`. With no trace set it costs one null check.
+- `window.cageRivals.resetClock()`: sets the sim clock to 0. `dispose()` also clears the trace.
+- A strike press now carries an id (`queued.id`) so the trace can follow it. Behaviour is unchanged.
+- Practice mode `retreat` (not on the P/O cycle).
+
+The fight contract (`createFight` and its return value) is untouched.
+
+## Probes
+
+`--probes` runs the cases the grid cannot see by itself: cooldown re-presses, stamina and Shift, key chords, key repeat, the break,
+aim order, the opponent's counter reads, frame rate, what the opponent does on its own and what the page is told. Each returns data and evidence lines.
+`--hypotheses` turns the rows and probe results into the evidence for each audit hypothesis; it prints numbers, and a person marks each
+confirmed, refuted or unmeasurable.
