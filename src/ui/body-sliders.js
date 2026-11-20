@@ -31,14 +31,14 @@ import {
 // the shoulder, waist and thigh widths): Lean is narrow everywhere; Athletic a
 // V (the broadest shoulders and chest over the narrowest waist, build and
 // legs left stock); Stocky short and thick (the most neck and traps, thick
-// forearms and legs, the thickest waist, narrow shoulders, stock arms); Heavy
-// the biggest build, chest, arms, shoulders and legs, with a trim waist and
-// neck, so the waist and traps stay Stocky's.
+// forearms and legs, the thickest waist, narrow shoulders and upper arms, no
+// build); Heavy the biggest build, chest, arms, shoulders and legs, with a
+// trim waist and neck, so the waist and traps stay Stocky's.
 export const SHAPE_PRESETS = [
   { id: 'lean', label: 'Lean', shape: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -8, legs: -5, neck: -4 } },
   { id: 'athletic', label: 'Athletic', shape: { build: 0, shoulders: 10, chest: 10, arms: 5, forearms: 2, waist: -10, legs: 0, neck: 2 } },
-  { id: 'stocky', label: 'Stocky', shape: { build: 2, shoulders: -10, chest: 8, arms: 0, forearms: 10, waist: 10, legs: 10, neck: 10 } },
-  { id: 'heavy', label: 'Heavy', shape: { build: 10, shoulders: 10, chest: 10, arms: 10, forearms: 6, waist: -2, legs: 10, neck: 0 } },
+  { id: 'stocky', label: 'Stocky', shape: { build: 0, shoulders: -10, chest: 8, arms: -3, forearms: 10, waist: 10, legs: 10, neck: 10 } },
+  { id: 'heavy', label: 'Heavy', shape: { build: 10, shoulders: 10, chest: 10, arms: 10, forearms: 6, waist: -4, legs: 10, neck: 0 } },
 ];
 
 const SLIDERS = new Map(SHAPE_SLIDERS.map((slider) => [slider.key, slider]));
