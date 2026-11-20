@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<!-- Open via the dev server (http://localhost:8123/repo/tools/shorts-test.html). Fight shorts on one fighter, posed
+     like fight.js poses it. ?pose=idle|stance|guard|kick|kickMid|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
+     ?weight=Lightweight|Middleweight|Heavyweight ?shape=Lean|Athletic|Stocky|Heavy (the body sliders) ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
+     ?paint=1 (keep the painted shorts, in red) ?poke=1 (count skin showing through) · drag to orbit · Space pauses. -->
+<meta charset="utf-8"><title>Fight shorts test</title>
+<script type="importmap">
+{ "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3a3a; color: #fff; font: 13px system-ui, sans-serif; }
+  #info { position: fixed; left: 8px; top: 6px; white-space: pre; text-shadow: 0 1px 2px #000; }
+  #bar { position: fixed; right: 8px; top: 6px; } #bar button { font: inherit; margin-left: 4px; }
+</style>
+<div id="info">loading…</div>
+<div id="bar"><button id="pause">pause</button></div>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { KIT_TO_MIXAMO, bindRetarget, loadBody, retarget } from '../src/characters/base-character.js';
+import { shapeBody } from '../src/characters/body-shape.js';
+import { buildShorts, hidePaintedShorts } from '../src/characters/fight-shorts.js';
+
+const q = new URLSearchParams(location.search), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const COLORS = { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' };
+// The body-slider presets of ui/body-sliders.js (that module draws a menu, so its table is copied here).
+const SHAPES = {
+  Lean: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -6, legs: -5, neck: -4 },
+  Athletic: { build: 3, shoulders: 10, chest: 8, arms: 4, forearms: 2, waist: -6, legs: 3, neck: 1 },
+  Stocky: { build: 3, shoulders: -5, chest: 3, arms: 3, forearms: 8, waist: 3, legs: 6, neck: 10 },
+  Heavy: { build: 10, shoulders: 7, chest: 10, arms: 9, forearms: 5, waist: 5, legs: 10, neck: 5 },
+};
+const WEIGHTS = { Lightweight: 0.3, Middleweight: 0.55, Heavyweight: 0.9 };
+// The same clips fight.js plays (its CLIPS paths); stance: the widest point of a side step.
+const CLIPS = {
+  idle: 'stance/Fighting_Idle', stance: 'footwork/Medium_Left_Side_Step', guard: 'block/Standing_Block_Idle', kick: 'kick/Pontera',
+  kickMid: 'kick/Pontera', knee: 'kick/Illegal_Knee', crouch: 'grapple/Double_Leg_Takedown_-_Attacker',
+};
+// fight.js's BULK and bulkUp (not exported), so the bodies are as thick as in a fight.
+const BULK = {
+  Spine: 1.08, Spine1: 1.12, Spine2: 1.12, Neck: 1.1, LeftShoulder: 1.05, RightShoulder: 1.05,
+  LeftArm: 1.25, RightArm: 1.25, LeftForeArm: 1.2, RightForeArm: 1.2, LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
+};
+const boneKey = b => b.name.replace(/^mixamorig:?/, '').replace(/^.*:/, '');
+function bulkUp(mesh, amount) {
+  const { bones, boneInverses } = mesh.skeleton, bindPos = boneInverses.map(m => V().setFromMatrixPosition(m.clone().invert()));
+  const segs = bones.map((b, i) => {
+    const f = BULK[KIT_TO_MIXAMO[boneKey(b)]], ci = bones.findIndex(c => c.parent === b);
+    return f ? { line: new THREE.Line3(bindPos[i], ci >= 0 ? bindPos[ci] : bindPos[i]), f: (f - 1) * amount } : null;
+  });
+  const pos = mesh.geometry.attributes.position, si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight, v = V(), p = V(), d = V();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix); d.set(0, 0, 0);
+    for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j), s = segs[si.getComponent(i, j)]; if (w && s) { s.line.closestPointToPoint(v, true, p); d.addScaledVector(p.subVectors(v, p), s.f * w); } }
+    v.add(d).applyMatrix4(mesh.bindMatrixInverse); pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#3a3a3a');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(2, 4, 3); sun.castShadow = true; scene.add(sun);
+scene.add(new THREE.HemisphereLight('#dfe8ff', '#403020', 0.8));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 48), new THREE.MeshStandardMaterial({ color: '#cfcfcf' }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const ASSETS = new URL('../assets/', import.meta.url).href, manager = new THREE.LoadingManager();
+manager.setURLModifier(url => {
+  if (!/\.(png|jpe?g|tga)$/i.test(url)) return url;
+  const file = decodeURIComponent(url).split(/[\/]/).pop();
+  return file.startsWith('T_') ? 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' : `${ASSETS}textures/characters/${file}`;
+});
+const loader = new FBXLoader(manager);
+const cfg = { body: q.get('body') ?? 'Male', skinTone: q.get('skin') ?? 'Tan', hair: 'Buzzed', outfit: 'Fight shorts' };
+const color = COLORS[q.get('color')] ?? q.get('color') ?? COLORS.Red, height = Number(q.get('height') ?? 1.8);
+
+cfg.shorts = q.get('paint') ? '#ff2020' : color; // what fight.js passes: the kit paints its shorts in this colour
+const [obj, look, ...clipFiles] = await Promise.all([
+  loader.loadAsync(`${ASSETS}models/characters/male/Character_Male_34.fbx`), loadBody(loader, cfg),
+  ...Object.values(CLIPS).map(p => loader.loadAsync(`${ASSETS}animations/${p}.fbx`)),
+]);
+const clips = Object.fromEntries(Object.keys(CLIPS).map((k, i) => [k, clipFiles[i].animations[0]]));
+const bones = {};
+obj.traverse(o => { if (o.isBone) bones[boneKey(o)] = o; if (o.isSkinnedMesh) o.visible = false; });
+look.obj.traverse(o => o.isSkinnedMesh && bulkUp(o, (WEIGHTS[q.get('weight')] ?? WEIGHTS.Middleweight) / 2));
+const box = new THREE.Box3().setFromObject(obj), h = box.max.y - box.min.y;
+obj.scale.setScalar(height / h); obj.position.y = -box.min.y * (height / h);
+const lb = new THREE.Box3().setFromObject(look.obj), lh = lb.max.y - lb.min.y;
+look.obj.scale.multiplyScalar(height / lh); look.obj.position.y -= lb.min.y * (height / lh);
+// The body sliders reshape the visible mesh after its height is set, as fight.js does.
+if (SHAPES[q.get('shape')]) look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, SHAPES[q.get('shape')], b => KIT_TO_MIXAMO[boneKey(b)]));
+const root = new THREE.Group(); root.add(obj, look.obj); scene.add(root); root.updateMatrixWorld(true);
+const retargeter = bindRetarget(bones, look.bones);
+if (!q.get('paint')) hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts);
+const shorts = buildShorts({ bones: look.bones, body: look.mesh, color, trim: q.get('trim') ?? undefined });
+look.obj.add(shorts.group);
+shorts.group.visible = q.get('shorts') !== '0';
+
+// Clips: keep rotations, hips pinned in place (as fight.js does for strikes).
+const hipsName = bones.Hips.name, idleHips = clips.idle.tracks.find(t => t.name === `${hipsName}.position`);
+const hipScale = bones.Hips.position.y / idleHips.values[1];
+const fit = clip => new THREE.AnimationClip(clip.name, clip.duration, clip.tracks.filter(t => !t.name.endsWith('.scale') && (!t.name.endsWith('.position') || t.name.startsWith(`${hipsName}.`))).map(t => {
+  if (!t.name.endsWith('.position')) return t;
+  const tr = t.clone(), v = tr.values; for (let i = 0; i < v.length; i += 3) { v[i] = 0; v[i + 1] *= hipScale; v[i + 2] = 0; } return tr;
+}));
+const mixer = new THREE.AnimationMixer(obj), actions = Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, mixer.clipAction(fit(c))]));
+const at = (k, t) => { mixer.stopAllAction(); const a = actions[k].play(); a.time = t; mixer.update(0); root.updateMatrixWorld(true); retarget(retargeter); };
+const w = n => bones[n].getWorldPosition(V());
+// The frame each pose shows: the kick at full extension (kickMid: halfway there), the knee at its highest, the crouch at its lowest.
+const pick = { idle: () => 0, guard: () => 0, kickMid: () => 0, stance: () => w('LeftFoot').distanceTo(w('RightFoot')), kick: () => w('RightFoot').y, knee: () => w('RightLeg').y, crouch: () => -w('Hips').y };
+const best = {};
+for (const k of Object.keys(CLIPS)) {
+  let top = -Infinity, bt = 0; const d = clips[k].duration * (k === 'crouch' ? 0.5 : 1);
+  for (let i = 0; i <= 60; i++) { at(k, d * i / 60); const s = pick[k](); if (s > top) { top = s; bt = d * i / 60; } }
+  best[k] = bt;
+}
+best.kickMid = best.kick / 2;
+let pose = CLIPS[q.get('pose')] ? q.get('pose') : 'idle', time = q.get('t') ? Number(q.get('t')) : best[pose], paused = !!q.get('t') || pose !== 'idle';
+at(pose, time);
+
+const VIEWS = { front: [0, 0.1, 1], side: [1, 0.1, 0], back: [0, 0.1, -1], 34: [0.7, 0.2, 0.7], hem: [0.85, -0.15, 0.35], patch: [-0.25, 0.05, 1] };
+function setView(v = q.get('view') ?? '34') {
+  const hips = w('Hips'), close = v === 'hem' || v === 'patch', dir = V(...(VIEWS[v] ?? VIEWS[34])).normalize();
+  const target = v === 'hem' ? w('LeftUpLeg').lerp(w('LeftLeg'), 0.45) : v === 'patch' ? hips.clone().add(V(0, 0.12, 0)) : hips.clone().add(V(0, pose === 'crouch' ? -0.1 : 0.05, 0));
+  controls.target.copy(target); camera.position.copy(target).addScaledVector(dir, close ? 0.75 : 2.6); controls.update();
+}
+setView();
+
+// Skin through cloth: the body under the shorts (in the bind pose, slits excepted, one vertex ring in from its edge)
+// drawn pure red, everything else black, the shorts blue with their waist and leg openings capped (looking into
+// them is not skin poking through), from 24 directions around the hips. poking: red pixels in sight, over all
+// views; views: how many show any.
+let zoneColors = null;
+function poke({ size = 320, dist = 1.6, show = null } = {}) {   // show: leave view #show on screen (-1 - #: that view as drawn)
+  const body = look.mesh, g = body.geometry, zone = shorts.mesh.userData.zone;
+  if (!zoneColors) {
+    const n = g.attributes.position.count, pos = g.attributes.position, ix = k => (g.index ? g.index.getX(k) : k), drop = new Set();
+    const key = i => `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;  // split vertices share a spot
+    for (let t = 0; t < (g.index ? g.index.count : n); t += 3) {   // erode: any vertex next to an uncovered one drops out
+      const v = [ix(t), ix(t + 1), ix(t + 2)];
+      if (v.some(i => !zone[i])) v.forEach(i => drop.add(key(i)));
+    }
+    zoneColors = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    for (let i = 0; i < n; i++) zoneColors.setX(i, zone[i] && !drop.has(key(i)) ? 1 : 0);
+  }
+  const hidden = [], mats = [body.material, shorts.mesh.material], bg = scene.background, env = scene.environment, tm = renderer.toneMapping;
+  scene.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine) && o !== body && o !== shorts.mesh && o.visible) { o.visible = false; hidden.push(o); } });
+  g.setAttribute('color', zoneColors);
+  body.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+  shorts.mesh.material = new THREE.MeshBasicMaterial({ color: '#0000ff', side: THREE.DoubleSide });
+  scene.background = new THREE.Color('#000'); scene.environment = null; renderer.toneMapping = THREE.NoToneMapping;
+  shorts.update();                                // the cloth is kept in world coordinates, skinned on the CPU
+  const { NR, NC } = shorts.mesh.userData, ring = [], pa = shorts.mesh.geometry.attributes.position, at = i => V().fromBufferAttribute(pa, i);
+  for (let side = 0; side < 2; side++) for (const j of [0, NR - 1]) {
+    const loop = Array.from({ length: NC }, (_, c) => at(side * NR * NC + j * NC + c)), mid = loop.reduce((a, p) => a.add(p), V()).multiplyScalar(1 / NC);
+    for (let c = 0; c < NC - 1; c++) ring.push(mid, loop[c], loop[c + 1]);
+  }
+  const cap = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(ring), shorts.mesh.material);
+  scene.add(cap);
+  const rt = new THREE.WebGLRenderTarget(size, size), cam = new THREE.PerspectiveCamera(30, 1, 0.05, 20), px = new Uint8Array(size * size * 4);
+  const c = look.bones.pelvis.getWorldPosition(V());
+  let poking = 0, views = 0, view = 0;
+  const counts = [];
+  for (const el of [-10, 20, 50]) for (let az = 0; az < 360; az += 45) {
+    const e = THREE.MathUtils.degToRad(el), a = THREE.MathUtils.degToRad(az + (el === 20 ? 22.5 : 0));
+    cam.position.set(c.x + dist * Math.cos(e) * Math.sin(a), c.y + dist * Math.sin(e), c.z + dist * Math.cos(e) * Math.cos(a)); cam.lookAt(c);
+    if (show !== null && view++ === (show < 0 ? -show - 1 : show)) { camera.position.copy(cam.position); controls.target.copy(c); controls.update(); renderer.setAnimationLoop(null); if (show >= 0) { renderer.setRenderTarget(null); renderer.render(scene, camera); return { counts }; } break; }
+    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+    let k = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 230 && px[i + 2] < 40) k++;
+    poking += k; views += k > 0; counts.push(k);
+  }
+  renderer.setRenderTarget(null); rt.dispose(); scene.remove(cap); cap.geometry.dispose();
+  body.material.dispose(); shorts.mesh.material.dispose(); [body.material, shorts.mesh.material] = mats; g.deleteAttribute('color');
+  scene.background = bg; scene.environment = env; renderer.toneMapping = tm;
+  for (const o of hidden) o.visible = true;
+  if (show !== null && show < 0) renderer.render(scene, camera);
+  return { poking, views, counts };
+}
+
+const info = document.getElementById('info');
+function report() {
+  // The shorts' cost: what the scene draws with them minus what it draws without (both meshes, shadow pass off the count).
+  const draw = () => { renderer.info.reset(); renderer.render(scene, camera); return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
+  const was = shorts.group.visible; shorts.group.visible = false; const bare = draw(); shorts.group.visible = true; const dressed = draw(); shorts.group.visible = was;
+  return {
+    pose, time: +time.toFixed(2), shortsTriangles: shorts.triangles, shortsDrawCalls: dressed.calls - bare.calls, shortsDrawnTriangles: dressed.triangles - bare.triangles,
+    sceneCalls: dressed.calls, sceneTriangles: dressed.triangles, ...(q.get('poke') ? poke() : {}),
+  };
+}
+const r0 = report();
+info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, ${r0.shortsDrawCalls} draw calls (${r0.shortsDrawnTriangles} drawn)` + (r0.poking !== undefined ? `\npoke: ${r0.poking} px in ${r0.views} of 24 views` : '');
+window.shortsTest = { THREE, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
+document.getElementById('pause').onclick = () => { paused = !paused; };
+addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (!paused) { time = (time + dt) % clips[pose].duration; at(pose, time); }
+  shorts.update();
+  renderer.render(scene, camera);
+});
+document.documentElement.dataset.ready = 'true';
+</script>

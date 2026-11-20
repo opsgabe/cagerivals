@@ -5,6 +5,7 @@ import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
 import { curlFist, gloveGeometry, handFrame } from '../characters/glove.js';
+import { buildShorts, hidePaintedShorts } from '../characters/fight-shorts.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
@@ -364,6 +365,14 @@ async function buildFighter(cfg) {
   });
   const soleLift = lowest - shoes;
   const retargeter = bindRetarget(bones, look.bones);
+  // Fight shorts (no outfit picked): cloth on the body's own skeleton, in the fighter's colour. The kit's painted
+  // shorts under them go back to skin, or they would show through the side slits.
+  let shorts = null;
+  if (!OUTFITS[cfg.outfit]) {
+    hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts ?? '#1a1a1a');
+    shorts = buildShorts({ bones: look.bones, body: look.mesh, color: cfg.shorts ?? '#1a1a1a' });
+    look.obj.add(shorts.group);
+  }
 
   // Bind pose faces +Z: remember which local axis is "forward" for the look-at bones.
   const forwardLocal = {};
@@ -397,7 +406,7 @@ async function buildFighter(cfg) {
     actions[key] = a;
   }
   const f = {
-    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, gloveMesh, retargeter,
+    root, obj, bones, mixer, actions, cfg, current: null, forwardLocal, lookWeight: 0, gloves, gloveMesh, retargeter, shorts,
     body: look.mesh, soleLift, sole: sole.filter((_, i) => i % Math.ceil(sole.length / 24) === 0),
     height, mass: weightClass.kg * (height / 1.8) ** 2, bulk: weightClass.bulk,
   };
@@ -2272,7 +2281,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   addEventListener('blur', onBlur);
   let phase = 'loading', disposed = false;
   Promise.all(picks.map(buildFighter)).then(loaded => {
-    if (disposed) { for (const f of loaded) { scene?.remove(f.root); } return; }
+    if (disposed) { for (const f of loaded) { scene?.remove(f.root); f.shorts?.dispose(); } return; }
     fighters = loaded;
     resetFight();
     phase = 'fight';
@@ -2319,7 +2328,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       removeEventListener('keydown', onKeyDown);
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
-      for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); }
+      for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); }
       for (const sp of sparks) scene.remove(sp.m);
       sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer);
       scene = null;
@@ -2329,7 +2338,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // Debug hook for automated checks in the browser console.
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
-    fight, fighters: () => fighters, knockOut, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
+    fight, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash,
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) simulate(1 / 60); },
   };
   return fight;
