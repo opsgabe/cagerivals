@@ -14,6 +14,7 @@ import {
 import { boneGain, shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
 import { createRoundClock } from '../shell/round-clock.js';
+import { planRecovery, stepRecovery } from './round-recovery.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -525,13 +526,14 @@ const slot = f => fighters.indexOf(f);
 // without them it is one endless round with timeLeft null, as before. The clock runs in game time (slow-mo
 // included) from the first update, held while the walk-in plays, through knockdown counts, and stops on a finish.
 // The bell beats the count: a fighter down at 0:00 is saved and gets up. In the break fight keys and the CPU are
-// off, both back off toward their corners, and each gets BREAK.hp health back (to 100), a full stamina tank (a cap
+// off, both back off toward their corners, and each gets 10 health back (to 100, never under 50), a full stamina tank (a cap
 // lost to exhaustion stays lost) and half the leg damage healed. The next round snaps them to their spawn spots.
 // After the last round the judges (scoring.js) score the rounds' stats and the fight is over on the cards.
 // The next round's bell waits a frame after the last one ended (so a 0 s break still shows 'break' and roundEnd
 // listeners see the round that ended), and waits for anyone still getting up (up to BREAK.hold s); the clock
 // is held meanwhile, so the round still gets its full time.
-const BREAK = { hp: 10, legs: 0.5, hold: 3 };
+// The health floor and stamina refill live in round-recovery.js (shared with the stand-in).
+const BREAK = { legs: 0.5, hold: 3 };
 const JUDGE_SEED = 7; // every fight the same three judges, so the same work gets the same cards
 let clock = createRoundClock(null), roundStats = null, history = [], result = null, decided = false;
 let bells = [], heldFor = 0; // bells the clock rang that aren't played yet; how long the next round's bell has waited
@@ -562,7 +564,7 @@ function toSpawn(f, i) {
 }
 function resetFight() {
   fighters.forEach((f, i) => {
-    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0 });
+    Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0, recover: null });
     toSpawn(f, i);
   });
   over = false; lastOutcome = null; slowMo = 0; hitStop = 0; queued = null; flash('FIGHT!');
@@ -601,8 +603,8 @@ function endRound({ round, last }) {
     sfx.crowdSwell(1.2, 2); sfx.bell(3);
   } else {
     for (const f of fighters) {
-      f.hp = Math.min(100, f.hp + BREAK.hp);
-      f.stamina = f.staminaCap; f.exhausted = false;
+      f.recover = planRecovery(f.hp, f.stamina, f.staminaCap, clock.breakSeconds);
+      f.exhausted = false;
       f.legDamage *= BREAK.legs;
     }
     flash(`END OF ROUND ${round}`); sfx.bell(2);
@@ -614,9 +616,20 @@ function endRound({ round, last }) {
 // The bell after the break: back on their spawn spots, mid-action cleared, health and stamina kept.
 function startRound(round) {
   keys.clear(); queued = null;
-  fighters.forEach((f, i) => { Object.assign(f, midAction(), { whiff: 0, intent: 'stay' }); toSpawn(f, i); });
+  fighters.forEach((f, i) => {
+    if (f.recover) { f.hp = f.recover.health; f.stamina = f.recover.stamina; f.recover = null; }
+    Object.assign(f, midAction(), { whiff: 0, intent: 'stay' }); toSpawn(f, i);
+  });
   snapCamera(); flash('FIGHT!'); sfx.bell(1);
   emit('roundStart', { round });
+}
+// During the break health and stamina climb toward the recovery targets set at the bell.
+function climbRecovery(dt) {
+  for (const f of fighters) {
+    const r = f.recover;
+    if (!r) continue;
+    ({ health: f.hp, stamina: f.stamina } = stepRecovery(r, f.hp, f.stamina, dt));
+  }
 }
 function exhaust(f) {
   if (f.exhausted) return;
@@ -2311,6 +2324,7 @@ function simulate(dt) {
         if (bell.type === 'roundEnd') { rang = true; endRound(bell); } else { heldFor = 0; startRound(bell.round); }
       }
     }
+    if (resting()) climbRecovery(dt);
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
     if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);

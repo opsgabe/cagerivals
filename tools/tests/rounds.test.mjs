@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 
 import { createRoundClock, normalizeRules, DEFAULT_RULES } from '../../src/shell/round-clock.js';
+import { planRecovery, stepRecovery } from '../../src/gameplay/round-recovery.js';
 import { decide, judgeWeights, scoreFight, scoreRound } from '../../src/shell/standin-scoring.js';
 import {
   EVENT_TYPES, KO_METHODS, PHASES, checkEvent, checkRules, checkState, readCards,
@@ -505,4 +506,63 @@ test('a gassed fighter recovers at 20% of his max stamina, as in the real fight'
   }
   fight.dispose();
   assert.ok(recoveries > 0, 'someone gasses out and climbs back on his own');
+});
+
+// ---- the recovery floor between rounds ----
+
+test('the recovery plan lifts 3 hp to the floor and 80 hp to 90, and refills stamina to the cap', () => {
+  const low = planRecovery(3, 12, 80, 15);
+  assert.equal(low.health, 50);
+  assert.equal(low.stamina, 80, 'the cap lost to exhaustion stays lost');
+  const high = planRecovery(80, 100, 100, 15);
+  assert.equal(high.health, 90, 'above the floor he still gets the normal heal');
+  assert.equal(planRecovery(98, 100, 100, 15).health, 100, 'health never passes 100');
+  assert.equal(planRecovery(3, 0, 100, 0).health, 50, 'a 0 s break plans the same targets');
+});
+
+test('the climb moves both bars up each frame and stops on the targets', () => {
+  for (const hp of [3, 80]) {
+    const plan = planRecovery(hp, 10, 100, 15);
+    let h = hp, s = 10, lastH = h, lastS = s;
+    for (let i = 0; i < 30 * 5; i++) {
+      ({ health: h, stamina: s } = stepRecovery(plan, h, s, 1 / 30));
+      assert.ok(h >= lastH && s >= lastS, 'never falls');
+      lastH = h; lastS = s;
+    }
+    assert.equal(h, plan.health, `${hp} hp ends on its target`);
+    assert.equal(s, 100);
+    const mid = stepRecovery(plan, hp, 10, 1);
+    assert.ok(mid.health > hp && mid.health < plan.health && mid.stamina > 10 && mid.stamina < 100, 'one second in, both are part way');
+  }
+});
+
+test('in the stand-in every round after the first starts at 50 health or more with a full tank, and the bars climb in the break', async () => {
+  const fight = await createFight({ scene: new Scene(), arena: ARENA, fighters: [{}, {}], rules: RULES, script: 'fast,decision' });
+  let before = fight.getState();
+  let low = Infinity, roundStarts = 0, climbed = 0;
+  fight.onEvent((e) => {
+    if (e.type === 'roundEnd') low = Math.min(low, ...before.fighters.map((f) => f.health));
+    if (e.type === 'roundStart' && e.round > 1) {
+      roundStarts++;
+      for (const f of fight.getState().fighters) {
+        assert.ok(f.health >= 50, `round ${e.round} starts at ${f.health}`);
+        assert.equal(f.stamina, f.maxStamina, 'stamina is at its cap');
+      }
+    }
+  });
+  for (let frame = 0; frame < 30 * 400 && before.phase !== 'over'; frame++) {
+    fight.update(1 / 30);
+    const now = fight.getState();
+    if (before.phase === 'break' && now.phase === 'break') {
+      now.fighters.forEach((f, i) => {
+        assert.ok(f.health >= before.fighters[i].health && f.stamina >= before.fighters[i].stamina, 'bars only climb in the break');
+        if (f.health > before.fighters[i].health) climbed++;
+      });
+    }
+    before = now;
+  }
+  fight.dispose();
+  assert.equal(roundStarts, 2);
+  assert.ok(climbed > 0, 'health visibly climbs during the break');
+  assert.ok(low < 50, `someone ended a round under the floor (lowest ${low}), so the test exercises it`);
 });
