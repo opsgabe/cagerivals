@@ -5,6 +5,7 @@
 //
 //   const shape = loadShape('red');      // a clean shape, or null for stock
 //   saveShape('red', { arms: 3 });       // null or all zeros removes the slot
+//   savedFighters(roster);               // the roster's defaults in their saved shapes
 //
 // This is separate from preferences.js, which holds device settings and
 // resets everything on a version change. Saved data is never trusted: a slot
@@ -75,4 +76,32 @@ export function saveShape(slot, shape, storage = defaultStorage()) {
   } catch {
     return false;
   }
+}
+
+// The corner each fight index plays in, as the setup menu names its slots.
+const CORNER_SLOTS = ['red', 'blue'];
+
+/**
+ * The fighters a fight starts with when no menu comes first (?screen=fight):
+ * the roster's default for each corner, wearing the sliders last saved for
+ * that corner, exactly as the setup menu shows them when it opens. Only the
+ * sliders the module applies (roster.shape) count. A module without sliders,
+ * or a corner with nothing saved, keeps its default as it is.
+ * @param {{ defaults?: object[], shape?: string[] }} roster
+ * @param {Storage|null} [storage]
+ * @returns {object[]|undefined} the roster's defaults when it has none to change
+ */
+export function savedFighters(roster, storage = defaultStorage()) {
+  const defaults = roster?.defaults;
+  const keys = Array.isArray(roster?.shape) ? roster.shape : [];
+  if (!Array.isArray(defaults) || keys.length === 0) return defaults;
+  return defaults.map((base, index) => {
+    const saved = CORNER_SLOTS[index] ? loadShape(CORNER_SLOTS[index], storage) : null;
+    if (!saved || !base || typeof base !== 'object') return base;
+    const shape = cleanShape(Object.fromEntries(keys.map((key) => [key, saved[key]])));
+    const choice = { ...base };
+    delete choice.shape;
+    if (shape) choice.shape = shape;
+    return choice;
+  });
 }

@@ -11,7 +11,7 @@ import {
 } from '../../src/shell/fight-contract.js';
 import { checkFighter } from '../../src/services/contract.js';
 import { GAME_VERSION } from '../../src/services/config.js';
-import { FIGHTERS_KEY, loadShape, saveShape } from '../../src/ui/fighter-store.js';
+import { FIGHTERS_KEY, loadShape, saveShape, savedFighters } from '../../src/ui/fighter-store.js';
 import { SHAPE_PRESETS, shapeKeysFor, shapeName } from '../../src/ui/body-sliders.js';
 import {
   BLUE, RED, ROSTER, corruptStorage, createEnv, memoryStorage, throwingStorage,
@@ -236,6 +236,35 @@ test('a bad save is dropped slot by slot, and broken storage never throws', () =
   assert.equal(saveShape('red', { arms: 1 }, null), false);
 });
 
+test('?screen=fight starts with the saved shapes for each corner, else the defaults', () => {
+  const roster = { ...ROSTER, shape: ['build', 'arms', 'neck'] };
+  const storage = memoryStorage();
+  const same = (list) => list.length === 2 && list.every((f, i) => f === roster.defaults[i]);
+  assert.ok(same(savedFighters(roster, storage)), 'nothing saved: the defaults as they are');
+  saveShape('red', { arms: 4, legs: 3 }, storage);
+  saveShape('online', { build: 9 }, storage);
+  const [red, blue] = savedFighters(roster, storage);
+  assert.deepEqual(red, { ...RED, shape: { arms: 4 } }, 'red wears its saved sliders, only the ones the module applies');
+  assert.deepEqual(blue, BLUE, 'blue has nothing saved; the online slot is not a corner');
+  saveShape('blue', { neck: -2, build: 10 }, storage);
+  assert.deepEqual(savedFighters(roster, storage)[1], { ...BLUE, shape: { build: 10, neck: -2 } });
+  assert.deepEqual(RED.shape, undefined, 'the roster itself is never changed');
+
+  // A saved shape the module cannot apply leaves the corner stock, as the menu shows it.
+  const withDefault = { ...roster, defaults: [{ ...RED, shape: { build: 2 } }, BLUE] };
+  saveShape('red', { legs: 5 }, storage);
+  assert.deepEqual(savedFighters(withDefault, storage)[0], RED);
+
+  // A module without sliders, broken storage or a bad save: the defaults.
+  assert.equal(savedFighters(ROSTER, storage), ROSTER.defaults);
+  assert.ok(same(savedFighters(roster, throwingStorage())));
+  assert.ok(same(savedFighters(roster, corruptStorage())));
+  assert.ok(same(savedFighters(roster, null)));
+  storage.setItem(FIGHTERS_KEY, JSON.stringify({ red: { arms: 99 } }));
+  assert.ok(same(savedFighters(roster, storage)));
+  assert.equal(savedFighters({ shape: ['arms'] }, storage), undefined);
+});
+
 // ---- what the menu calls a shape ----
 
 test('shapeName says Stock, a preset or Custom, counting only the roster\'s sliders', () => {
@@ -244,7 +273,7 @@ test('shapeName says Stock, a preset or Custom, counting only the roster\'s slid
   for (const preset of SHAPE_PRESETS) assert.equal(shapeName(preset.shape, SHAPE_KEYS), preset.label);
   assert.equal(shapeName({ ...SHAPE_PRESETS[1].shape, arms: 9 }, SHAPE_KEYS), 'Custom');
   // With only two sliders, a preset is judged on those two.
-  assert.equal(shapeName({ arms: 4, legs: 4 }, ['legs', 'arms']), 'Athletic');
+  assert.equal(shapeName({ arms: 4, legs: 3 }, ['legs', 'arms']), 'Athletic');
   assert.equal(shapeName({ neck: 5 }, ['legs', 'arms']), 'Stock', 'a slider the module ignores changes nothing');
   assert.deepEqual(shapeKeysFor(['neck', 'wings', 'build']), ['build', 'neck']);
   assert.deepEqual(shapeKeysFor(undefined), []);
@@ -268,4 +297,13 @@ test('presets stay in proportion: a heavy waist never leads, the athlete keeps a
   for (const key of ['forearms', 'neck']) assert.equal(by.stocky[key], top(key), `Stocky leads on ${key}`);
   assert.ok(by.heavy.build - by.stocky.build >= 5 && by.heavy.arms - by.stocky.arms >= 5, 'Stocky stays well short of Heavy');
   assert.ok(by.athletic.waist < 0 && by.athletic.shoulders > 0 && by.athletic.chest > 0, 'Athletic keeps the V');
+  // The outlines that tell them apart at the game camera (tools/tests/body-shape.test.mjs measures them).
+  assert.equal(by.athletic.shoulders, top('shoulders'), 'Athletic has the broadest shoulders');
+  assert.equal(by.athletic.waist, Math.min(...SHAPE_PRESETS.map((p) => p.shape.waist)), 'and the narrowest waist');
+  assert.ok(by.stocky.shoulders < by.athletic.shoulders && by.stocky.shoulders < by.heavy.shoulders, 'Stocky: narrower shoulders');
+  assert.ok(by.stocky.waist > 0 && by.stocky.legs > by.athletic.legs, 'Stocky: a thick waist and legs');
+  for (const key of SHAPE_KEYS) {
+    assert.ok(by.lean[key] < 0, `Lean is narrow everywhere: ${key}`);
+    assert.ok(by.heavy[key] > 0, `Heavy is big everywhere: ${key}`);
+  }
 });
