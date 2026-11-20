@@ -147,6 +147,7 @@ export async function loadBody(loader, cfg) {
   const bones = Object.fromEntries(bodyMesh.skeleton.bones.map(b => [boneName(b), b]));
   const hairMat = material(texture('Hair_1'), cfg.hairColor ?? HAIR_COLORS.Brown, { side: THREE.DoubleSide });
   const skinMat = skinMaterial({ ...skin, img: await image(skinName), mesh: bodyMesh, bones });
+  skinMat.userData.shortsMask = { mask: skin.shorts, w: skin.w, h: skin.h }; // where the kit paints its shorts, for hidePaintedShorts
   const dress = (mesh, isMain) => {
     mesh.castShadow = true; mesh.frustumCulled = false;
     const name = [mesh.material].flat()[0]?.name ?? '';

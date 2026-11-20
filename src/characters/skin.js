@@ -1,15 +1,19 @@
 // Skin for the kit bodies: everything is generated once from the kit's own texture and mesh, nothing is
 // downloaded. Three things keep it from reading as plastic under the arena's hard top light:
-//   - a normal map: the muscle shading painted into the texture, turned into relief, plus fine pores;
+//   - a normal map: the muscle shading painted into the texture, turned into relief, plus fine pores (flat where the kit
+//     paints its shorts: the folds drawn there are cloth, and the cloth is now modelled, see fight-shorts.js);
 //   - a roughness map: a light sweat sheen on the shoulders, chest, upper back and the forehead and nose,
-//     matte everywhere else, cloth on the shorts;
+//     matte everywhere else (the skin under the shorts too: cloth gets its own material);
 //   - light that wraps a little past the shadow line, more for red than for blue, as light scattered
 //     under real skin does (a cheap stand-in for subsurface scattering, added to the standard shader).
 import * as THREE from 'three';
 
 const NORMAL = { blur: 3, relief: 3.2, steepest: 0.06, pores: 0.004 };
-// Roughness: matte skin, sweaty skin, the shorts' cloth. Pores: a small random breakup of each.
-const ROUGH = { skin: 0.66, sweat: 0.44, cloth: 0.85, pores: 0.04, size: 512 };
+// Roughness: matte skin, sweaty skin. Pores: a small random breakup of each.
+const ROUGH = { skin: 0.66, sweat: 0.44, pores: 0.04, size: 512 };
+// Where the painted shorts were, the relief fades out over the blur's reach: the shorts mask, softened by this many pixels
+// and then scaled up, so the muscle relief is gone before the hem's edge.
+const FLAT = { soften: 4, gain: 3 };
 // How far light wraps past the shadow line per channel (red, green, blue): red bleeds furthest.
 const WRAP = [0.42, 0.2, 0.12];
 
@@ -41,9 +45,11 @@ function blur(f, w, h, r) {
 
 // Normal map from the kit texture (an Image): its brightness, softened, is the height (the painted dark lines
 // between muscles become grooves), plus pore-sized noise. Steep steps (the edges between texture islands)
-// are capped, so seams do not show as ridges. Cached per image: both fighters can share it.
+// are capped, so seams do not show as ridges. shorts (0..1 per pixel of the image, from skinTexture) is where the kit
+// paints its shorts: no relief there, only pores. The mask follows from the image alone, so the map is cached per image:
+// both fighters can share it.
 const normals = new WeakMap();
-export function skinNormalMap(img) {
+export function skinNormalMap(img, shorts = null) {
   if (normals.has(img)) return normals.get(img);
   const w = img.width, h = img.height, c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -57,14 +63,20 @@ export function skinNormalMap(img) {
   }
   blur(height, w, h, NORMAL.blur);
   blur(pores, w, h, 1);
+  // 1 on skin, 0 on the cloth and just around it
+  const relief = new Float32Array(w * h).fill(1);
+  if (shorts && shorts.length === w * h) {
+    const soft = blur(Float32Array.from(shorts), w, h, FLAT.soften);
+    for (let j = 0; j < w * h; j++) relief[j] = 1 - Math.min(1, Math.max(shorts[j], soft[j] * FLAT.gain));
+  }
   const cap = v => Math.max(-NORMAL.steepest, Math.min(NORMAL.steepest, v));
   const at = (x, y) => Math.min(w - 1, Math.max(0, x)) + Math.min(h - 1, Math.max(0, y)) * w;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const j = y * w + x;
       // Slopes across the texture (x right, y down the canvas = down the texture's v).
-      const sx = cap(height[at(x + 1, y)] - height[at(x - 1, y)]) * NORMAL.relief + (pores[at(x + 1, y)] - pores[at(x - 1, y)]) * NORMAL.pores * 40;
-      const sy = cap(height[at(x, y + 1)] - height[at(x, y - 1)]) * NORMAL.relief + (pores[at(x, y + 1)] - pores[at(x, y - 1)]) * NORMAL.pores * 40;
+      const sx = cap(height[at(x + 1, y)] - height[at(x - 1, y)]) * NORMAL.relief * relief[j] + (pores[at(x + 1, y)] - pores[at(x - 1, y)]) * NORMAL.pores * 40;
+      const sy = cap(height[at(x, y + 1)] - height[at(x, y - 1)]) * NORMAL.relief * relief[j] + (pores[at(x, y + 1)] - pores[at(x, y - 1)]) * NORMAL.pores * 40;
       const nx = -sx, ny = sy, len = Math.hypot(nx, ny, 1);
       p[j * 4] = (nx / len * 0.5 + 0.5) * 255;
       p[j * 4 + 1] = (ny / len * 0.5 + 0.5) * 255;
@@ -79,8 +91,8 @@ export function skinNormalMap(img) {
 }
 
 // Roughness map for one body mesh, drawn in texture space from where each triangle sits on the body in the
-// bind pose. bones: the kit's bones by name; shorts: the shorts mask from skinTexture (sw x sh).
-export function skinRoughnessMap(mesh, bones, shorts, sw, sh) {
+// bind pose. bones: the kit's bones by name.
+export function skinRoughnessMap(mesh, bones) {
   const size = ROUGH.size, geo = mesh.geometry, pos = geo.attributes.position, nrm = geo.attributes.normal, uv = geo.attributes.uv;
   const { skeleton } = mesh;
   const bind = name => {
@@ -128,8 +140,7 @@ export function skinRoughnessMap(mesh, bones, shorts, sw, sh) {
   const g = cv.getContext('2d'), img = g.createImageData(size, size), out = img.data, rnd = random(11);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const j = y * size + x, cloth = shorts[Math.floor((y * sh) / size) * sw + Math.floor((x * sw) / size)];
-      const r = field[j] + (ROUGH.cloth - field[j]) * cloth + (rnd() - 0.5) * 2 * ROUGH.pores;
+      const j = y * size + x, r = field[j] + (rnd() - 0.5) * 2 * ROUGH.pores;
       out[j * 4] = out[j * 4 + 1] = out[j * 4 + 2] = r * 255;
       out[j * 4 + 3] = 255;
     }
@@ -156,11 +167,12 @@ function fillTriangle(f, size, P, value) {
   }
 }
 
-// The skin material: one per body. map comes from skinTexture, img is the kit texture it was painted from.
-export function skinMaterial({ map, img, mesh, bones, shorts, w, h }) {
+// The skin material: one per body. map comes from skinTexture, img is the kit texture it was painted from, shorts the
+// shorts mask skinTexture found in it.
+export function skinMaterial({ map, img, mesh, bones, shorts }) {
   const mat = new THREE.MeshStandardMaterial({
-    map, normalMap: skinNormalMap(img), normalScale: new THREE.Vector2(1, 1),
-    roughnessMap: skinRoughnessMap(mesh, bones, shorts, w, h), roughness: 1, metalness: 0,
+    map, normalMap: skinNormalMap(img, shorts), normalScale: new THREE.Vector2(1, 1),
+    roughnessMap: skinRoughnessMap(mesh, bones), roughness: 1, metalness: 0,
   });
   // Wrapped diffuse: the direct light's diffuse term uses (N.L + wrap) / (1 + wrap) per channel instead of N.L.
   const chunk = THREE.ShaderChunk.lights_physical_pars_fragment, diffuse = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF';

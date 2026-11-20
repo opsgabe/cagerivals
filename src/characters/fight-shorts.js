@@ -10,14 +10,18 @@ const smoothstep = THREE.MathUtils.smoothstep;
 // the crotch toward the knee the hem sits (share). ease: room between body and cloth. slit: height of the side slits.
 const CUT = {
   waist: 0.27, band: 0.06, hem: 0.42, ribs: 4, rib: 0.0022, flare: 0.006,
-  ease: { band: 0.009, seat: 0.022, crotch: 0.018, leg: 0.026, hem: 0.04 },
+  ease: { band: 0.009, seat: 0.03, crotch: 0.018, leg: 0.045, hem: 0.065 },
   slit: 0.075, slitWidth: 0.014, flap: 0.008, drape: 0.35, pipe: 0.0055, stripe: 0.006,
 };
 const COLS = 32;                                   // around each leg (+1: the side seam is split for the slit)
-const ROWS = { band: 8, seat: 5, leg: 7 };
-const EASE_ROWS = 4, EASE_PASSES = 8;              // weight easing: leg rows below the crotch it reaches, passes
-const BAND_THIGH = 0.3;                            // most thigh weight the band carries, at its bottom edge
+const ROWS = { band: 8, seat: 7, leg: 9 };
+const BAND_ROWS = ROWS.band + 2;                   // the lip and the band: these rows ride the pelvis and spine alone
+const ramp = s => smoothstep(s, 0, 1);              // how the thigh weight grows with the share of the distance down a column
+const MIN_RAMP = 12, HANDOVER = 0.9;                // fewest rows the thigh weight takes to ramp up, share of its final value that counts as handed over
+const SPLIT_BLUR = 10;                              // passes feathering the crotch wall's left/right thigh split over the columns
+const EASE_ROWS = 9;                               // leg rows below the crotch over which the thigh weight finishes ramping up
 const CROTCH_EASE = 0.6;                           // share of the leg, from the crotch down, over which the crotch lets go
+const MASK_MIN = 0.02;                             // the shorts mask above this is cloth (it is soft at the hem)
 const A1 = 0.375, A2 = 0.625;                      // column share: lateral→front centre | crotch | back centre→lateral
 // Bones by role: kit (Quaternius) names first, Mixamo driver names as the fallback.
 const NAMES = {
@@ -157,7 +161,14 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   const lerpY = (f, y) => { const k = y / step, i = Math.floor(k), t = k - i, a = f(i * step), b = f((i + 1) * step); return [a, b, t]; };
 
   // One point of the left panel. a: around (0 lateral, A1 front centre, A2 back centre, 1 lateral again).
-  const ease = y => (y > yBand ? CUT.ease.band : y > yGus ? CUT.ease.seat : THREE.MathUtils.lerp(CUT.ease.leg, CUT.ease.hem, smoothstep(y, yGus, yHem)));
+  // Room between body and cloth: snug at the band, filling out through the seat, then the loose leg opening out to the hem.
+  // Continuous, so the cloth has no step where the seat ends and the legs begin. (Heights run downward here, so
+  // `down` is a smoothstep over a range given from its top to its bottom.)
+  const down = (y, top, bottom) => smoothstep((top - y) / (top - bottom), 0, 1);
+  const yFull = yBand - 0.45 * (yBand - yGus);
+  const ease = y => (y > yBand ? CUT.ease.band
+    : y > yGus ? THREE.MathUtils.lerp(CUT.ease.band, CUT.ease.seat, down(y, yBand, yFull)) + (CUT.ease.leg - CUT.ease.seat) * down(y, yFull, yGus)
+      : THREE.MathUtils.lerp(CUT.ease.leg, CUT.ease.hem, down(y, yGus, yHem)));
   function hipPoint(a, y, out) {
     const [h0, h1, t] = lerpY(hipAt, y), cz = h0.cz * (1 - t) + h1.cz * t;
     const R = th => h0.rad(th) * (1 - t) + h1.rad(th) * t + M(ease(y));
@@ -254,7 +265,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   for (let j = 0; j < NR; j++) for (let c = 0; c < NC; c++) {
     const w = W[j * NC + c], s = w.reduce((a, b) => a + b, 0), y = P[j * NC + c].y;
     if (s > 1e-9) { for (let k = 0; k < 4; k++) w[k] /= s; continue; }
-    const t = smoothstep(y, yGus + M(0.03), yHem);      // no body to copy: pelvis, blending into the thigh down the leg
+    const t = down(y, yGus + M(0.03), yHem);            // no body to copy: pelvis, blending into the thigh down the leg
     w.splice(0, 4, 1 - t, 0, t, 0);
   }
   for (let it = 0; it < 4; it++) {
@@ -280,23 +291,40 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
     }
   };
   share();
-  // Ease each column's pelvis-to-thigh change over the band, seat and upper leg (some bodies hand the hip to the thigh
-  // within a few centimetres): a thigh raised past 90 degrees then creases the cloth instead of folding it through itself.
-  // Only the thighs' total is eased; how it splits between them stays, so the other thigh doesn't reach down the leg.
-  // The band hugs the waist: it rides the pelvis, whatever the hip skin under it does in a high kick.
-  for (let j = 0; j <= ROWS.band + 1; j++) for (let c = 0; c < NC; c++) {
-    const w = W[j * NC + c], t = w[2] + w[3], cap = BAND_THIGH * (j / (ROWS.band + 1));
-    if (t > cap) { w[0] += t - cap; w[2] *= cap / t; w[3] *= cap / t; }
+  // The band and the lip ride the pelvis and spine alone, whatever the hip skin under them does in a high kick:
+  // no thigh weight at all, and the pelvis/spine split kept from the body.
+  const bandLast = BAND_ROWS - 1, split = W.map(w => (w[2] + w[3] > 1e-6 ? w[3] / (w[2] + w[3]) : 0));
+  // The other thigh's share runs from nothing at the side of a leg to half and half on the crotch wall. It is feathered over a few
+  // columns, or the wall's edge columns, one column apart, would pull in opposite directions when one leg is raised.
+  for (let it = 0; it < SPLIT_BLUR; it++) for (let j = bandLast + 1; j < NR; j++) {
+    const row = split.slice(j * NC, (j + 1) * NC);
+    for (let c = 1; c < NC - 1; c++) split[j * NC + c] = 0.25 * row[c - 1] + 0.5 * row[c] + 0.25 * row[c + 1];
   }
-  const split = W.map(w => (w[2] + w[3] > 1e-6 ? w[3] / (w[2] + w[3]) : 0));
-  for (let it = 0, j1 = 1 + ROWS.band + ROWS.seat + EASE_ROWS; it < EASE_PASSES; it++) {
-    const prev = W.map(w => w.slice());
-    for (let j = 1; j < j1; j++) for (let c = 0; c < NC; c++) {
-      const w = W[j * NC + c], u = prev[(j - 1) * NC + c], d = prev[(j + 1) * NC + c];
-      for (let k = 0; k < 4; k++) w[k] = 0.5 * w[k] + 0.25 * (u[k] + d[k]);
+  for (let j = 0; j <= bandLast; j++) for (let c = 0; c < NC; c++) {
+    const w = W[j * NC + c], r = w[0] + w[1];
+    w[0] = r > 1e-6 ? w[0] / r : 1; w[1] = r > 1e-6 ? w[1] / r : 0; w[2] = w[3] = 0;
+  }
+  // Below the band the thighs' total weight ramps up smoothly down each column, from none at the band's bottom edge to what
+  // the body has once its own hip has handed over (never over fewer than MIN_RAMP rows, and by arc length): some bodies hand
+  // the hip to the thigh within a few centimetres, and a raised thigh would then drag one row of cloth into long thin
+  // triangles. After the ramp the total only grows. How it splits between the two thighs, and how the rest splits between
+  // pelvis and spine, stays as the body has it.
+  const jEnd = bandLast + ROWS.seat + EASE_ROWS;
+  for (let c = 0; c < NC; c++) {
+    const total = j => W[j * NC + c][2] + W[j * NC + c][3], end = total(jEnd);
+    let j1 = bandLast + MIN_RAMP;                  // the ramp's last row: where the body has handed over, at least MIN_RAMP down
+    while (j1 < jEnd && total(j1) < HANDOVER * end) j1++;
+    const arc = [0];
+    for (let j = bandLast + 1; j <= j1; j++) arc.push(arc[arc.length - 1] + P[j * NC + c].distanceTo(P[(j - 1) * NC + c]));
+    let top = 0;
+    for (let j = bandLast + 1; j < NR; j++) {
+      const w = W[j * NC + c];
+      const t = top = Math.max(top, j <= j1 ? end * ramp(arc[j - bandLast] / arc[arc.length - 1]) : total(j));  // never decreasing down the column
+      const r = w[0] + w[1], sp = split[j * NC + c];
+      w[3] = t * sp; w[2] = t - w[3];
+      w[0] = r > 1e-6 ? (1 - t) * w[0] / r : 1 - t; w[1] = r > 1e-6 ? (1 - t) * w[1] / r : 0;
     }
   }
-  W.forEach((w, i) => { const t = w[2] + w[3]; w[3] = t * split[i]; w[2] = t - w[3]; });
   // Under the crotch the leg's inner side blends from the crotch seam's weights to its own thigh over the upper leg:
   // a raised thigh then stretches the cloth over several rows, not one row torn into a sawtooth.
   const j0 = ROWS.band + ROWS.seat + 1;
@@ -364,7 +392,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   mesh.bind(r.skeleton, new THREE.Matrix4());       // vertices are in bind space already
   inside.bind(r.skeleton, new THREE.Matrix4());
   const group = new THREE.Group(); group.name = 'fight-shorts'; group.add(mesh, inside);
-  mesh.userData = { NR, NC, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(0.025), v => {
+  mesh.userData = { NR, NC, bandRows: BAND_ROWS, zone: body && underShorts(body, frame, yBand - M(0.02), yHem + M(0.025), v => {
     const l = legAt(v.y);                           // the slits leave the side of the thigh open
     return v.y < yHem + M(CUT.slit + 0.02) && Math.abs(Math.atan2(v.z - l.cz, Math.abs(v.x) - l.cx)) < 0.7;
   }) };
@@ -466,7 +494,9 @@ function clothTexture({ color, trim, mark, hem, stripe, pipe, height, patchU }) 
 
 // Paint the kit's own shorts (the grey cloth in the skin texture, or that cloth already recoloured to `cloth`) back
 // to skin, only where the body is under the shorts (pelvis and thighs), so a sports top painted elsewhere stays.
-// target: the skin canvas, its CanvasTexture or the body material.
+// target: the skin canvas, its CanvasTexture or the body material. A material that carries the shorts mask
+// skinTexture found (material.userData.shortsMask, { mask, w, h }) is repainted by that mask, which also takes the
+// half-grey fringe at the painted hem; without one the cloth is found again by its colour.
 export function hidePaintedShorts(target, body, cloth = '#808080') {
   const tex = target.isMaterial ? target.map : target.isTexture ? target : null, c = tex ? tex.image : target;
   const W = c.width, H = c.height, g = c.getContext('2d'), d = g.getImageData(0, 0, W, H), p = d.data;
@@ -486,12 +516,13 @@ export function hidePaintedShorts(target, body, cloth = '#808080') {
     mg.closePath(); mg.fill(); mg.stroke();
   }
   const m = mg.getImageData(0, 0, W, H).data;
+  const given = target.userData?.shortsMask, shorts = given && given.w === W && given.h === H ? given.mask : null;
   const cc = new THREE.Color(cloth), cr = [cc.r, cc.g, cc.b].map(x => x * 255), cn = Math.hypot(...cr) || 1;
-  const isCloth = i => {
+  const isCloth = shorts ? (i => shorts[i >> 2] > MASK_MIN) : (i => {
     const k = (p[i] * cr[0] + p[i + 1] * cr[1] + p[i + 2] * cr[2]) / (cn * cn), e = Math.hypot(p[i] - k * cr[0], p[i + 1] - k * cr[1], p[i + 2] - k * cr[2]);
     const grey = Math.max(p[i], p[i + 1], p[i + 2]), spread = grey - Math.min(p[i], p[i + 1], p[i + 2]);
     return e < 0.1 * Math.max(1, Math.hypot(p[i], p[i + 1], p[i + 2])) || (grey > 0 && spread / grey < 0.12);
-  };
+  });
   // skin colour around each spot: mean of the non-cloth pixels on a coarse grid, spread into the gaps
   const G = 64, sx = W / G, sy = H / G, acc = new Float32Array(G * G * 4);
   for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
