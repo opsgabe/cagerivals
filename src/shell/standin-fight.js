@@ -29,7 +29,8 @@
 //   rounds 1 and, once it is over, a result, since both are harmless extras.
 // - With rules the clock runs down from the first update(). At 0:00 the
 //   round ends, the fighters go back to their spawn spots and rest: each gets
-//   BREAK.health health back (up to 100) and a full tank of stamina, and is
+//   10 health back (up to 100, never under 50, see round-recovery.js) and a
+//   full tank of stamina (both climb over the break), and is
 //   no longer exhausted (a maxStamina lost to exhaustion stays lost). The
 //   fight keys W A S D and Space do nothing during the break; B and M still
 //   work, since they do not touch the fight. After the last round the
@@ -61,6 +62,7 @@
 import * as THREE from 'three';
 import { bakeFigure, loadCharacter } from '../arena/people-bake.js';
 import { createRoundClock, normalizeRules } from './round-clock.js';
+import { planRecovery, stepRecovery } from '../gameplay/round-recovery.js';
 import { decide, scoreFight } from './standin-scoring.js';
 
 const male = (n) => `Character_Male_${n}`;
@@ -141,7 +143,7 @@ const FAST_DECISION_SCRIPT = [
   [['hit', 1, 8, 20], ['hit', 0, 5, 5], ['hit', 1, 8, 20], ['hit', 1, 6, 5], ['parry', 0, 0, 0], ['hit', 1, 7, 0]],
 ];
 const FAST_TIMING = { roundSeconds: 8, breakSeconds: 2 }; // the longest rounds and breaks with 'fast'
-const BREAK = { health: 10 }; // health back in each break; stamina is refilled
+// The break's health floor and stamina refill are shared with the real fight (round-recovery.js).
 const SIGNIFICANT = 6; // a hit doing at least this much damage counts as significant
 const DECISION = { floor: 8, rise: 1 / 3 }; // lowest health, and the slowest a downed fighter fills his meter
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
@@ -442,8 +444,7 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
     } else {
       phase = 'break';
       for (const f of fighters) {
-        f.health = Math.min(100, f.health + BREAK.health);
-        f.stamina = f.maxStamina;
+        f.recover = planRecovery(f.health, f.stamina, f.maxStamina, bell.breakSeconds);
         f.exhausted = false;
       }
     }
@@ -453,6 +454,9 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
   }
 
   function startRound(round) {
+    for (const f of fighters) {
+      if (f.recover) { f.health = f.recover.health; f.stamina = f.recover.stamina; f.recover = null; }
+    }
     stats = emptyStats();
     roundStep = 0;
     phase = 'fight';
@@ -548,7 +552,7 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
     Object.assign(nudge, ORIGIN);
     theta = Math.atan2(spawns[0].z - centre.z, spawns[0].x - centre.x);
     fighters.forEach((f, i) => Object.assign(f, {
-      x: spawns[i].x, z: spawns[i].z, health: 100, stamina: 100, maxStamina: 100, exhausted: false, fallen: false, lie: 0, lunge: 0, recoil: 0,
+      x: spawns[i].x, z: spawns[i].z, health: 100, stamina: 100, maxStamina: 100, exhausted: false, fallen: false, lie: 0, lunge: 0, recoil: 0, recover: null,
     }));
     pose(0);
     film(0, true);
@@ -620,6 +624,13 @@ export async function createFight({ scene, arena, fighters: picks, rules, script
           if (f.fallen) continue;
           f.stamina = Math.min(f.maxStamina, f.stamina + (f.exhausted ? STAMINA.tired : STAMINA.rest) * seconds);
           if (f.exhausted && f.stamina >= STAMINA.recover * f.maxStamina) f.exhausted = false;
+        }
+      }
+      if (phase === 'break') {
+        for (const f of fighters) {
+          const r = f.recover;
+          if (!r) continue;
+          ({ health: f.health, stamina: f.stamina } = stepRecovery(r, f.health, f.stamina, seconds));
         }
       }
       if (phase === 'fight' && clock >= nextExchange) exchange();
