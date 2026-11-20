@@ -4,7 +4,7 @@ import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from 
 import { STRIKERS, createDebug, strikerPosition, sweepStrike, updateDebug } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
-import { gloveGeometry } from '../characters/glove.js';
+import { curlFist, gloveGeometry, handFrame } from '../characters/glove.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
@@ -271,16 +271,14 @@ function fitClip(clip, hipsName, hipScale, keepTravel) {
 // 4 oz MMA gloves, grown from each fighter's own hand (characters/glove.js): a knuckle pad, thin finger loops
 // and palm strip, open fingers and thumb, and a wrist wrap with a strap in a contrasting colour. One skinned
 // mesh for both hands, on the body's own skeleton, so the gloves are the size of the hands and move with them.
-// The hand frame from where the wrist, middle knuckle and the index and little-finger knuckles are right now.
-function handFrame(bones, side, out = {}) {
-  const at = n => bones[`${side}Hand${n}`]?.getWorldPosition(V());
-  const wrist = bones[`${side}Hand`].getWorldPosition(V()), mid = at('Middle1'), index = at('Index1'), pinky = at('Pinky1') ?? at('Ring1');
-  const fwd = mid.clone().sub(wrist).normalize(), across = index.clone().sub(pinky);
-  const back = V().crossVectors(across, fwd).normalize();
-  if (side === 'Right') back.negate();                                  // mirror hand: keep "back" on the back of the hand
-  across.crossVectors(fwd, back).normalize();
-  return Object.assign(out, { wrist, fwd, back, across, len: mid.distanceTo(wrist) });
+// A hand of the driver rig as glove.js reads it: the wrist and the finger and thumb bones.
+const CAP = { index: 'Index', middle: 'Middle', ring: 'Ring', pinky: 'Pinky' };
+function handOf(bones, side) {
+  return { left: side === 'Left', wrist: bones[`${side}Hand`], finger: (n, k) => bones[`${side}Hand${CAP[n]}${k}`], thumb: k => bones[`${side}HandThumb${k}`] };
 }
+// Where the striking point sits, in hand lengths from the wrist along the hand: on the knuckles. It was 0.75 with a
+// 7 cm sphere; the sphere is now 5.5 cm (hitboxes.js), so it moves forward by the 1.5 cm it lost to keep the same reach.
+const FIST_POINT = 0.91;
 function buildGloves(look, bones, color) {
   const { leather, strapMat } = gloveMaterials(color);
   const body = look.mesh, mesh = new THREE.SkinnedMesh(gloveGeometry(body), [leather, strapMat]);
@@ -291,9 +289,9 @@ function buildGloves(look, bones, color) {
   // The striker point (hitboxes: centre of the striking surface) rides the driver rig's hand.
   const fists = {};
   for (const side of ['Left', 'Right']) {
-    const h = handFrame(bones, side), hand = bones[`${side}Hand`];
+    const h = handFrame(handOf(bones, side)), hand = bones[`${side}Hand`];
     fists[side] = new THREE.Object3D();
-    fists[side].position.copy(hand.worldToLocal(h.wrist.clone().addScaledVector(h.back, 0.08 * h.len).addScaledVector(h.fwd, 0.75 * h.len)));
+    fists[side].position.copy(hand.worldToLocal(h.wrist.clone().addScaledVector(h.back, 0.08 * h.len).addScaledVector(h.fwd, FIST_POINT * h.len)));
     hand.add(fists[side]);
   }
   return { mesh, fists };
@@ -314,49 +312,13 @@ function gloveMaterials(color) {
   gloveMats.set(color, mats);
   return mats;
 }
-// Fists: each finger joint is set to a fixed bend (degrees toward the palm at the knuckle, middle and tip
-// joints), whatever the clip holds, so the fist is the same every frame. The thumb folds across the fingers:
-// THUMB holds where its middle joint, last joint and tip go, in hand lengths from the wrist
-// (toward the index finger, toward the back of the hand, along the hand).
-const FIST = { bend: [90, 95, 45] };
-const THUMB = [[0.35, -0.42, 0.61], [0.11, -0.5, 0.81], [-0.12, -0.53, 0.9]];
-const _d0 = V(), _d1 = V();
+// Fists: every frame the fingers and thumb go to the fixed fist glove.js makes the gloves for (curlFist),
+// whatever the clip holds.
 function makeFists(f) {
   if (f.ragdoll) return;
-  for (const side of ['Left', 'Right']) {
-    const h = handFrame(f.bones, side, _hf);
-    for (const n of ['Index', 'Middle', 'Ring', 'Pinky']) {
-      const k1 = f.bones[`${side}Hand${n}1`];
-      if (!k1) continue;
-      // Each finger hinges across its own line from the wrist (the outer fingers fan out), or it curls out of the glove.
-      const line = k1.getWorldPosition(V()).sub(h.wrist), axis = line.addScaledVector(h.back, -line.dot(h.back)).cross(h.back).normalize();
-      for (const k of [1, 2, 3]) {
-        const b = f.bones[`${side}Hand${n}${k}`], next = f.bones[`${side}Hand${n}${k + 1}`];
-        if (!b || !next) continue;
-        const from = k === 1 ? f.bones[`${side}Hand`] : b.parent;
-        _d0.copy(b.getWorldPosition(_d1)).sub(from.getWorldPosition(V())).normalize();
-        _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
-        // Set the whole direction, not just the bend about the axis: a joint the clip twists sideways would
-        // otherwise keep following the clip (and the last joint can end up folded back).
-        _d0.addScaledVector(axis, -_d0.dot(axis)).normalize().applyAxisAngle(axis, -THREE.MathUtils.degToRad(FIST.bend[k - 1]));
-        rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
-      }
-    }
-    // Thumb: the first bone runs forward along the index side of the palm, the rest lie across the front of
-    // the curled fingers (THUMB), each bone aimed at its point, so the sleeve along it stays on the glove.
-    const index = side === 'Left' ? 1 : -1;
-    for (let k = 1; k <= 3; k++) {
-      const b = f.bones[`${side}HandThumb${k}`], next = f.bones[`${side}HandThumb${k + 1}`];
-      if (!b || !next) break;
-      const [x, y, z] = THUMB[k - 1];
-      _d0.copy(h.wrist).addScaledVector(h.across, index * x * h.len).addScaledVector(h.back, y * h.len).addScaledVector(h.fwd, z * h.len)
-        .sub(b.getWorldPosition(_d1)).normalize();
-      _d1.copy(next.getWorldPosition(V())).sub(b.getWorldPosition(V())).normalize();
-      rotateWorld(b, qTmp.setFromUnitVectors(_d1, _d0));
-    }
-  }
+  f.hands ??= { Left: handOf(f.bones, 'Left'), Right: handOf(f.bones, 'Right') };
+  curlFist(f.hands.Left); curlFist(f.hands.Right);
 }
-const _hf = {};
 
 async function buildFighter(cfg) {
   // The Mixamo model is only the driver rig (animation, IK, hitboxes); the kit body is what you see.

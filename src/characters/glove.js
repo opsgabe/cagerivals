@@ -4,8 +4,10 @@
 // Covered: a knuckle pad over the back of the hand, the knuckles and the first finger joint; thin finger
 // loops round the first joint of each finger; a thin strip across the palm at the base of the fingers; a
 // thin collar at the base of the thumb; a wrist wrap with a strap. Bare: the fingers past their first joint,
-// the thumb, and the middle of the palm.
+// the thumb, and the middle of the palm. The hand's triangles are subdivided once and curved (so the facets
+// round off), and every edge of the leather is cut along a smooth line through them, then rolled down to a thin lip.
 import * as THREE from 'three';
+import { rotateWorld } from './ik.js';
 
 // Metres. pad: knuckles, back: back of the hand (both thinning to `thin` round the sides and the palm),
 // thin: leather alone, cuff: the wrist wrap, rim: the edge of every opening, which rolls down to it over `round`.
@@ -21,7 +23,12 @@ const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 
 // The glove for both hands as one geometry, in the body mesh's own space, skinned like it.
 // Groups: 0 leather, 1 strap. mesh: the body (SkinnedMesh), already shaped; nothing on it changes.
-export function gloveGeometry(mesh) {
+export const gloveGeometry = mesh => gloveSurface(mesh).geometry;
+
+// The same, plus where each glove vertex grew from: `skin` (3 numbers a vertex, in the body mesh's local
+// space, skinned like the vertex) and `offset` (metres along the skin's normal: the leather's thickness, or
+// -1 mm for the rims that close down under the skin). The tests pose the body and check the offsets hold.
+export function gloveSurface(mesh) {
   const src = mesh.geometry, pos = src.attributes.position, si = src.attributes.skinIndex, sw = src.attributes.skinWeight;
   const names = mesh.skeleton.bones.map(b => b.name.replace(/^.*:/, ''));
   const bind = mesh.skeleton.boneInverses.map(m => new THREE.Vector3().setFromMatrixPosition(m.clone().invert()));
@@ -58,38 +65,9 @@ export function gloveGeometry(mesh) {
     if (s === 'r') back.negate();                                           // mirror hand: "back" stays on the back
     return { s, wrist, len, fwd, back };
   });
-  // Cut the forearm square across where the wrap ends and where the strap starts and ends, so those
-  // edges are straight however long the forearm's triangles are. New vertices blend their two ends' weights.
-  const mixSkin = (a, b, t) => {
-    const w = new Map();
-    for (const [i, x] of a) w.set(i, (w.get(i) ?? 0) + x * (1 - t));
-    for (const [i, x] of b) w.set(i, (w.get(i) ?? 0) + x * t);
-    const top = [...w].sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((n, [, x]) => n + x, 0) || 1;
-    while (top.length < 4) top.push([0, 0]);
-    return top.map(([i, x]) => [i, x / sum]);
-  };
-  for (const h of hands) {
-    const up = p => (p.distanceTo(h.wrist) * unit < 0.3 ? -p.clone().sub(h.wrist).dot(h.fwd) * unit : NaN);
-    for (const level of [GLOVE.wrap, ...GLOVE.strap]) {
-      const mids = new Map(), next = [];
-      const midOf = (a, b) => {
-        const k = a < b ? `${a},${b}` : `${b},${a}`;
-        if (!mids.has(k)) {
-          const t = (level - up(P[a])) / (up(P[b]) - up(P[a]));
-          mids.set(k, P.length); P.push(P[a].clone().lerp(P[b], t)); S.push(mixSkin(S[a], S[b], t));
-        }
-        return mids.get(k);
-      };
-      for (const t of tris) {
-        const d = t.map(i => up(P[i]) - level);
-        const lone = d.findIndex((x, k) => (x >= 0) !== (d[(k + 1) % 3] >= 0) && (x >= 0) !== (d[(k + 2) % 3] >= 0));
-        if (d.some(Number.isNaN) || lone < 0) { next.push(t); continue; }
-        const [a, b, c] = [t[lone], t[(lone + 1) % 3], t[(lone + 2) % 3]], ab = midOf(a, b), ac = midOf(a, c);
-        next.push([a, ab, ac], [ab, b, c], [ab, c, ac]);
-      }
-      tris = next;
-    }
-  }
+  // Only the surface round the hands matters.
+  tris = tris.filter(t => t.every(i => hands.some(h => P[i].distanceTo(h.wrist) * unit < 0.3)));
+
   const normalsOf = Q => {
     const N = Q.map(() => new THREE.Vector3()), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
     for (const [a, b, c] of tris) {
@@ -98,49 +76,119 @@ export function gloveGeometry(mesh) {
     }
     return N.map(n => n.normalize());
   };
-  const N = normalsOf(P);
+  // A vertex made halfway along an edge blends its two ends' skin weights.
+  const mixSkin = (a, b, t) => {
+    const w = new Map();
+    for (const [i, x] of a) w.set(i, (w.get(i) ?? 0) + x * (1 - t));
+    for (const [i, x] of b) w.set(i, (w.get(i) ?? 0) + x * t);
+    const top = [...w].sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((n, [, x]) => n + x, 0) || 1;
+    while (top.length < 4) top.push([0, 0]);
+    return top.map(([i, x]) => [i, x / sum]);
+  };
+  // One round of smooth subdivision: every triangle becomes four, the new corner halfway along each edge curved
+  // along the normals at its ends (PN triangles), so the hand's coarse facets round off and the cuts below
+  // have finer triangles to follow.
+  {
+    const N0 = normalsOf(P), mids = new Map(), next = [];
+    const midOf = (a, b) => {
+      const k = a < b ? `${a},${b}` : `${b},${a}`;
+      if (!mids.has(k)) {
+        const ab = P[b].clone().sub(P[a]);
+        const m = P[a].clone().add(P[b]).multiplyScalar(0.5)
+          .addScaledVector(N0[a], -ab.dot(N0[a]) / 8).addScaledVector(N0[b], ab.dot(N0[b]) / 8);
+        mids.set(k, P.length); P.push(m); S.push(mixSkin(S[a], S[b], 0.5));
+      }
+      return mids.get(k);
+    };
+    for (const [a, b, c] of tris) {
+      const ab = midOf(a, b), bc = midOf(b, c), ca = midOf(c, a);
+      next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+    }
+    tris = next;
+  }
+  // Cut every triangle the value crosses zero in, along that line: values >= 0 stay on one side. val is
+  // parallel to P (NaN: leave alone); the new vertices get 0.
+  const cut = val => {
+    const mids = new Map(), next = [];
+    const midOf = (a, b) => {
+      const k = a < b ? `${a},${b}` : `${b},${a}`;
+      if (!mids.has(k)) {
+        const t = val[a] / (val[a] - val[b]);
+        mids.set(k, P.length); P.push(P[a].clone().lerp(P[b], t)); S.push(mixSkin(S[a], S[b], t)); val.push(0);
+      }
+      return mids.get(k);
+    };
+    for (const t of tris) {
+      const d = t.map(i => val[i] >= 0);
+      const lone = d.findIndex((x, k) => x !== d[(k + 1) % 3] && x !== d[(k + 2) % 3]);
+      if (t.some(i => Number.isNaN(val[i])) || lone < 0) { next.push(t); continue; }
+      const [a, b, c] = [t[lone], t[(lone + 1) % 3], t[(lone + 2) % 3]], ab = midOf(a, b), ac = midOf(a, c);
+      next.push([a, ab, ac], [ab, b, c], [ab, c, ac]);
+    }
+    tris = next;
+  };
+  // Metres up the forearm from the wrist joint (negative towards the fingers); NaN away from a hand.
+  const upOf = (p, h) => (p.distanceTo(h.wrist) * unit < 0.3 ? -p.clone().sub(h.wrist).dot(h.fwd) * unit : NaN);
+  // Straight edges where the strap starts and ends, however long the forearm's triangles are.
+  for (const h of hands) for (const level of GLOVE.strap) cut(P.map(p => upOf(p, h) - level));
+  let N = normalsOf(P);
 
-  // Each welded vertex: how much of its weight is on each part of each hand.
-  const T = new Float32Array(P.length).fill(-1); // leather thickness in metres; -1: not covered
-  const strapZone = new Uint8Array(P.length);
-  const EPS = 1e-4;
-  for (const { s, wrist, len, fwd, back } of hands) {
+  // Which part of which hand a vertex belongs to (the bones with most of its weight), or null.
+  const parts = hands.map(({ s }) => {
     const part = new Map([[`lowerarm_${s}`, 'arm'], [`hand_${s}`, 'hand']]);
     for (const f of FINGERS) for (let k = 1; k <= 4; k++) part.set(k < 4 ? `${f}_0${k}_${s}` : `${f}_04_leaf_${s}`, k === 1 ? `${f}1` : `${f}+`);
     for (let k = 1; k <= 4; k++) part.set(k < 4 ? `thumb_0${k}_${s}` : `thumb_04_leaf_${s}`, k === 1 ? 'thumb1' : 'thumb+');
-    // How far p runs along the bone a → b (0 at a, 1 at b).
-    const along = (p, a, b) => { const d = b.clone().sub(a); return p.clone().sub(a).dot(d) / d.lengthSq(); };
-    for (let i = 0; i < P.length; i++) {
+    return part;
+  });
+  // How far p runs along the bone a → b (0 at a, 1 at b), and that bone's length in metres.
+  const along = (p, a, b) => { const d = b.clone().sub(a); return p.clone().sub(a).dot(d) / d.lengthSq(); };
+  const reach = (a, b) => a.distanceTo(b) * unit;
+  const describe = i => {
+    for (const [hi, part] of parts.entries()) {
       const w = {};
       let total = 0;
       for (const [b, x] of S[i]) { const p = part.get(names[b]); if (p && x > 0) { w[p] = (w[p] ?? 0) + x; total += x; } }
       if (total < 0.5) continue;                                           // not this hand or wrist
-      const top = Object.keys(w).reduce((a, b) => (w[a] > w[b] ? a : b));
-      const rel = P[i].clone().sub(wrist), z = rel.dot(fwd) / len, dorsal = N[i].dot(back);
-      const onBack = THREE.MathUtils.smoothstep(dorsal, 0.1, 0.6);         // 1 on the back of the hand, 0 round the sides
-      const up = -rel.dot(fwd) * unit;                                      // metres up the forearm from the wrist joint
-      if (up > GLOVE.strap[0] - EPS && up < GLOVE.strap[1] + EPS) strapZone[i] = 1;
-      let t = -1;
-      if (top === 'arm') {
-        if (up > GLOVE.wrap + EPS) continue;
-        t = GLOVE.cuff;
-      } else if (top === 'hand') {
-        if (dorsal < -0.2 && z > GLOVE.palm[0] && z < GLOVE.palm[1]) continue; // the open palm
-        const knuckle = THREE.MathUtils.smoothstep(z, 0.55, 0.95), wristEnd = THREE.MathUtils.smoothstep(z, 0.05, 0.35);
-        const pad = GLOVE.cuff + (GLOVE.back + (GLOVE.pad - GLOVE.back) * knuckle - GLOVE.cuff) * wristEnd;
-        t = GLOVE.thin + (pad - GLOVE.thin) * onBack;
-        if (z < 0.2) t = Math.max(t, GLOVE.cuff);                           // the wrap runs onto the heel of the hand
-      } else if (top.startsWith('thumb')) {
-        if (top !== 'thumb1') continue;
-        if (along(P[i], bone(`thumb_01_${s}`), bone(`thumb_02_${s}`)) > GLOVE.thumb) continue;
-        t = GLOVE.thin;
-      } else {
-        const f = top.slice(0, -1);
-        if (along(P[i], bone(`${f}_01_${s}`), bone(`${f}_02_${s}`)) > GLOVE.loop) continue;
-        t = GLOVE.thin + (GLOVE.pad - GLOVE.thin) * onBack;
-      }
-      T[i] = t;
+      const h = hands[hi], rel = P[i].clone().sub(h.wrist);
+      return { h, top: Object.keys(w).reduce((a, b) => (w[a] > w[b] ? a : b)), z: rel.dot(h.fwd) / h.len, dorsal: N[i].dot(h.back), up: -rel.dot(h.fwd) * unit };
     }
+    return null;
+  };
+  // Where the leather ends, as a signed distance in metres (>= 0: covered), so the edge is cut as a smooth
+  // line through the triangles rather than following their corners. Round the fingers and thumb it is how far
+  // short of the loop's end a vertex is, along the bone; the open palm is the part of the hand facing away
+  // from the back, between two lines across it.
+  const covered = i => {
+    const d = describe(i);
+    if (!d) return -1;
+    const { h, top, z, dorsal, up } = d;
+    if (top === 'arm') return GLOVE.wrap - up;
+    if (top === 'hand') return Math.max((dorsal + 0.2) * 0.03, (GLOVE.palm[0] - z) * h.len * unit, (z - GLOVE.palm[1]) * h.len * unit);
+    const [a, b] = top.startsWith('thumb') ? [`thumb_01_${h.s}`, `thumb_02_${h.s}`] : [`${top.slice(0, -1)}_01_${h.s}`, `${top.slice(0, -1)}_02_${h.s}`];
+    return ((top.startsWith('thumb') ? GLOVE.thumb : GLOVE.loop) - along(P[i], bone(a), bone(b))) * reach(bone(a), bone(b));
+  };
+  const C = P.map((_, i) => covered(i));
+  cut(C);
+  N = normalsOf(P);
+
+  // Leather thickness in metres at each covered vertex; -1: not covered.
+  const T = new Float32Array(P.length).fill(-1);
+  const strapZone = new Uint8Array(P.length);
+  const EPS = 1e-4;
+  for (let i = 0; i < P.length; i++) {
+    const d = describe(i);
+    if (!d || C[i] < 0) continue;
+    const { top, z, dorsal, up } = d;
+    const onBack = THREE.MathUtils.smoothstep(dorsal, 0.1, 0.6);           // 1 on the back of the hand, 0 round the sides
+    if (up > GLOVE.strap[0] - EPS && up < GLOVE.strap[1] + EPS) strapZone[i] = 1;
+    if (top === 'arm') T[i] = GLOVE.cuff;
+    else if (top === 'hand') {
+      const knuckle = THREE.MathUtils.smoothstep(z, 0.55, 0.95), wristEnd = THREE.MathUtils.smoothstep(z, 0.05, 0.35);
+      const pad = GLOVE.cuff + (GLOVE.back + (GLOVE.pad - GLOVE.back) * knuckle - GLOVE.cuff) * wristEnd;
+      T[i] = GLOVE.thin + (pad - GLOVE.thin) * onBack;
+      if (z < 0.2) T[i] = Math.max(T[i], GLOVE.cuff);                      // the wrap runs onto the heel of the hand
+    } else if (top.startsWith('thumb')) T[i] = GLOVE.thin;
+    else T[i] = GLOVE.thin + (GLOVE.pad - GLOVE.thin) * onBack;
   }
 
   // Covered triangles, their neighbours, and the edges where the leather ends.
@@ -157,6 +205,22 @@ export function gloveGeometry(mesh) {
     }
   }
   const rimEdges = [...edgeUse.values()].filter(e => e.n === 1);
+  // The cut lines follow the triangles' edges, so they zigzag a little: relax each rim vertex toward its two
+  // neighbours along the rim. (Not the wrap: its ends are straight cuts round the forearm, and relaxing a
+  // circle only shrinks it.)
+  {
+    const ring = new Map();
+    for (const { a, b } of rimEdges) {
+      if (!ring.has(a)) ring.set(a, []);
+      if (!ring.has(b)) ring.set(b, []);
+      ring.get(a).push(b); ring.get(b).push(a);
+    }
+    const loose = [...ring].filter(([i, n]) => n.length === 2 && describe(i)?.top !== 'arm');
+    for (let it = 0; it < 3; it++) {
+      const next = loose.map(([i, [a, b]]) => P[i].clone().multiplyScalar(0.5).addScaledVector(P[a], 0.25).addScaledVector(P[b], 0.25));
+      loose.forEach(([i], k) => P[i].copy(next[k]));
+    }
+  }
   // Even out the thickness (no steps where parts meet), then roll it down to the rim near every opening:
   // distance to the nearest open edge, along the surface.
   const used = [...nb.keys()];
@@ -196,21 +260,22 @@ export function gloveGeometry(mesh) {
 
   // Triangle soup, leather first, then strap. UVs: projected on the plane the face looks along, 10 cm per unit.
   const groups = [[], []];
-  const face = (pts, nrm, ids, strap) => groups[strap ? 1 : 0].push({ pts, nrm, ids });
+  const SKIN = -0.001;
+  const face = (pts, nrm, ids, strap, off) => groups[strap ? 1 : 0].push({ pts, nrm, ids, off });
   for (const t of cover) {
-    face(t.map(i => out.get(i)), t.map(i => outN.get(i)), t, t.every(i => strapZone[i]));
+    face(t.map(i => out.get(i)), t.map(i => outN.get(i)), t, t.every(i => strapZone[i]), t.map(i => T[i]));
   }
   const fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
   for (const { a, b } of rimEdges) { // a → b runs the way the covered triangle winds, so the rim faces out of the opening
     const strap = strapZone[a] && strapZone[b];
-    for (const [tri, ids] of [[[out.get(b), out.get(a), skin.get(a)], [b, a, a]], [[out.get(b), skin.get(a), skin.get(b)], [b, a, b]]]) {
+    for (const [tri, ids, off] of [[[out.get(b), out.get(a), skin.get(a)], [b, a, a], [T[b], T[a], SKIN]], [[out.get(b), skin.get(a), skin.get(b)], [b, a, b], [T[b], SKIN, SKIN]]]) {
       fn.crossVectors(e1.subVectors(tri[1], tri[0]), e2.subVectors(tri[2], tri[0])).normalize();
-      face(tri, [fn.clone(), fn.clone(), fn.clone()], ids, strap);
+      face(tri, [fn.clone(), fn.clone(), fn.clone()], ids, strap, off);
     }
   }
   const count = (groups[0].length + groups[1].length) * 3;
   const gp = new Float32Array(count * 3), gn = new Float32Array(count * 3), guv = new Float32Array(count * 2);
-  const gi = new Uint16Array(count * 4), gw = new Float32Array(count * 4);
+  const gi = new Uint16Array(count * 4), gw = new Float32Array(count * 4), gs = new Float32Array(count * 3), go = new Float32Array(count);
   const toLocal = mesh.bindMatrix.clone().invert(), nm = new THREE.Matrix3().getNormalMatrix(toLocal);
   let c = 0;
   const geo = new THREE.BufferGeometry();
@@ -223,6 +288,7 @@ export function gloveGeometry(mesh) {
         v.copy(f.pts[k]); guv[c * 2] = (v[u] * unit) / 0.1; guv[c * 2 + 1] = (v[w] * unit) / 0.1;
         v.applyMatrix4(toLocal); gp.set([v.x, v.y, v.z], c * 3);
         v.copy(f.nrm[k]).applyMatrix3(nm).normalize(); gn.set([v.x, v.y, v.z], c * 3);
+        v.copy(P[f.ids[k]]).applyMatrix4(toLocal); gs.set([v.x, v.y, v.z], c * 3); go[c] = f.off[k];
         const sk = S[f.ids[k]];
         for (let j = 0; j < 4; j++) { gi[c * 4 + j] = sk[j][0]; gw[c * 4 + j] = sk[j][1]; }
       }
@@ -234,5 +300,56 @@ export function gloveGeometry(mesh) {
   geo.setAttribute('uv', new THREE.BufferAttribute(guv, 2));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(gi, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(gw, 4));
-  return geo;
+  return { geometry: geo, source: { skin: gs, offset: go } };
+}
+
+// ---------- The fist the gloves are made for ----------
+// A hand is { left, wrist, finger(name, k), thumb(k) }: bones with k = 1 (knuckle) to 4 (tip), whatever rig they are on.
+// The frame from where the wrist, the middle knuckle and the index and little-finger knuckles are right now.
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export function handFrame(hand, out = {}) {
+  const at = (n, k = 1) => hand.finger(n, k)?.getWorldPosition(v3());
+  const wrist = hand.wrist.getWorldPosition(v3()), mid = at('middle'), index = at('index'), pinky = at('pinky') ?? at('ring');
+  const fwd = mid.clone().sub(wrist).normalize(), across = index.clone().sub(pinky);
+  const back = v3().crossVectors(across, fwd).normalize();
+  if (!hand.left) back.negate();                                          // mirror hand: keep "back" on the back of the hand
+  across.crossVectors(fwd, back).normalize();
+  return Object.assign(out, { wrist, fwd, back, across, len: mid.distanceTo(wrist) });
+}
+// Each finger joint is set to a fixed bend (degrees toward the palm at the knuckle, middle and tip joints),
+// whatever the clip holds, so the fist is the same every frame. The thumb is bare, tucked across the front
+// of the curled index and middle fingers: THUMB holds where its middle joint, last joint and tip go, in hand
+// lengths from the wrist (toward the index finger, toward the back of the hand, along the hand).
+export const FIST = { bend: [90, 95, 45] };
+export const THUMB = [[0.35, -0.42, 0.61], [0.11, -0.5, 0.81], [-0.12, -0.53, 0.9]];
+const _frame = {}, _d0 = v3(), _d1 = v3(), _q = new THREE.Quaternion();
+export function curlFist(hand) {
+  const h = handFrame(hand, _frame);
+  for (const n of FINGERS) {
+    const k1 = hand.finger(n, 1);
+    if (!k1) continue;
+    // Each finger hinges across its own line from the wrist (the outer fingers fan out), or it curls out of the glove.
+    const line = k1.getWorldPosition(v3()).sub(h.wrist), axis = line.addScaledVector(h.back, -line.dot(h.back)).cross(h.back).normalize();
+    for (const k of [1, 2, 3]) {
+      const b = hand.finger(n, k), next = hand.finger(n, k + 1);
+      if (!b || !next) continue;
+      const from = k === 1 ? hand.wrist : b.parent;
+      _d0.copy(b.getWorldPosition(_d1)).sub(from.getWorldPosition(v3())).normalize();
+      _d1.copy(next.getWorldPosition(v3())).sub(b.getWorldPosition(v3())).normalize();
+      // Set the whole direction, not just the bend about the axis: a joint the clip twists sideways would
+      // otherwise keep following the clip (and the last joint can end up folded back).
+      _d0.addScaledVector(axis, -_d0.dot(axis)).normalize().applyAxisAngle(axis, -THREE.MathUtils.degToRad(FIST.bend[k - 1]));
+      rotateWorld(b, _q.setFromUnitVectors(_d1, _d0));
+    }
+  }
+  const index = hand.left ? 1 : -1;
+  for (let k = 1; k <= 3; k++) {
+    const b = hand.thumb(k), next = hand.thumb(k + 1);
+    if (!b || !next) break;
+    const [x, y, z] = THUMB[k - 1];
+    _d0.copy(h.wrist).addScaledVector(h.across, index * x * h.len).addScaledVector(h.back, y * h.len).addScaledVector(h.fwd, z * h.len)
+      .sub(b.getWorldPosition(_d1)).normalize();
+    _d1.copy(next.getWorldPosition(v3())).sub(b.getWorldPosition(v3())).normalize();
+    rotateWorld(b, _q.setFromUnitVectors(_d1, _d0));
+  }
 }

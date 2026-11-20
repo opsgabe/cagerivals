@@ -15,9 +15,9 @@ export const HURTBOXES = [
   { name: 'upperArmR', a: 'RightArm',     b: 'RightForeArm', r: 0.055, zone: 'arm' },
   { name: 'forearmL',  a: 'LeftForeArm',  b: 'LeftHand',    r: 0.05,  zone: 'arm' },
   { name: 'forearmR',  a: 'RightForeArm', b: 'RightHand',   r: 0.05,  zone: 'arm' },
-  // The glove sits past the wrist, over the fingers.
-  { name: 'gloveL',    a: 'LeftHand',     b: 'LeftHandMiddle2',  r: 0.065, zone: 'arm' },
-  { name: 'gloveR',    a: 'RightHand',    b: 'RightHandMiddle2', r: 0.065, zone: 'arm' },
+  // The glove sits past the wrist, over the fingers: a 4 oz glove, the fist plus a thin knuckle pad.
+  { name: 'gloveL',    a: 'LeftHand',     b: 'LeftHandMiddle2',  r: 0.06, zone: 'arm' },
+  { name: 'gloveR',    a: 'RightHand',    b: 'RightHandMiddle2', r: 0.06, zone: 'arm' },
   { name: 'thighL',    a: 'LeftUpLeg',    b: 'LeftLeg',     r: 0.085, zone: 'leg' },
   { name: 'thighR',    a: 'RightUpLeg',   b: 'RightLeg',    r: 0.085, zone: 'leg' },
   { name: 'shinL',     a: 'LeftLeg',      b: 'LeftFoot',    r: 0.06,  zone: 'leg' },
@@ -26,8 +26,10 @@ export const HURTBOXES = [
 
 // Striker spheres. `glove`: use the glove mesh centre; `toward`: blend toward a second bone.
 export const STRIKERS = {
-  LeftHand:  { r: 0.07, glove: 'Left' },
-  RightHand: { r: 0.07, glove: 'Right' },
+  // The sphere sits on the knuckles (fight.js buildGloves), so its front reaches as far as it did when it was
+  // bigger and further back: punches land at the same range with a fist-sized sphere.
+  LeftHand:  { r: 0.055, glove: 'Left' },
+  RightHand: { r: 0.055, glove: 'Right' },
   LeftFoot:  { r: 0.07, bone: 'LeftFoot', toward: 'LeftToeBase', at: 0.5 },
   RightFoot: { r: 0.07, bone: 'RightFoot', toward: 'RightToeBase', at: 0.5 },
   LeftForeArm:  { r: 0.06, bone: 'LeftForeArm' },  // elbow
