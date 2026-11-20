@@ -10,18 +10,22 @@
 export const POOL = { offset: [1.2, 1.8], margin: 1.1, penumbra: 0.6, narrowest: 0.38, widest: 0.8 };
 
 // The front fill in a fight: distance from the action, height above the
-// horizon (radians; low, so the canvas takes little of it), aim height on
+// horizon (radians; low, so bodies, which face it, take about three times
+// what the canvas does), aim height on
 // the fighters and cone half-angle; reach is its range as a multiple of
 // distance, which ends it a few metres past the far fence, so it lights the
 // fighters and not the stands behind them.
-export const FOLLOW = { distance: 8.5, elevation: 0.55, aim: 1.15, angle: 0.4, reach: 2.2 };
+export const FOLLOW = { distance: 8.5, elevation: 0.35, aim: 1.15, angle: 0.4, reach: 2.2 };
 
 // A back light (a rim, or kicker) hangs behind and above the fighters as the
 // camera sees them and points at their heads and shoulders. Coming in at
-// about 40 degrees, it skims the tops of heads, traps and shoulders, which a
+// about 25 degrees, it skims the tops of heads, traps and shoulders, which a
 // camera in front sees as a bright edge against the mat and the crowd. The
-// cone is narrow and aimed at head height, so most of the beam passes
-// overhead and the canvas in front of the fighters takes little of it.
+// cone is narrow and aimed at head height. What passes the fighters lands on
+// the canvas in front of them, as a pool, 1.7 / tan(elevation) metres out:
+// at 40 degrees that pool was the brightest thing near the fighters, so the
+// light hangs lower and farther back, where the pool falls farther from
+// them, is spread thinner and is dimmer for the same light on the fighters.
 
 // distance: metres from the fighters' midpoint (at aim height) to the light
 // elevation: radians above the horizon, seen from the fighters
@@ -34,7 +38,7 @@ export const FOLLOW = { distance: 8.5, elevation: 0.55, aim: 1.15, angle: 0.4, r
 //      (so three.js' distance falloff, (1 - (d / range)^4)^2, leaves him
 //      about 83 % of the light, and the nearer one more)
 export const BACK = {
-  distance: 6, elevation: 0.7, aim: 1.7, side: 0.6, margin: 0.6,
+  distance: 7, elevation: 0.45, aim: 1.7, side: 0.6, margin: 0.6,
   narrowest: 0.15, widest: 0.5, penumbra: 0.25, fit: 0.55,
 };
 

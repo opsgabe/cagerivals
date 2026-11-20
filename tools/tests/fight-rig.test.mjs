@@ -100,15 +100,24 @@ test('three.js falls off over the range: at least 85 % of the rim reaches both f
   }
 });
 
-test('the range grows with spread and is not cut short by the canvas', () => {
+test('the range grows with spread and ends where the margin-extended far fighter sits at `fit`', () => {
   let last = 0;
   for (const spread of [0, 1, 2, 3, 5]) {
     const b = place({ x: 0, z: 0, spread }, [0, 9]);
     assert.ok(b.range > last);
     last = b.range;
-    // The farthest fighter, with the margin, sits at `fit` of the range.
-    assert.ok(b.range * BACK.fit >= dist(b.position, b.target), `spread ${spread}`);
+    // The farthest point the light has to reach: half the spread behind the
+    // midpoint plus the margin, as seen from the light. It sits at exactly
+    // `fit` of the range, so three.js leaves it (1 - fit^4)^2 of the light.
+    const across = Math.cos(BACK.elevation) * BACK.distance;
+    const rise = Math.sin(BACK.elevation) * BACK.distance;
+    const far = Math.hypot(across + spread / 2 + BACK.margin, rise);
+    assert.ok(near(b.range * BACK.fit, far, 1e-9), `spread ${spread}`);
+    assert.ok(near(rangeFalloff(far, b.range), (1 - BACK.fit ** 4) ** 2, 1e-9));
   }
+  // That bound is about 0.83: the 0.85 test above holds only because the
+  // fighters themselves stand inside the margin.
+  assert.ok((1 - BACK.fit ** 4) ** 2 > 0.82);
 });
 
 test('bad input still gives a usable light', () => {
@@ -136,6 +145,6 @@ test('the follow settings are sane', () => {
   // The front fill's range ends a few metres past the far fence, short of the stands.
   assert.ok(FOLLOW.distance * FOLLOW.reach < 22);
   assert.ok(POOL.narrowest < POOL.widest);
-  assert.ok(BACK.elevation > 0.5 && BACK.elevation < 0.9);
+  assert.ok(BACK.elevation > 0.3 && BACK.elevation < 0.9);
   assert.ok(BACK.penumbra < 0.5 && BACK.narrowest < BACK.widest);
 });

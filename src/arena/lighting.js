@@ -5,11 +5,13 @@
 // Twelve real lights in total. Everything else that glows is an emissive surface.
 //
 // The fighters are lit like a fight broadcast, where the cameras are exposed
-// for skin and the white canvas sits just under it: a hard key from almost
-// straight above, a soft fill from below standing in for the light the canvas
-// bounces up into faces, and, during a fight, three lights that move with the
-// action (track()): a front fill on the camera's side of the fighters, low
-// so it lights bodies far more than the canvas, and two near-white back
+// for skin and the white canvas sits just under it: a key from almost
+// straight above that gives shadows and shape (kept low, since from above the
+// canvas takes all of it and becomes the brightest thing in frame), a soft
+// fill from below standing in for the light the canvas bounces up into faces,
+// and, during a fight, three lights that move with the action (track()): a
+// front fill on the camera's side of the fighters, low so that bodies, which
+// face it, take about three times what the canvas does, and two near-white back
 // lights behind and above them that skim the tops of heads and shoulders, so the
 // fighters have a bright edge against the mat and the crowd. Between fights
 // the back lights hang at two high corners, cool, where they light the cage
@@ -40,7 +42,7 @@ import { BACK, FOLLOW, POOL, backLightOut, ease, placeBackLight } from './fight-
 // on white gloves, so the fighters do not glow; on the walkout stage it is
 // lower, where the LEDs, the screens and the lamps are what should glow.
 // It eases with the light levels.
-const WIDE_TIER = { key: 45, fill: 160, rim: 185, spill: 90, canvas: 0.75 };
+const WIDE_TIER = { key: 12, fill: 380, rim: 200, spill: 20, canvas: 0.5 };
 
 export const PRESETS = {
   house: {
@@ -52,8 +54,8 @@ export const PRESETS = {
   },
   fight: {
     background: 0x030408, fog: 0.003, exposure: 1.05, environment: 0.05,
-    hemi: 0.15, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
-    key: 62, fill: 205, spill: 5, ringside: 12, accent: 140, rim: 420, canvas: 0.9,
+    hemi: 0.25, hemiSky: 0x6a7184, hemiGround: 0xeee6da, sun: 0, washA: 0.5, washB: 0.35,
+    key: 15, fill: 440, spill: 5, ringside: 12, accent: 140, rim: 380, canvas: 0.5,
     // The cheapest tier keeps the levels above. The other two tiers' materials
     // return much more of the same light (the canvas and the fighters'
     // highlights come out far brighter), so they get lower ones, measured on
