@@ -1142,10 +1142,9 @@ function beginGround(top, bottom) {
   if (!over) say('GROUND', groundHint(G));
 }
 const groundHint = G => {
-  const mine = fighters[0].ground === G ? (fighters[0] === G.top ? G.c : 1 - G.c) : null;
+  const mine = fighters[0].ground === G ? (fighters[0] === G.top ? 'top' : 'bottom') : null;
   if (mine === null) return G.bursts ? 'GROUND AND POUND!' : 'ON THE GROUND';
-  const bar = '■'.repeat(Math.round(mine * 10)).padEnd(10, '□');
-  return `${fighters[0] === G.top ? 'MASH SPACE TO KEEP HIM DOWN' : 'MASH SPACE TO ESCAPE'} ${bar}`;
+  return mine === 'top' ? 'MASH SPACE TO KEEP HIM DOWN' : 'MASH SPACE TO ESCAPE'; // the bar itself is drawn from getState().ground
 };
 
 function groundMash(f) {
@@ -2874,6 +2873,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
           : resting() ? 'break' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
       }
       const downed = fighters.find(f => f.down);
+      const grounded = fighters.find(f => f.ground)?.ground;
       const hipsXZ = f => { const h = f.bones.Hips.getWorldPosition(V()); return { x: h.x, z: h.z }; };
       const winner = fighters.find(f => f.won);
       return {
@@ -2882,6 +2882,8 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
         ...(phase === 'break' ? { breakLeft: held() ? 0 : clock.breakLeft } : {}),
         result: phase === 'over' || phase === 'ko' ? result : null,
         knockdown: downed ? { fighter: fighters.indexOf(downed), secondsLeft: Math.max(0, KNOCKDOWN.count - downed.down.t), progress: downed.down.progress } : null,
+        // The ground game's tug of war: who is on top and how much of the contest they hold (1 = the top fighter wins it).
+        ground: grounded ? { top: fighters.indexOf(grounded.top), control: grounded.c } : null,
         fighters: fighters.map((f, i) => ({
           name: picks[i].name ?? (i ? 'CPU' : 'You'), label: picks[i].body ?? 'Fighter', height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,

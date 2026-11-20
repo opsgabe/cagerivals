@@ -426,6 +426,68 @@
   background: var(--cr-gold);
 }
 
+/* ---- Ground game: tug of war ---- */
+
+.cr-hud-tug {
+  position: absolute;
+  left: 50%;
+  top: clamp(90px, 16vh, 160px);
+  transform: translateX(-50%);
+  width: min(56vw, 620px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cr-space-2);
+  pointer-events: none;
+}
+
+.cr-hud-tug[hidden] {
+  display: none;
+}
+
+.cr-hud-tug-label {
+  font-family: var(--cr-font-display);
+  font-size: clamp(13px, 1.8vw, 18px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cr-text);
+  text-shadow: 0 1px 4px #000;
+  animation: cr-tug-blink 0.8s steps(2, jump-none) infinite;
+}
+
+/* A parallelogram: the whole bar is slanted, so the line where red meets blue slants too. */
+.cr-hud-tug-bar {
+  width: 100%;
+  height: clamp(28px, 5.2vh, 46px);
+  display: flex;
+  transform: skewX(-20deg);
+  border: 3px solid #000;
+  background: #000;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 55%);
+  overflow: hidden;
+}
+
+.cr-hud-tug-red {
+  flex: 0 0 50%;
+  background: var(--cr-red);
+  border-right: 3px solid #000;
+  transition: flex-basis 90ms linear;
+}
+
+.cr-hud-tug-blue {
+  flex: 1 1 0;
+  background: var(--cr-blue);
+}
+
+@keyframes cr-tug-blink {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-hud-tug-label { animation: none; }
+  .cr-hud-tug-red { transition: none; }
+}
+
 /* ---- Notice and prompts ---- */
 
 .cr-hud-bottom {

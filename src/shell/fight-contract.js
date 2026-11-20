@@ -120,6 +120,9 @@
  *   still going; it may appear during 'ko' and must be there by 'over' in a module that reports `rounds`.
  * @property {0|1|null} winner                        0 is red, 1 is blue; null until someone wins, and at the end of a fight nobody won
  * @property {{ fighter: 0|1, secondsLeft: number, progress: number }|null} knockdown  progress runs 0 to 1
+ * @property {{ top: 0|1, control: number }|null} [ground]  optional: the ground game's tug of war while it runs, else null or
+ *   left out. top is the fighter on top; control runs 0 to 1 and is the top fighter's share (1 = they win it, 0 = the
+ *   bottom fighter escapes). The page draws it as a red and blue bar.
  * @property {FighterState[]} fighters                index 0 is red and the player, index 1 is blue and the CPU
  */
 
@@ -518,6 +521,15 @@ export function checkState(state, rules) {
     need(problems, down.fighter, 'getState().knockdown.fighter', isIndex, '0 or 1');
     need(problems, down.secondsLeft, 'getState().knockdown.secondsLeft', (v) => isNumber(v) && v >= 0, 'a number, 0 or more');
     needNumber(problems, down.progress, 'getState().knockdown.progress', 0, 1);
+  }
+
+  const ground = state.ground;
+  if (ground !== undefined && ground !== null) {
+    if (!isObject(ground)) problems.push(`getState().ground should be null or an object, but is ${show(ground)}`);
+    else {
+      need(problems, ground.top, 'getState().ground.top', isIndex, '0 or 1');
+      needNumber(problems, ground.control, 'getState().ground.control', 0, 1);
+    }
   }
 
   const list = state.fighters;

@@ -24,6 +24,11 @@
 // - The prompts fade a while after the fight starts. A state with
 //   walkIn: true (the fighters still walking to the cage) holds them up
 //   until the walk-in ends, so the fade counts from the first bell.
+// - While getState().ground is set (the ground game), a slanted red and blue
+//   tug-of-war bar sits under the clock: the red share is the red fighter's
+//   hold on the contest, and it slides as the two mash Space. Full red or
+//   full blue ends it. It is decoration for sighted players: the centre
+//   message says what to do, so the bar is hidden from screen readers.
 // - setPaused(true) dims everything and hides the centre message. hide()
 //   also clears it, so a new fight never starts dimmed.
 // - For a rematch call reset() BEFORE fight.restart(), so the FIGHT! flash
@@ -186,6 +191,17 @@ export function createHud(parent) {
   for (let i = 0; i < METER_STEPS; i++) cells.push(meter.appendChild(el('span', 'cr-hud-meter-cell')));
   message.append(mainLine, subLine, meter);
 
+  // The ground game's tug of war: a slanted bar, red on the left, blue on the right, the line between them slides.
+  const tug = el('div', 'cr-hud-tug');
+  tug.setAttribute('aria-hidden', 'true');
+  tug.hidden = true;
+  const tugLabel = el('div', 'cr-hud-tug-label', 'MASH SPACE');
+  const tugBar = el('div', 'cr-hud-tug-bar');
+  const tugRed = el('div', 'cr-hud-tug-red');
+  const tugBlue = el('div', 'cr-hud-tug-blue');
+  tugBar.append(tugRed, tugBlue);
+  tug.append(tugLabel, tugBar);
+
   const live = el('div', 'cr-visually-hidden');
   live.setAttribute('aria-live', 'polite');
   live.setAttribute('aria-atomic', 'true');
@@ -198,14 +214,14 @@ export function createHud(parent) {
   prompts.hidden = true;
   bottom.append(notice, prompts);
 
-  element.append(head, message, bottom, live, connectionSpoken);
+  element.append(head, message, tug, bottom, live, connectionSpoken);
   parent.append(element);
 
   // ---- What is on screen now ----
   const shown = {
     live: false, over: false, paused: false, clock: false, round: null, time: null,
     main: '', sub: '', cells: -1, tone: '', notice: '', prompts: '',
-    connection: '', connectionLevel: '', connectionSpoken: '',
+    connection: '', connectionLevel: '', connectionSpoken: '', tug: -1,
   };
 
   // ---- Message state ----
@@ -451,6 +467,22 @@ export function createHud(parent) {
     }
   }
 
+  // The tug of war: ground is getState().ground ({ top, control }) or null. control is the top fighter's share of the
+  // contest; the bar is red on the left, so it shows the share of whoever fights from the red corner.
+  function renderTug(ground) {
+    const on = Boolean(ground) && Number.isFinite(ground.control);
+    let percent = -1;
+    if (on) {
+      const topShare = clamp(ground.control, 0, 1);
+      const redIsTop = (ground.top === 1 ? 1 : 0) === (slots[0] === bars[0] ? 0 : 1);
+      percent = Math.round((redIsTop ? topShare : 1 - topShare) * 1000) / 10;
+    }
+    if (shown.tug === percent) return;
+    shown.tug = percent;
+    tug.hidden = !on;
+    if (on) tugRed.style.flexBasis = `${percent}%`;
+  }
+
   function render(state) {
     // A broken state is the contract checker's to report; the HUD keeps its
     // last picture rather than throwing inside the game loop.
@@ -479,6 +511,8 @@ export function createHud(parent) {
       downCount = Number.isFinite(knock.secondsLeft) ? Math.max(0, Math.ceil(knock.secondsLeft)) : 0;
       downCells = clamp(Math.round(knock.progress * METER_STEPS), 0, METER_STEPS);
     }
+
+    renderTug(ended ? null : state.ground);
 
     // The live region follows the state rather than the optional knockdown
     // and getUp events, so it works for modules that do not send them. A
@@ -691,6 +725,7 @@ export function createHud(parent) {
     wasDown = false;
     saidEnd = false;
     setOver(false);
+    renderTug(null);
     paintMessage();
     setNotice('');
   }

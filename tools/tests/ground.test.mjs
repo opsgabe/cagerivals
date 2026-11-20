@@ -145,3 +145,25 @@ test('the bell ends the hold, and both fighters are controllable afterwards', ()
     assert.ok(Number.isFinite(f.bones.Hips.getWorldPosition(f.root.position.clone()).x), `${name}: the hips are finite`);
   }
 }));
+
+test('getState().ground follows the hold: who is on top and the control meter, and it is gone when the hold ends', () => withFight(undefined, async ctx => {
+  for (const who of ['you', 'cpu']) {
+    const s = shoot(ctx, who);
+    s.off();
+    const g = s.fight.getState().ground;
+    assert.deepEqual(g, { top: who === 'you' ? 0 : 1, control: s.G.c }, `${who}: the state shows the hold`);
+    assert.ok(g.control >= 0 && g.control <= 1, `${who}: control is a share`);
+    // out of the hold by the referee stand-up: the state is clear again
+    s.tick(s.lab.frames(GROUND_MAX + 1.5));
+    assert.equal(s.fight.getState().ground, null, `${who}: no ground state once they are up`);
+  }
+}));
+
+test('the player mashing as the top fighter raises the shared control that getState().ground reports', () => withFight(undefined, async ctx => {
+  const s = shoot(ctx, 'you');
+  s.off();
+  const before = s.fight.getState().ground.control;
+  s.tick(s.lab.frames(0.6)); // let the hold settle: presses before GROUND.settle do not count
+  for (let i = 0; i < 4; i++) { pressSpace(s.lab); s.tick(2); }
+  assert.ok(s.fight.getState().ground.control > before, 'four presses on top push the control up');
+}));

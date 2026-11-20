@@ -10,6 +10,7 @@
 //   &show=controls                              the controls dialog, open, with sample bindings
 //   &show=hud                                   mid-fight bars
 //   &show=knockdown  &who=0|1                   knockdown count (0 = you are down, 1 = CPU)
+//   &show=ground  &top=0|1  &control=0..1       the ground game's tug of war (top: who is on top; control: the top fighter's share)
 //   &show=ko | over  &winner=0|1                knockout playing, and the result screen
 //   &show=notice                                walkout: only the "Loading fighters..." line
 //   &show=demo                                  a short fight that plays in a loop
@@ -220,6 +221,10 @@ export async function build({ THREE }) {
   } else {
     hud.show();
     if (show === 'knockdown') state.knockdown = { fighter: who, secondsLeft: 6.3, progress: 0.62 };
+    if (show === 'ground') {
+      state.ground = { top: Number(params.get('top') ?? 0) === 1 ? 1 : 0, control: Math.min(1, Math.max(0, Number(params.get('control') ?? 0.6))) };
+      hud.handleEvent({ type: 'message', text: 'GROUND', sub: state.ground.top === 0 ? 'MASH SPACE TO KEEP HIM DOWN' : 'MASH SPACE TO ESCAPE' });
+    }
     if (show === 'ko' || show === 'over') {
       state.phase = show;
       state.winner = winner;
