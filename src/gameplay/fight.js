@@ -172,7 +172,7 @@ const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAft
 const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
 // A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
 // the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
-const GNP = { punches: 3, every: 0.25, land: 0.55, cock: 0.45, end: 0.12 };
+const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.62, end: 0.14 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
@@ -1839,6 +1839,10 @@ function applyIK(f, opp, dt) {
   if (burst) {
     const whole = GNP.every * GNP.punches + GNP.end;
     const w = smoothstep(burst.t, 0, 0.08) * (1 - smoothstep(burst.t, whole - 0.1, whole));
+    // Sit up out of the takedown's hunch so the fists have room to wind up: the spine rolls back about the axis
+    // across the body, a little in each segment, and the head stays on the victim.
+    const side = V().crossVectors(UP, V().subVectors(f.ground.bottom.bones.Hips.getWorldPosition(V()), B.Hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize()).normalize();
+    for (const [n, a] of [['Spine', 0.16], ['Spine1', 0.2], ['Spine2', 0.2]]) rotateWorld(B[n], qTmp.setFromAxisAngle(side, a * w));
     const i = Math.min(GNP.punches - 1, Math.floor(burst.t / GNP.every)), p = (burst.t - i * GNP.every) / GNP.every;
     const s = i % 2 ? 'Left' : 'Right';
     const head = f.ground.bottom.bones.Head.getWorldPosition(V()), shoulder = B[`${s}Arm`].getWorldPosition(V());
