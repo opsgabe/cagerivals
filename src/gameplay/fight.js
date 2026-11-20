@@ -393,8 +393,8 @@ async function buildFighter(cfg) {
   look.obj.scale.multiplyScalar(height / lh);
   look.obj.position.y -= lookBox.min.y * (height / lh);
   // Body sliders (cfg.shape) only reshape the visible mesh, after its height is set from the stock body: f.bulk,
-  // f.mass, the height and the hitboxes keep the weight class. Build is a little more or less of the same BULK.
-  look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, cfg.shape, b => KIT_TO_MIXAMO[boneKey(b)], BULK));
+  // f.mass, the height and the hitboxes keep the weight class.
+  look.obj.traverse(o => o.isSkinnedMesh && shapeBody(o, cfg.shape, b => KIT_TO_MIXAMO[boneKey(b)]));
 
   const root = new THREE.Group(); root.add(obj, look.obj);
   scene.add(root);

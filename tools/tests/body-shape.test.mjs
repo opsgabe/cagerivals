@@ -12,13 +12,9 @@ export async function resolve(name, context, next) {
   return next(name, context);
 }`)}`);
 const THREE = await import('three');
-const { BONE_CAP, BONE_GAIN, BUILD_SPAN, FOLLOW, SHAPE_KEYS, boneGain, isStock, shapeBody, sliderValue } = await import('../../src/characters/body-shape.js');
-// A stand-in for fight.js's BULK table (build scales whatever table the caller passes).
-const BULK = {
-  Spine: 1.08, Spine1: 1.12, Spine2: 1.12, Neck: 1.1, LeftShoulder: 1.05, RightShoulder: 1.05,
-  LeftArm: 1.25, RightArm: 1.25, LeftForeArm: 1.2, RightForeArm: 1.2,
-  LeftUpLeg: 1.25, RightUpLeg: 1.25, LeftLeg: 1.2, RightLeg: 1.2,
-};
+const {
+  BONE_CAP, BONE_GAIN, FOLLOW, SHAPE_KEYS, TRAP_CAP, TRAP_TOTAL, boneGain, isStock, shapeBody, sliderValue,
+} = await import('../../src/characters/body-shape.js');
 
 const ALL = v => Object.fromEntries(SHAPE_KEYS.map(k => [k, v]));
 const near = (a, b, msg, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${msg ?? ''} ${a} should be ${b}`);
@@ -34,18 +30,42 @@ test('slider values: whole numbers from -10 to 10, anything else is stock', () =
   assert.ok(!isStock({ neck: -1 }));
 });
 
-test('build: more or less of the BULK table, fading out at the wrist, ankle and head', () => {
-  near(boneGain('LeftArm', 0.5, { build: 10 }, 1, BULK), BUILD_SPAN * 0.25);
-  near(boneGain('Spine', 0, { build: -10 }, 1, BULK), -BUILD_SPAN * 0.08);
-  near(boneGain('LeftUpLeg', 0, { build: 10 }, 1, BULK), BUILD_SPAN * 0.25, 'full at the hip end');
-  near(boneGain('LeftLeg', 0.5, { build: 10 }, 1, BULK), BUILD_SPAN * 0.2);
+test('build: overall muscle, most on the chest, arms and thighs, least on the waist, off the wrist, ankle and head', () => {
+  near(boneGain('LeftArm', 0.5, { build: 10 }), BONE_CAP.LeftArm, 'the upper arm, as far as its cap');
+  near(boneGain('LeftArm', 0.5, { build: -10 }), -0.12);
+  near(boneGain('LeftUpLeg', 0, { build: 10 }), 0.15, 'full at the hip end');
+  near(boneGain('LeftLeg', 0.5, { build: 10 }), 0.15 * FOLLOW.legs, 'the calf follows the thigh');
+  const torso = v => ['Spine2', 'Spine1', 'Spine'].map(n => boneGain(n, 0.5, { build: v }));
+  assert.ok(torso(10)[0] > torso(10)[1] && torso(10)[1] > torso(10)[2], `chest, belly, waist at +10: ${torso(10)}`);
+  assert.ok(torso(10)[2] <= 0.03, 'the waist least');
+  assert.ok(boneGain('LeftArm', 0.5, { build: 10 }) > torso(10)[0] && boneGain('LeftUpLeg', 0.5, { build: 10 }) > torso(10)[0]);
   for (const [name, t] of [['LeftLeg', 1], ['RightLeg', 1], ['LeftForeArm', 1], ['Neck', 1]]) {
-    for (const v of [10, -10]) near(boneGain(name, t, { build: v }, 1, BULK), 0, `${name} far end, build ${v}`);
+    for (const v of [10, -10]) near(boneGain(name, t, { build: v }), 0, `${name} far end, build ${v}`);
   }
-  for (const name of ['Head', 'LeftHand', 'LeftFoot', 'RightToeBase']) assert.equal(boneGain(name, 0.5, { build: 10 }, 1, BULK), 0, name);
-  near(boneGain('Hips', 0, { build: 10 }, 1, BULK), BUILD_SPAN * 0.25, 'the pelvis fills out like the thighs');
-  assert.equal(boneGain('Hips', 0, { build: -10 }, 1, BULK), 0, 'but never gets narrower');
-  assert.equal(boneGain('LeftArm', 0.5, { build: 10 }), 0, 'no BULK table, no build');
+  for (const name of ['Head', 'LeftHand', 'LeftFoot', 'RightToeBase']) assert.equal(boneGain(name, 0.5, { build: 10 }), 0, name);
+  near(boneGain('Hips', 0, { build: 10 }), 0.12, 'the pelvis fills out with the thighs');
+  assert.equal(boneGain('Hips', 0, { build: -10 }), 0, 'but never gets narrower');
+});
+
+test('neck: the neck and the traps around it, never the head or the deltoid', () => {
+  const top = { front: 0, up: 1 }, back = -1, side = { front: 0, up: 0 };
+  near(boneGain('Neck', 0.5, { neck: 10 }, 1), 0.15, 'the front of the neck');
+  near(boneGain('Neck', 1, { neck: 10 }, back), 0, 'the head end, back');
+  near(boneGain('Neck', 1, { neck: 10 }, side), 0, 'the head end, side');
+  assert.ok(boneGain('Neck', 0.1, { neck: 10 }, back) >= 0.5, 'the back of the neck base fills out');
+  assert.ok(boneGain('Neck', 0.1, { neck: 10 }, side) >= 0.4, 'the sides of the neck base run into the traps');
+  near(boneGain('Neck', 0.5, { neck: 10 }, side), 0.15, 'mid neck: just the neck');
+  near(boneGain('LeftShoulder', 0.3, { neck: 10 }, top), 0.6, 'the traps on top of the clavicle');
+  near(boneGain('LeftShoulder', 0.3, { neck: 10 }, { front: 0, up: -1 }), 0, 'never under it');
+  near(boneGain('LeftShoulder', 0.9, { neck: 10 }, top), 0, 'gone before the deltoid');
+  assert.equal(boneGain('LeftArm', 0, { neck: 10 }, top), 0, 'the deltoid never');
+  assert.ok(boneGain('Spine2', 0.9, { neck: 10 }, back) >= 0.2, 'the upper back under the neck');
+  near(boneGain('Spine2', 0.9, { neck: 10 }, 1), 0, 'but not the chest');
+  near(boneGain('Spine2', 0.3, { neck: 10 }, back), 0, 'nor the middle of the back');
+  near(boneGain('LeftShoulder', 0.3, { neck: -10 }, top), BONE_GAIN[0], 'and -10 drops the traps');
+  // The traps stack on a bone already at its cap, within their own caps.
+  const all = boneGain('LeftShoulder', 0.3, ALL(10), top);
+  assert.ok(all > BONE_CAP.LeftShoulder && all <= BONE_CAP.LeftShoulder + TRAP_CAP[1] && all <= TRAP_TOTAL, String(all));
 });
 
 test('bone gains follow the slider table, fade at the wrist, ankle and head, and stay clamped', () => {
@@ -63,26 +83,36 @@ test('bone gains follow the slider table, fade at the wrist, ankle and head, and
   near(boneGain('LeftLeg', 0.5, { legs: 10 }), 0.14 * FOLLOW.legs, 'the calf follows the thigh');
   near(boneGain('Hips', 0, { legs: 10 }), 0.12, 'legs fill out the pelvis');
   near(boneGain('Hips', 1, { legs: 10 }), 0, 'up to the spine');
-  for (const shape of [{ legs: -10 }, { waist: 10 }, ALL(-10)]) assert.equal(boneGain('Hips', 0, shape, 1, BULK), 0, `pelvis never narrower, ${JSON.stringify(shape)}`);
+  for (const shape of [{ legs: -10 }, { waist: 10 }, ALL(-10)]) assert.equal(boneGain('Hips', 0, shape, 1), 0, `pelvis never narrower, ${JSON.stringify(shape)}`);
   near(boneGain('LeftShoulder', 0.5, { shoulders: 10 }), 0.14, 'clavicles');
-  near(boneGain('LeftShoulder', 0.5, ALL(10), 1, BULK), BONE_CAP.LeftShoulder, 'traps capped');
-  near(boneGain('LeftLeg', 0.3, ALL(10), 1, BULK), BONE_CAP.LeftLeg, 'calf capped');
+  near(boneGain('LeftShoulder', 0.5, ALL(10), 1), BONE_CAP.LeftShoulder, 'clavicle capped');
+  near(boneGain('LeftLeg', 0.3, ALL(10), 1), BONE_CAP.LeftLeg, 'calf capped');
+  near(boneGain('LeftUpLeg', 0.3, ALL(10), 1), BONE_CAP.LeftUpLeg, 'thigh capped');
   near(boneGain('LeftArm', 0.3, { shoulders: 10 }), 0, 'deltoid cap ends');
   near(boneGain('Spine1', 0.2, { chest: 10 }), 0, 'chest starts at t 0.3');
   near(boneGain('Spine2', 0.5, { chest: 10 }, 1), 0.12, 'front of the chest');
   near(boneGain('Spine2', 0.5, { chest: 10 }, -1), 0.12 * 0.35, 'back of the chest');
   near(boneGain('LeftArm', 0, ALL(10)), BONE_CAP.LeftArm, 'clamped at +10');
-  near(boneGain('LeftArm', 0, { build: 10, shoulders: 10, arms: 10 }, 1, BULK), BONE_CAP.LeftArm, 'deltoid capped');
+  near(boneGain('LeftArm', 0, { build: 10, shoulders: 10, arms: 10 }, 1), BONE_CAP.LeftArm, 'deltoid capped');
   for (const name of ['Head', 'LeftHand', 'RightHandIndex1', 'LeftFoot', 'RightToeBase']) {
-    for (const t of [0, 0.5, 1]) assert.equal(boneGain(name, t, ALL(10), 1, BULK), 0, `${name} never moves`);
+    for (const t of [0, 0.5, 1]) assert.equal(boneGain(name, t, ALL(10), 1), 0, `${name} never moves`);
   }
+  // Facing forward no trap push applies: every bone stays within its cap. The traps (up, back, out to the
+  // side) may add to that, within TRAP_TOTAL.
   for (const name of ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftUpLeg', 'LeftLeg']) {
     for (let t = 0; t <= 1; t += 0.05) {
       for (const shape of [ALL(10), ALL(-10)]) {
-        const g = boneGain(name, t, shape, -1, BULK);
+        const g = boneGain(name, t, shape, 1);
         assert.ok(g >= BONE_GAIN[0] && g <= Math.min(BONE_GAIN[1], BONE_CAP[name] ?? 1), `${name} at ${t}: ${g}`);
+        for (const facing of [-1, { front: 0, up: 1 }, { front: 0, up: 0 }, { front: -0.5, up: 0.7 }]) {
+          const h = boneGain(name, t, shape, facing);
+          assert.ok(h >= BONE_GAIN[0] && h <= TRAP_TOTAL, `${name} at ${t}, ${JSON.stringify(facing)}: ${h}`);
+        }
       }
     }
+  }
+  for (const name of ['Hips', 'Spine', 'LeftArm', 'LeftForeArm', 'LeftUpLeg', 'LeftLeg']) {
+    assert.equal(boneGain(name, 0.5, ALL(10), -1), boneGain(name, 0.5, ALL(10), 1), `${name} has no traps`);
   }
   assert.equal(boneGain('LeftForeArm', 0, { forearms: '10', arms: 2.5 }), 0, 'bad values count as 0');
 });
@@ -118,7 +148,7 @@ const radius = (mesh, ring) => {
 const boneState = mesh => mesh.skeleton.bones.flatMap(b => [...b.position.toArray(), ...b.quaternion.toArray(), ...b.scale.toArray()]);
 
 test('shapeBody: stock and broken shapes leave the mesh exactly as it was', () => {
-  for (const shape of [undefined, null, {}, ALL(0), { build: 10 }, { arms: '3', legs: 2.5, waist: 11, wings: 4 }, 'thick', [5]]) {
+  for (const shape of [undefined, null, {}, ALL(0), { arms: '3', legs: 2.5, waist: 11, wings: 4 }, 'thick', [5]]) {
     const mesh = rig(), before = mesh.geometry.attributes.position.array.slice(), version = mesh.geometry.attributes.position.version;
     assert.doesNotThrow(() => shapeBody(mesh, shape, key));
     assert.deepEqual(mesh.geometry.attributes.position.array, before, JSON.stringify(shape));
@@ -188,7 +218,7 @@ const vert = (mesh, name) => new THREE.Vector3().fromBufferAttribute(mesh.geomet
 test('shapeBody: build and every slider leave the feet exactly where they were (poseBody reads the soles)', () => {
   for (const shape of [{ build: 10 }, { build: -10 }, { legs: 10 }, { legs: -10 }, ALL(10), ALL(-10)]) {
     const mesh = legRig(), before = Object.fromEntries(FEET.map(n => [n, vert(mesh, n)])), shin = vert(mesh, 'shin');
-    shapeBody(mesh, shape, key, BULK);
+    shapeBody(mesh, shape, key);
     for (const n of FEET) assert.deepEqual(vert(mesh, n).toArray(), before[n].toArray(), `${n}, ${JSON.stringify(shape)}`);
     assert.notDeepEqual(vert(mesh, 'shin').toArray(), shin.toArray(), `the shin itself does change, ${JSON.stringify(shape)}`);
   }
@@ -197,7 +227,7 @@ test('shapeBody: build and every slider leave the feet exactly where they were (
 test('shapeBody: thighs grow to the front, back and outside, never across the midline or out past the hips', () => {
   for (const shape of [{ legs: 10 }, { build: 10 }, ALL(10)]) {
     const mesh = legRig(), was = Object.fromEntries(Object.keys(LEG_VERTS).map(n => [n, vert(mesh, n)]));
-    shapeBody(mesh, shape, key, BULK);
+    shapeBody(mesh, shape, key);
     const label = JSON.stringify(shape);
     near(vert(mesh, 'inner').x, was.inner.x, `inner thigh stays put, ${label}`, 1e-6);
     const crotch = vert(mesh, 'crotch');
@@ -213,12 +243,12 @@ test('shapeBody: thighs grow to the front, back and outside, never across the mi
   }
   for (const shape of [{ legs: -10 }, { build: -10 }, ALL(-10)]) {
     const mesh = legRig(), hip = vert(mesh, 'hip');
-    shapeBody(mesh, shape, key, BULK);
+    shapeBody(mesh, shape, key);
     assert.deepEqual(vert(mesh, 'hip').toArray(), hip.toArray(), `the pelvis never gets narrower, ${JSON.stringify(shape)}`);
   }
   // Slimming still pulls every side in toward the thigh bone, which moves the inner thigh away from the midline.
   const mesh = legRig(), inner = vert(mesh, 'inner'), outer = vert(mesh, 'outer');
-  shapeBody(mesh, { legs: -10 }, key, BULK);
+  shapeBody(mesh, { legs: -10 }, key);
   assert.ok(vert(mesh, 'outer').x < outer.x - 0.005 && vert(mesh, 'inner').x > inner.x + 0.005);
 });
 
@@ -250,6 +280,10 @@ const RINGS = [
   ['thigh', 'LeftUpLeg', 'LeftLeg', 0.5, 0.085, 0.095, { LeftUpLeg: 1 }],
   ['calf', 'LeftLeg', 'LeftFoot', 0.5, 0.06, 0.065, { LeftLeg: 1 }],
   ['neck', 'Neck', 'Head', 0.4, 0.055, 0.06, { Neck: 1 }],
+  // The traps: the base of the neck, the clavicle (a ring around it, its top is the trap) and the upper back.
+  ['neckBase', 'Neck', 'Head', 0.05, 0.065, 0.07, { Neck: 1 }],
+  ['clavicle', 'LeftShoulder', 'LeftArm', 0.35, 0.05, 0.05, { LeftShoulder: 1 }],
+  ['upperBack', 'Spine2', 'Neck', 0.8, 0.13, 0.1, { Spine2: 1 }],
 ];
 const RING = 24;
 function mannequin() {
@@ -263,7 +297,7 @@ function mannequin() {
   MANNEQUIN.forEach(([, parent], i) => parent && bones[at[parent]].add(bones[i]));
   const pos = [], idx = [], wts = [], v = new THREE.Vector3();
   for (const [, from, to, t, across, depth, weights] of RINGS) {
-    const c = BONE_AT[from].clone().lerp(BONE_AT[to], t), arm = from.includes('Arm');
+    const c = BONE_AT[from].clone().lerp(BONE_AT[to], t), arm = /Arm|Shoulder/.test(from); // across the bone in y and z
     const e = Object.entries(weights);
     for (let k = 0; k < RING; k++) {
       const s = Math.sin((k / RING) * Math.PI * 2), co = Math.cos((k / RING) * Math.PI * 2);
@@ -283,10 +317,12 @@ function mannequin() {
 }
 // The measures, on the mannequin after shapeBody: front-view widths (chest, waist, hips across both sides,
 // both thighs just below the crotch, both deltoids once the arms come down), how far the chest stands out
-// in front, and thickness (the average distance of a ring from its bone: deltoid, limbs, neck).
+// in front, and thickness (the average distance of a ring from its bone: deltoid, limbs, neck). measure().traps
+// has the traps on their own: how high the top of the clavicle stands over the bone, how far its underside
+// hangs below it, the width and depth of the neck base, and how far the upper back stands out behind.
 function measure(shape) {
   const mesh = mannequin();
-  shapeBody(mesh, shape, key, BULK);
+  shapeBody(mesh, shape, key);
   const p = mesh.geometry.attributes.position, ring = n => {
     const r = RINGS.findIndex(x => x[0] === n);
     return Array.from({ length: RING }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, r * RING + k));
@@ -302,14 +338,21 @@ function measure(shape) {
     delt: 2 * (BONE_AT.LeftArm.x + Math.max(...ring('delt').map(q => q.y)) - BONE_AT.LeftArm.y),
     chestFront: Math.max(...ring('chest').map(q => q.z)) - BONE_AT.Spine2.z, deltoid: thick('delt'),
     upperArm: thick('upperArm'), forearm: thick('forearm'), thigh: thick('thigh'), calf: thick('calf'), neck: thick('neck'),
+    traps: {
+      top: Math.max(...ring('clavicle').map(q => q.y)) - BONE_AT.LeftShoulder.clone().lerp(BONE_AT.LeftArm, 0.35).y,
+      under: BONE_AT.LeftShoulder.clone().lerp(BONE_AT.LeftArm, 0.35).y - Math.min(...ring('clavicle').map(q => q.y)),
+      neckBase: maxX('neckBase') - minX('neckBase'), neckBack: -Math.min(...ring('neckBase').map(q => q.z)),
+      upperBack: -Math.min(...ring('upperBack').map(q => q.z)),
+    },
   };
 }
+const REGIONS = ['chest', 'waist', 'hips', 'thighs', 'delt', 'chestFront', 'deltoid', 'upperArm', 'forearm', 'thigh', 'calf', 'neck'];
 // The menu's presets (src/ui/body-sliders.js) when this branch has them, else a copy of them.
 const PRESETS = await import('../../src/ui/body-sliders.js').then(m => m.SHAPE_PRESETS).catch(() => [
-  { label: 'Lean', shape: { build: -7, shoulders: -2, chest: -3, arms: -5, forearms: -3, waist: -6, legs: -4, neck: -3 } },
-  { label: 'Athletic', shape: { build: 3, shoulders: 6, chest: 6, arms: 4, forearms: 2, waist: -4, legs: 4, neck: 2 } },
-  { label: 'Stocky', shape: { build: 4, shoulders: 2, chest: 3, arms: 3, forearms: 6, waist: 3, legs: 7, neck: 9 } },
-  { label: 'Heavy', shape: { build: 10, shoulders: 5, chest: 10, arms: 9, forearms: 4, waist: 5, legs: 10, neck: 6 } },
+  { label: 'Lean', shape: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -6, legs: -5, neck: -4 } },
+  { label: 'Athletic', shape: { build: 3, shoulders: 10, chest: 8, arms: 4, forearms: 2, waist: -6, legs: 3, neck: 1 } },
+  { label: 'Stocky', shape: { build: 3, shoulders: -5, chest: 3, arms: 3, forearms: 8, waist: 3, legs: 6, neck: 10 } },
+  { label: 'Heavy', shape: { build: 10, shoulders: 7, chest: 10, arms: 9, forearms: 5, waist: 5, legs: 10, neck: 5 } },
 ]);
 // Whole-body shapes: the extremes and every preset. CASES adds each slider alone at +10 and -10.
 const BODIES = [
@@ -359,7 +402,7 @@ test('proportions: no balloon deltoids, no region past +15% even with everything
   for (const [label, shape] of CASES) {
     const m = measure(shape);
     assert.ok(grow(m, 'delt') <= 0.07, `${label}: deltoids ${grow(m, 'delt')}`);
-    for (const k of Object.keys(STOCK)) assert.ok(grow(m, k) <= 0.15 + 1e-6, `${label}: ${k} ${grow(m, k)}`);
+    for (const k of REGIONS) assert.ok(grow(m, k) <= 0.15 + 1e-6, `${label}: ${k} ${grow(m, k)}`);
   }
 });
 
@@ -395,12 +438,65 @@ test('every slider reads on its own: +10 and -10 each move its own part by at le
   }
 });
 
-test('the presets look different: every pair differs by 3% or more in two of chest, upper arm, thigh and calf', () => {
+// Build is the headline slider: on its own it has to read at the game camera, so it moves the parts that make
+// the outline (arms, thighs, chest) by about as much as their own sliders, and the waist least.
+test('build alone reads: +10 clearly more muscular, -10 clearly leaner, the waist least', () => {
+  const big = measure({ build: 10 }), lean = measure({ build: -10 });
+  for (const [k, more, less] of [['upperArm', 0.12, -0.1], ['thigh', 0.1, -0.1], ['chest', 0.1, -0.06], ['chestFront', 0.1, -0.06],
+    ['forearm', 0.08, -0.08], ['calf', 0.1, -0.08], ['deltoid', 0.08, -0.08]]) {
+    assert.ok(grow(big, k) >= more, `build +10 ${k} ${grow(big, k)}`);
+    assert.ok(grow(lean, k) <= less, `build -10 ${k} ${grow(lean, k)}`);
+  }
+  assert.ok(grow(big, 'waist') > 0 && grow(big, 'waist') <= grow(big, 'chest') / 4, 'the waist grows least');
+  assert.ok(grow(big, 'delt') > 0.02 && grow(lean, 'delt') < -0.02, 'the shoulders follow, under the deltoid cap');
+  assert.ok(big.traps.top / STOCK.traps.top - 1 >= 0.2, 'and some traps');
+  // As much as the arms and legs sliders on their own.
+  assert.ok(grow(big, 'upperArm') >= grow(measure({ arms: 10 }), 'upperArm') - 1e-9);
+  assert.ok(grow(big, 'thigh') >= grow(measure({ legs: 10 }), 'thigh') * 0.9);
+});
+
+// Neck: the guard covers the front of the neck, so the slider is the neck and the traps around it, which show
+// beside the gloves from the front (the slope from neck to shoulder) and behind the head from the side.
+test('neck reads past the guard: the traps rise, the back of the neck and upper back fill out, the deltoid stays', () => {
+  const thick = measure({ neck: 10 }), thin = measure({ neck: -10 });
+  const t = (m, k) => m.traps[k] / STOCK.traps[k] - 1;
+  assert.ok(t(thick, 'top') >= 0.4, `the top of the traps rises ${t(thick, 'top')}`);
+  assert.ok(t(thick, 'neckBase') >= 0.3 && t(thick, 'neckBack') >= 0.4, 'the neck base widens and fills out behind');
+  assert.ok(t(thick, 'upperBack') >= 0.15, `the upper back fills out ${t(thick, 'upperBack')}`);
+  assert.ok(grow(thick, 'neck') >= 0.1 && grow(thick, 'neck') <= 0.15 + 1e-6, 'the neck itself, within its cap');
+  near(t(thick, 'under'), 0, 'nothing under the clavicle');
+  for (const k of ['delt', 'deltoid', 'chest', 'chestFront', 'upperArm']) near(grow(thick, k), 0, `neck leaves ${k}`);
+  for (const k of ['top', 'neckBase', 'neckBack', 'upperBack']) assert.ok(t(thin, k) <= -0.08, `neck -10 ${k} ${t(thin, k)}`);
+});
+
+// Seen from the front at the game camera, a body reads by its outline: the width across the shoulders, the
+// waist and the thighs. Every pair of presets has to differ in two of the three.
+test('the presets have their own outline: every pair differs by 2% or more in two of shoulders, waist and thighs', () => {
   const m = PRESETS.map(p => [p.label, measure(p.shape)]);
   for (let i = 0; i < m.length; i++) {
     for (let j = i + 1; j < m.length; j++) {
-      const apart = ['chest', 'upperArm', 'thigh', 'calf'].filter(k => Math.abs(m[i][1][k] / m[j][1][k] - 1) >= 0.03);
+      const apart = ['delt', 'waist', 'thigh'].filter(k => Math.abs(m[i][1][k] / m[j][1][k] - 1) >= 0.02);
       assert.ok(apart.length >= 2, `${m[i][0]} and ${m[j][0]} differ only in ${apart.join(', ') || 'nothing'}`);
     }
   }
+});
+
+test('each preset reads as its type: Lean narrow, Athletic a V, Stocky thick neck and waist, Heavy the biggest', () => {
+  const m = Object.fromEntries(PRESETS.map(p => [p.label, measure(p.shape)]));
+  assert.deepEqual(Object.keys(m), ['Lean', 'Athletic', 'Stocky', 'Heavy']);
+  const all = Object.values(m), least = k => Math.min(...all.map(x => x[k])), most = k => Math.max(...all.map(x => x[k]));
+  for (const k of ['chest', 'waist', 'delt', 'upperArm', 'forearm', 'thigh', 'calf', 'neck']) {
+    assert.equal(m.Lean[k], least(k), `Lean is the narrowest in ${k}`);
+    assert.ok(m.Lean[k] < STOCK[k], `Lean is narrower than stock in ${k}`);
+  }
+  const vee = x => x.delt / x.waist;
+  assert.equal(vee(m.Athletic), Math.max(...all.map(vee)), 'Athletic has the biggest V');
+  assert.ok(m.Athletic.waist < STOCK.waist && m.Athletic.delt > STOCK.delt, 'Athletic: broad shoulders, narrow waist');
+  const trapsMost = k => Math.max(...all.map(x => x.traps[k]));
+  for (const k of ['neckBase', 'neckBack']) assert.equal(m.Stocky.traps[k], trapsMost(k), `Stocky leads the neck in ${k}`);
+  const square = x => x.waist / x.chest;
+  assert.equal(square(m.Stocky), Math.max(...all.map(square)), 'Stocky has the waist closest to the chest');
+  assert.ok(m.Stocky.delt < m.Athletic.delt && m.Stocky.forearm >= m.Athletic.forearm && m.Stocky.thigh > m.Athletic.thigh,
+    'Stocky: narrower shoulders than Athletic, thicker forearms and legs');
+  for (const k of ['chest', 'delt', 'upperArm', 'thigh', 'calf']) assert.equal(m.Heavy[k], most(k), `Heavy is the biggest in ${k}`);
 });
