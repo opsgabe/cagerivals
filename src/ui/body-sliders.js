@@ -26,12 +26,19 @@ import {
 } from '../shell/fight-contract.js';
 
 // In the order the buttons are shown. Applied only to the sliders a roster
-// has, so a preset never sets a value the module would ignore.
+// has, so a preset never sets a value the module would ignore. Each has its
+// own outline at the game camera (every pair differs by 4 px or more in two of
+// the shoulder, waist and thigh widths): Lean is narrow everywhere; Athletic a
+// V (the broadest shoulders and chest over the narrowest waist, build and
+// legs left stock); Stocky short and thick (the most neck and traps, thick
+// forearms and legs, the thickest waist, narrow shoulders, stock arms); Heavy
+// the biggest build, chest, arms, shoulders and legs, with a trim waist and
+// neck, so the waist and traps stay Stocky's.
 export const SHAPE_PRESETS = [
-  { id: 'lean', label: 'Lean', shape: { build: -7, shoulders: -2, chest: -3, arms: -5, forearms: -3, waist: -6, legs: -4, neck: -3 } },
-  { id: 'athletic', label: 'Athletic', shape: { build: 3, shoulders: 6, chest: 6, arms: 4, forearms: 2, waist: -4, legs: 4, neck: 2 } },
-  { id: 'stocky', label: 'Stocky', shape: { build: 4, shoulders: 2, chest: 3, arms: 3, forearms: 6, waist: 3, legs: 7, neck: 9 } },
-  { id: 'heavy', label: 'Heavy', shape: { build: 10, shoulders: 5, chest: 10, arms: 9, forearms: 4, waist: 5, legs: 10, neck: 6 } },
+  { id: 'lean', label: 'Lean', shape: { build: -8, shoulders: -4, chest: -4, arms: -4, forearms: -2, waist: -8, legs: -5, neck: -4 } },
+  { id: 'athletic', label: 'Athletic', shape: { build: 0, shoulders: 10, chest: 10, arms: 5, forearms: 2, waist: -10, legs: 0, neck: 2 } },
+  { id: 'stocky', label: 'Stocky', shape: { build: 2, shoulders: -10, chest: 8, arms: 0, forearms: 10, waist: 10, legs: 10, neck: 10 } },
+  { id: 'heavy', label: 'Heavy', shape: { build: 10, shoulders: 10, chest: 10, arms: 10, forearms: 6, waist: -2, legs: 10, neck: 0 } },
 ];
 
 const SLIDERS = new Map(SHAPE_SLIDERS.map((slider) => [slider.key, slider]));
