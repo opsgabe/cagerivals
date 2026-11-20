@@ -28,15 +28,18 @@ export const isStock = shape => SHAPE_KEYS.every(k => sliderValue(shape, k) === 
 // says which side of the bone gets the push (FACING): 'front' mostly the side that faces forward (the chest,
 // not the back); 'top', 'back' and 'side' only the side that faces up, back or out to the side. Those three
 // are the traps: the top of a clavicle, the upper back under the neck and the base of the neck.
-// The ranges are kept in proportion: the waist moves least (a thick waist loses the V), the shoulders widen
-// the clavicles and only touch the top of the deltoid, and a limb thickens evenly from shoulder to wrist and
+// The ranges are kept in proportion: the shoulders widen the clavicles and only touch the top of the
+// deltoid, and a limb thickens evenly from shoulder to wrist and
 // hip to ankle: arms also drive most of the forearm (FOLLOW of its share) and legs most of the calf, so the
 // forearms slider is a tweak on top (which still drags the lower upper arm a little, for the same reason).
 // Legs also fill out the pelvis a little, so thicker thighs sit under wider hips and shorts, never past them.
+// Waist is the waist and the top of the pelvis at the belt line (only wider there, never narrower), so a
+// thick waist shows above the shorts; with build it stays within 15%.
 // Build is overall muscle: most on the chest, arms and thighs, some on the clavicles, traps and deltoids
 // (under their caps), least on the waist. Neck is the neck and the traps around it: the slope from the neck
-// to the shoulder rises and the back of the neck and the upper back fill out, so it shows past the guard
-// from the front and from the side. tools/tests/body-shape.test.mjs checks the proportions on a made-up body.
+// to the shoulder rises well above the clavicle and the back of the neck and the upper back fill out, so it
+// shows beside the guard from the front and behind the head from the side (the gloves hide the neck itself).
+// tools/tests/body-shape.test.mjs checks the proportions on a made-up body.
 const ease = THREE.MathUtils.smoothstep; // (x, min, max)
 const full = () => 1;
 const fadeOut = (from, to, floor = 0) => t => 1 - (1 - floor) * ease(t, from, to);
@@ -44,14 +47,16 @@ const both = (name, fade) => ({ [`Left${name}`]: fade, [`Right${name}`]: fade })
 export const FOLLOW = { arms: 0.8, legs: 0.85 }; // the share of the upper limb's push its lower limb gets
 // Half strength on the deltoid (the shoulders slider's part), full down the arm, FOLLOW of it at the elbow.
 const UPPER_ARM = t => (0.5 + 0.5 * ease(t, 0.05, 0.35)) * (1 - (1 - FOLLOW.arms) * ease(t, 0.8, 1));
-// Build fills the deltoid a little more than the arms slider does (still under the deltoid cap).
-const BUILD_ARM = t => (0.7 + 0.3 * ease(t, 0.05, 0.35)) * (1 - (1 - FOLLOW.arms) * ease(t, 0.8, 1));
+// Build fills the whole deltoid (up to the deltoid cap), so the shoulder outline grows with it.
+const BUILD_ARM = t => 1 - (1 - FOLLOW.arms) * ease(t, 0.8, 1);
 const FOREARM = t => FOLLOW.arms * (1 - ease(t, 0.75, 1));
 const CALF = t => FOLLOW.legs * (1 - ease(t, 0.8, 1));
 // The pelvis only widens (see shapeBody), up to the spine.
 const PELVIS = fadeOut(0.5, 1);
-// The traps on a clavicle: from the neck to two thirds of the way out, gone before the deltoid.
-const TRAPS = t => 1 - ease(t, 0.45, 0.85);
+// The top of the pelvis, under the waist: the belt line.
+const BELT = t => ease(t, 0.3, 0.8);
+// The traps on a clavicle: from the neck to most of the way out, gone before the deltoid.
+const TRAPS = t => 1 - ease(t, 0.6, 0.95);
 // The base of the neck, where the traps run into it.
 const NECK_BASE = t => 1 - ease(t, 0.15, 0.4);
 // The upper back: the top of Spine2, under the neck.
@@ -61,7 +66,7 @@ const SLIDERS = {
     Spine2: { fade: full, up: 0.12, down: 0.08 }, Spine1: { fade: full, up: 0.07, down: 0.06 },
     Spine: { fade: full, up: 0.02, down: 0.05 }, // the waist least
     Hips: { fade: PELVIS, up: 0.12, down: 0 },
-    ...both('Shoulder', [{ fade: full, up: 0.12, down: 0.08 }, { fade: TRAPS, up: 0.2, down: 0.1, dir: 'top' }]),
+    ...both('Shoulder', [{ fade: full, up: 0.14, down: 0.1 }, { fade: TRAPS, up: 0.3, down: 0.1, dir: 'top' }]),
     ...both('Arm', { fade: BUILD_ARM, up: 0.14, down: 0.12 }),
     ...both('ForeArm', { fade: FOREARM, up: 0.14, down: 0.12 }),
     ...both('UpLeg', { fade: full, up: 0.15, down: 0.11 }), ...both('Leg', { fade: CALF, up: 0.15, down: 0.11 }),
@@ -75,7 +80,10 @@ const SLIDERS = {
     ...both('ForeArm', fadeOut(0.75, 1)),
     ...both('Arm', t => ease(t, 0.15, 0.45) * (0.25 + 0.75 * ease(t, 0.6, 1))),
   } },
-  waist: { up: 0.06, down: 0.1, bones: { Spine: full, Spine1: fadeOut(0.4, 0.6) } },
+  waist: { up: 0.13, down: 0.12, bones: {
+    Spine: full, Spine1: fadeOut(0.4, 0.6),
+    Hips: { fade: BELT, up: 0.12, down: 0 }, // the top of the pelvis, at the belt line: wider, never narrower
+  } },
   legs: { up: 0.14, down: 0.1, bones: {
     ...both('UpLeg', full), ...both('Leg', CALF),
     Hips: { fade: PELVIS, up: 0.12, down: 0 }, // the pelvis: wider, never narrower
@@ -83,10 +91,10 @@ const SLIDERS = {
   neck: { up: 0.15, down: 0.1, bones: {
     Neck: [
       fadeOut(0.6, 1), // the neck itself
-      { fade: NECK_BASE, up: 0.4, down: 0.12, dir: 'back' }, { fade: NECK_BASE, up: 0.3, down: 0.1, dir: 'side' },
+      { fade: NECK_BASE, up: 0.8, down: 0.12, dir: 'back' }, { fade: NECK_BASE, up: 0.7, down: 0.1, dir: 'side' },
     ],
-    ...both('Shoulder', { fade: TRAPS, up: 0.6, down: 0.15, dir: 'top' }),
-    Spine2: { fade: UPPER_BACK, up: 0.25, down: 0.1, dir: 'back' },
+    ...both('Shoulder', { fade: TRAPS, up: 1.6, down: 0.15, dir: 'top' }),
+    Spine2: { fade: UPPER_BACK, up: 0.4, down: 0.1, dir: 'back' },
   } },
 };
 // How much of a push a vertex gets by which way it sits from the bone: f and u are the share of its offset
@@ -112,8 +120,8 @@ export const BONE_CAP = {
   ...both('Shoulder', 0.14), ...both('Arm', 0.14), ...both('ForeArm', 0.15), ...both('UpLeg', 0.19), ...both('Leg', 0.15),
   Neck: 0.15, Spine2: 0.15,
 };
-export const TRAP_CAP = [-0.15, 0.6];
-export const TRAP_TOTAL = 0.66;
+export const TRAP_CAP = [-0.15, 1.6];
+export const TRAP_TOTAL = 1.66;
 
 // The terms one bone gets from a shape: { list: [{ g, fade, dir }], max }, or null when no slider touches it.
 function boneTerms(name, shape) {
