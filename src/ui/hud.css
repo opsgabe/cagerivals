@@ -1,0 +1,624 @@
+/* Fight HUD. Everything here lets clicks and taps through to the canvas.
+   Colours, sizes and fonts come from the tokens in base.css; the corner tags,
+   key caps and screen reader text use the shared classes in dialogs.css. */
+
+.cr-hud {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cr-z-hud);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: max(var(--cr-space-3), env(safe-area-inset-top)) max(var(--cr-space-5), env(safe-area-inset-right))
+    max(var(--cr-space-3), env(safe-area-inset-bottom)) max(var(--cr-space-5), env(safe-area-inset-left));
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity var(--cr-fast) var(--cr-ease);
+}
+
+.cr-hud[hidden] {
+  display: none;
+}
+
+/* Nothing in the HUD may catch a click or tap, including the shared classes
+   that set their own styles. */
+.cr-hud *,
+.cr-hud *::before,
+.cr-hud *::after {
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Until show() and the first render(), only the notice line can be seen. */
+.cr-hud:not(.cr-hud-live) .cr-hud-top,
+.cr-hud:not(.cr-hud-live) .cr-hud-msg {
+  visibility: hidden;
+}
+
+.cr-hud:not(.cr-hud-live) .cr-hud-prompts,
+.cr-hud-over .cr-hud-prompts,
+.cr-hud-over .cr-hud-msg {
+  display: none;
+}
+
+/* Paused: the fight stays readable behind the pause menu, but quiet. */
+.cr-hud-paused {
+  opacity: 0.35;
+}
+
+.cr-hud-paused .cr-hud-msg {
+  visibility: hidden;
+}
+
+/* ---- Bars ---- */
+
+/* Equal outer columns keep the clock centred on the screen whatever the
+   names say. Red is always on the left and blue on the right. */
+.cr-hud-top {
+  /* The HUD size setting (main.js sets --cr-hud-scale: 0.85, 1 or 1.15). */
+  zoom: var(--cr-hud-scale, 1);
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--cr-space-3);
+}
+
+.cr-bar {
+  width: 100%;
+  max-width: min(38vw, 340px);
+  min-width: 0;
+}
+
+.cr-bar-red {
+  justify-self: start;
+}
+
+.cr-bar-blue {
+  justify-self: end;
+}
+
+.cr-bar-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 3px;
+  font-family: var(--cr-font-display);
+  font-size: 14px;
+  font-stretch: condensed;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.cr-bar-blue .cr-bar-name {
+  flex-direction: row-reverse;
+}
+
+/* The bar's coloured end already says the corner; the tag is only a small
+   letter-spaced word beside the name. */
+.cr-bar-tag {
+  flex: none;
+  padding: 0 0 0 5px;
+  border-left-width: 2px;
+  background: none;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
+
+.cr-bar-blue .cr-bar-tag {
+  padding: 0 5px 0 0;
+  border-left: 0;
+  border-right: 2px solid var(--cr-blue);
+}
+
+.cr-bar-you {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cr-text);
+  color: var(--cr-bg);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+
+.cr-bar-you[hidden] {
+  display: none;
+}
+
+.cr-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cr-bar-who {
+  text-transform: uppercase;
+}
+
+/* The model label and the height and weight are in the menu and the result;
+   during the fight the bar shows the name alone. */
+.cr-bar-label,
+.cr-bar-stats {
+  display: none;
+}
+
+/* ---- Health ---- */
+
+/* A thin slanted track, its corner colour as a sliver at the outer end. */
+.cr-bar-track,
+.cr-bar-stamina {
+  position: relative;
+  overflow: hidden;
+  background: rgba(4, 5, 8, 0.62);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset, 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.cr-bar-track {
+  height: 11px;
+  border-radius: 2px;
+  transform: skewX(-14deg);
+}
+
+.cr-bar-blue .cr-bar-track,
+.cr-bar-blue .cr-bar-stamina {
+  transform: skewX(14deg);
+}
+
+.cr-bar-red .cr-bar-track {
+  border-left: 3px solid var(--cr-red);
+}
+
+.cr-bar-blue .cr-bar-track {
+  border-right: 3px solid var(--cr-blue);
+}
+
+.cr-bar-fill,
+.cr-bar-ghost,
+.cr-bar-sfill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+}
+
+/* Blue is the mirror image: full at the right edge, emptying from the centre. */
+.cr-bar-blue .cr-bar-fill,
+.cr-bar-blue .cr-bar-ghost,
+.cr-bar-blue .cr-bar-sfill {
+  transform-origin: right center;
+}
+
+/* The fill is always the exact health, so it never animates. Its colour
+   follows how much is left: gold, then amber, then red. A light line along
+   the top gives it some shape. */
+.cr-bar-fill {
+  background: linear-gradient(180deg, #ffe08a 0%, #f0bb45 45%, #c88f1f 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset;
+}
+
+.cr-bar[data-level="mid"] .cr-bar-fill {
+  background: linear-gradient(180deg, #ffc27a 0%, #f2913a 45%, #c96a18 100%);
+}
+
+.cr-bar[data-level="low"] .cr-bar-fill {
+  background: linear-gradient(180deg, #ff8a80 0%, #ee4a42 45%, #b52a24 100%);
+  animation: cr-bar-low 900ms ease-in-out infinite alternate;
+}
+
+@keyframes cr-bar-low {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.45); }
+}
+
+/* A red copy that holds for a moment and then drains, so a hit shows how
+   much it took. Only the ghost moves; it sits under the fill, so a gain
+   never shows it. */
+.cr-bar-ghost {
+  background: linear-gradient(180deg, #ff9d94, #e0443c);
+  opacity: 0.85;
+  transition: transform 520ms cubic-bezier(0.5, 0, 0.75, 0) 380ms;
+}
+
+/* ---- Stamina ---- */
+
+.cr-bar-stamina {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 1px;
+  transform: skewX(-14deg);
+}
+
+.cr-bar-sfill {
+  background: linear-gradient(180deg, #8ae6ad, #3fa96b);
+  transition: transform 100ms linear;
+}
+
+.cr-bar-tired .cr-bar-sfill {
+  background: linear-gradient(180deg, #ff8a80, #d8423a);
+}
+
+/* Maximum stamina lost for the rest of the fight, at the end near the centre. */
+.cr-bar-lost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 0;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 2px, transparent 2px 4px);
+}
+
+.cr-bar-blue .cr-bar-lost {
+  right: auto;
+  left: 0;
+}
+
+/* ---- Connection chip ---- */
+
+/* The bars and, under them, the online connection chip. The chip is centred
+   under the clock, so it never covers a bar, and it stays small and high so
+   the fighters below are clear. */
+.cr-hud-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cr-space-2);
+  width: 100%;
+}
+
+.cr-hud-conn {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 360px);
+  padding: 3px var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+
+.cr-hud-conn[hidden] {
+  display: none;
+}
+
+/* The level is in the words as well ('reconnecting', 'lost'); the colour
+   only adds to it. */
+.cr-hud-conn[data-level="bad"] {
+  border-left-color: var(--cr-danger);
+  color: var(--cr-text);
+}
+
+.cr-hud-conn[data-level="good"] {
+  border-left-color: var(--cr-good);
+}
+
+.cr-hud-conn-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- Round and clock ---- */
+
+/* The clock keeps its place between the bars even when there is no clock. */
+.cr-hud-clock {
+  min-width: clamp(36px, 7vw, 110px);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  visibility: hidden;
+}
+
+.cr-hud-live .cr-hud-clock-on {
+  visibility: visible;
+}
+
+/* The scorebug has the clock: no spacer between the bars. */
+.cr-hud-clock:not(.cr-hud-clock-on) {
+  min-width: 0;
+}
+
+.cr-hud-round {
+  color: var(--cr-gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.cr-hud-time {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Message line ---- */
+
+.cr-hud-msg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30%;
+  padding: 0 var(--cr-space-3);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+.cr-hud-msg-main {
+  font-size: clamp(36px, min(9vw, 13vh), 72px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.05em;
+}
+
+.cr-hud-msg[data-tone="win"] .cr-hud-msg-main,
+.cr-hud-msg[data-tone="win"] .cr-hud-msg-sub {
+  color: var(--cr-gold);
+}
+
+.cr-hud-msg[data-tone="count"] .cr-hud-msg-main {
+  font-size: clamp(56px, min(14vw, 20vh), 104px);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-hud-msg-sub {
+  margin-top: var(--cr-space-1);
+  font-size: clamp(16px, 4.4vw, var(--cr-step-2));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cr-hud-msg-sub:empty {
+  display: none;
+}
+
+.cr-hud-meter {
+  display: none;
+  justify-content: center;
+  gap: var(--cr-space-1);
+  margin-top: var(--cr-space-3);
+}
+
+.cr-hud-meter-on {
+  display: flex;
+}
+
+.cr-hud-meter-cell {
+  width: clamp(16px, 5vw, 24px);
+  height: 10px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 2px;
+  background: var(--cr-scrim);
+}
+
+.cr-hud-meter-full {
+  border-color: var(--cr-gold);
+  background: var(--cr-gold);
+}
+
+/* ---- Notice and prompts ---- */
+
+.cr-hud-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cr-space-2);
+}
+
+.cr-hud-notice {
+  max-width: 100%;
+  padding: 6px var(--cr-space-4);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-scrim);
+  font-size: var(--cr-step--1);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.cr-hud-notice[hidden],
+.cr-hud-prompts[hidden] {
+  display: none;
+}
+
+/* One short line of keys the page chose, e.g. Esc pause and Q jab. It fades
+   out once the fight has run a while and comes back on pause. */
+.cr-hud-prompts {
+  zoom: var(--cr-hud-scale, 1);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px var(--cr-space-3);
+  max-width: 100%;
+  padding: 3px var(--cr-space-2);
+  border-radius: 3px;
+  background: rgba(4, 5, 8, 0.66);
+  color: #c4c9d4;
+  font-family: var(--cr-font-display);
+  font-size: 11px;
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  transition: opacity 700ms var(--cr-ease);
+}
+
+.cr-hud-prompts-quiet {
+  opacity: 0;
+}
+
+.cr-hud-prompt {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.cr-hud-prompt-action {
+  margin-left: 4px;
+}
+
+.cr-hud-prompts kbd.cr-key {
+  min-width: 1.5em;
+  padding: 0 4px;
+  border-bottom-width: 1px;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* The line is cut from the end so it never wraps under the scorebug. Widths
+   each count needs at HUD size Normal (Large in brackets): all eight 830px
+   (950px), seven 660px (780px), six 580px (640px), five 540px at Large, four
+   fit from 421px and three at 360px. Small fits wherever Normal does. */
+@media (max-width: 1023px) {
+  .cr-hud-prompt:nth-child(n+8) {
+    display: none;
+  }
+}
+
+@media (max-width: 799px) {
+  :root[data-hud-size="large"] .cr-hud-prompt:nth-child(n+7) {
+    display: none;
+  }
+}
+
+@media (max-width: 699px) {
+  .cr-hud-prompt:nth-child(n+7) {
+    display: none;
+  }
+
+  :root[data-hud-size="large"] .cr-hud-prompt:nth-child(n+6) {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .cr-hud-prompt:nth-child(n+5) {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .cr-hud-prompt:nth-child(n+4) {
+    display: none;
+  }
+}
+
+/* Touch screens have no keys to point at. */
+@media (hover: none) and (pointer: coarse) {
+  .cr-hud-prompts {
+    display: none;
+  }
+}
+
+/* ---- Narrow screens ---- */
+
+@media (max-width: 700px) {
+  .cr-hud {
+    padding-left: max(var(--cr-space-3), env(safe-area-inset-left));
+    padding-right: max(var(--cr-space-3), env(safe-area-inset-right));
+  }
+
+  .cr-hud-top {
+    gap: var(--cr-space-2);
+  }
+
+  .cr-hud-time {
+    font-size: 22px;
+  }
+
+  /* 11px is the smallest the round label goes; it is short, so it still fits
+     between the bars at 360px. */
+  .cr-hud-round {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+}
+
+/* Under 600px only the tag and the name are left, cut with an ellipsis when
+   they do not fit, so the bars and the clock never overlap at 360px. */
+@media (max-width: 600px) {
+  .cr-bar-name {
+    gap: var(--cr-space-1);
+    font-size: var(--cr-step--1);
+    letter-spacing: 0.03em;
+  }
+
+  .cr-bar-name .cr-bar-tag {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .cr-bar-stats {
+    display: none;
+  }
+
+  .cr-bar-track {
+    height: 9px;
+  }
+
+  .cr-bar-stamina {
+    height: 3px;
+  }
+}
+
+@media (max-height: 480px) {
+  .cr-hud-prompts {
+    display: none;
+  }
+}
+
+/* ---- Reduced motion ---- */
+
+/* base.css already shortens every transition; the ghost also loses its delay
+   so it lands with the fill. The system setting applies unless the settings
+   switch turned reduce motion off. */
+:root[data-reduce-motion="true"] .cr-hud,
+:root[data-reduce-motion="true"] .cr-bar-ghost,
+:root[data-reduce-motion="true"] .cr-bar-sfill {
+  transition: none;
+}
+
+:root[data-reduce-motion="true"] .cr-bar-fill {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) .cr-hud,
+  :root:not([data-reduce-motion="false"]) .cr-bar-ghost,
+  :root:not([data-reduce-motion="false"]) .cr-bar-sfill {
+    transition: none;
+  }
+
+  :root:not([data-reduce-motion="false"]) .cr-bar-fill {
+    animation: none;
+  }
+}

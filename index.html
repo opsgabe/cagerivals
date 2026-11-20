@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Cage Rivals</title>
+    <link rel="stylesheet" href="./src/ui/base.css" />
+    <link rel="stylesheet" href="./src/ui/dialogs.css" />
+    <link rel="stylesheet" href="./src/ui/home.css" />
+    <link rel="stylesheet" href="./src/ui/lobby.css" />
+    <link rel="stylesheet" href="./src/ui/menu.css" />
+    <link rel="stylesheet" href="./src/ui/hud.css" />
+    <link rel="stylesheet" href="./src/ui/settings.css" />
+    <link rel="stylesheet" href="./src/ui/result.css" />
+    <link rel="stylesheet" href="./src/ui/scorebug.css" />
+    <link rel="stylesheet" href="./src/ui/round-break.css" />
+    <link rel="stylesheet" href="./src/ui/scorecards.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./src/vendor/three/three.module.js",
+          "three/addons/": "./src/vendor/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="ui"></div>
+    <div id="hint"></div>
+    <nav id="controls" aria-label="View and lighting controls"></nav>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
