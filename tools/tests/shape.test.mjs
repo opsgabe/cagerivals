@@ -244,9 +244,22 @@ test('shapeName says Stock, a preset or Custom, counting only the roster\'s slid
   for (const preset of SHAPE_PRESETS) assert.equal(shapeName(preset.shape, SHAPE_KEYS), preset.label);
   assert.equal(shapeName({ ...SHAPE_PRESETS[1].shape, arms: 9 }, SHAPE_KEYS), 'Custom');
   // With only two sliders, a preset is judged on those two.
-  assert.equal(shapeName({ arms: 2, legs: 3 }, ['legs', 'arms']), 'Athletic');
+  assert.equal(shapeName({ arms: 4, legs: 4 }, ['legs', 'arms']), 'Athletic');
   assert.equal(shapeName({ neck: 5 }, ['legs', 'arms']), 'Stock', 'a slider the module ignores changes nothing');
   assert.deepEqual(shapeKeysFor(['neck', 'wings', 'build']), ['build', 'neck']);
   assert.deepEqual(shapeKeysFor(undefined), []);
   for (const preset of SHAPE_PRESETS) assert.deepEqual(checkShape(preset.shape), [], `${preset.label} is a valid shape`);
+});
+
+test('presets stay in proportion: a heavy waist never leads, the athlete keeps a V', () => {
+  const by = Object.fromEntries(SHAPE_PRESETS.map((p) => [p.id, p.shape]));
+  assert.deepEqual(SHAPE_PRESETS.map((p) => [p.id, p.label]),
+    [['lean', 'Lean'], ['athletic', 'Athletic'], ['stocky', 'Stocky'], ['heavy', 'Heavy']]);
+  for (const preset of SHAPE_PRESETS) {
+    const s = preset.shape;
+    assert.ok(Math.abs(s.waist) <= 6, `${preset.label}: waist ${s.waist} stays a small part of the look`);
+    if (s.waist > 0) assert.ok(s.waist < s.chest && s.waist < s.legs, `${preset.label}: the waist never grows past the chest or legs`);
+  }
+  assert.ok(by.heavy.waist <= 5 && by.heavy.build >= 8, 'Heavy is heavy through build, not a thick waist');
+  assert.ok(by.athletic.waist < 0 && by.athletic.shoulders > 0 && by.athletic.chest > 0, 'Athletic keeps the V');
 });
