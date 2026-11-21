@@ -361,7 +361,7 @@ export function createMenu(parent, roster) {
 
   for (const fight of fightButtons) fight.addEventListener('click', guarded(() => fightChannel.emit(getChoices())));
   chooseButton.addEventListener('click', guarded(showSetup));
-  // A page with its own landing screen (the home hub) takes Back itself;
+  // A page with its own landing screen (the gym) takes Back itself;
   // without a listener Back returns to this menu's own HOME view.
   backButton.addEventListener('click', guarded(() => {
     if (backChannel.size > 0) backChannel.emit(backButton);

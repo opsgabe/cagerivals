@@ -21,7 +21,7 @@
   font-family: var(--cr-font-text);
 }
 
-/* The hub is a left column like the home hub, so the scrim only darkens
+/* The hub is a left column so the scrim only darkens
    that side and the cage stays in view to the right. */
 .cr-online {
   background: linear-gradient(90deg, color-mix(in srgb, var(--cr-bg) 90%, transparent),
@@ -282,40 +282,6 @@
   font-weight: 800;
 }
 
-.cr-online-later-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--cr-space-3);
-}
-
-/* Not built yet: a dashed outline and a "Coming later" tag, in readable
-   text rather than only a faded look. */
-.cr-online-section.is-later {
-  gap: var(--cr-space-2);
-  padding: var(--cr-space-3);
-  border-style: dashed;
-  border-left: 1px dashed var(--cr-line-strong);
-  background: color-mix(in srgb, var(--cr-surface) 70%, transparent);
-}
-
-.cr-online-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--cr-space-1) var(--cr-space-2);
-}
-
-.cr-online-later {
-  color: var(--cr-gold);
-  font-family: var(--cr-font-display);
-  font-size: var(--cr-step--1);
-  font-stretch: condensed;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .cr-online-footer {
   display: flex;
   flex-wrap: wrap;
@@ -360,12 +326,6 @@
 .cr-online-status[data-kind="error"] .cr-online-status-kind::before,
 .cr-online-status[data-kind="offline"] .cr-online-status-kind::before {
   background: var(--cr-danger);
-}
-
-@media (max-width: 480px) {
-  .cr-online-later-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ================= Private lobby ================= */

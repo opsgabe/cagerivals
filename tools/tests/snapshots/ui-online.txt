@@ -25,22 +25,6 @@ focus: none
         </form>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
-      <div class="cr-online-later-row">
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-        </section>
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-        </section>
-      </div>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
         <p class="cr-online-status" hidden role="status">
@@ -79,22 +63,6 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
         </form>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
-      <div class="cr-online-later-row">
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-        </section>
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-        </section>
-      </div>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
         <p class="cr-online-status" hidden role="status">
@@ -133,22 +101,6 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
         </form>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
-      <div class="cr-online-later-row">
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-        </section>
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-        </section>
-      </div>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
         <p class="cr-online-status" data-kind="local" role="status">
@@ -366,22 +318,6 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
     </form>
   </section>
   <p class="cr-online-error" role="alert">"No room uses that code. Check it and try again."</p>
-  <div class="cr-online-later-row">
-    <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-      <div class="cr-online-section-head">
-        <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-        <span class="cr-online-later">"Coming later"</span>
-      </div>
-      <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-    </section>
-    <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-      <div class="cr-online-section-head">
-        <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-        <span class="cr-online-later">"Coming later"</span>
-      </div>
-      <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-    </section>
-  </div>
   <div class="cr-online-footer">
     <button class="cr-btn cr-online-back" type="button">"Back"</button>
     <p class="cr-online-status" hidden role="status">
@@ -416,22 +352,6 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
     </form>
   </section>
   <p class="cr-online-error" hidden role="alert"></p>
-  <div class="cr-online-later-row">
-    <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-      <div class="cr-online-section-head">
-        <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-        <span class="cr-online-later">"Coming later"</span>
-      </div>
-      <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-    </section>
-    <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-      <div class="cr-online-section-head">
-        <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-        <span class="cr-online-later">"Coming later"</span>
-      </div>
-      <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-    </section>
-  </div>
   <div class="cr-online-footer">
     <button class="cr-btn cr-online-back" type="button">"Back"</button>
     <p class="cr-online-status" hidden role="status">
@@ -468,22 +388,6 @@ focus: button.cr-btn.cr-online-join-button
         </form>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
-      <div class="cr-online-later-row">
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-quick" data-mode="quick">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-quick">"Quick match"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Get paired with a player near your level. No code to share."</p>
-        </section>
-        <section class="cr-online-section is-later" aria-labelledby="cr-online-#-ranked" data-mode="ranked">
-          <div class="cr-online-section-head">
-            <h3 class="cr-online-section-title" id="cr-online-#-ranked">"Ranked"</h3>
-            <span class="cr-online-later">"Coming later"</span>
-          </div>
-          <p class="cr-online-section-text">"Fight for a rating that rises and falls with every result."</p>
-        </section>
-      </div>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
         <p class="cr-online-status" hidden role="status">

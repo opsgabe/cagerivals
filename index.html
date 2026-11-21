@@ -7,7 +7,7 @@
     <title>Cage Rivals</title>
     <link rel="stylesheet" href="./src/ui/base.css" />
     <link rel="stylesheet" href="./src/ui/dialogs.css" />
-    <link rel="stylesheet" href="./src/ui/home.css" />
+    <link rel="stylesheet" href="./src/ui/gym.css" />
     <link rel="stylesheet" href="./src/ui/lobby.css" />
     <link rel="stylesheet" href="./src/ui/menu.css" />
     <link rel="stylesheet" href="./src/ui/hud.css" />
@@ -26,10 +26,40 @@
     </script>
   </head>
   <body>
+    <!-- Painted before any script runs, with the sizes of the real gym, so nothing moves when it arrives. It holds no
+         button (a placeholder that looks like one would be a dead control); main.js removes it. -->
+    <div id="boot" role="status">
+      <span id="boot-text" class="cr-visually-hidden">Getting the gym ready</span>
+      <div class="cr-boot-bar" aria-hidden="true">
+        <span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span>
+      </div>
+      <div class="cr-gym-silhouette" aria-hidden="true">
+        <span class="cr-gym-silhouette-head"></span><span class="cr-gym-silhouette-torso"></span><span class="cr-gym-silhouette-legs"></span>
+      </div>
+      <div class="cr-boot-rail" aria-hidden="true">
+        <span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span>
+      </div>
+    </div>
     <div id="stage"></div>
     <div id="ui"></div>
     <div id="hint"></div>
     <nav id="controls" aria-label="View and lighting controls"></nav>
+    <script>
+      // If main.js never replaced the skeleton (a script that failed to load), say so after ten seconds.
+      setTimeout(function () {
+        var boot = document.getElementById('boot');
+        if (!boot || document.documentElement.dataset.gl) return;
+        var text = document.getElementById('boot-text');
+        text.className = '';
+        text.textContent = 'The game did not start. Check your connection and reload the page.';
+        var reload = document.createElement('button');
+        reload.id = 'boot-reload';
+        reload.className = 'cr-btn cr-btn-primary';
+        reload.textContent = 'Reload';
+        reload.addEventListener('click', function () { location.reload(); });
+        boot.append(reload);
+      }, 10000);
+    </script>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
