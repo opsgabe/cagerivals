@@ -1464,7 +1464,7 @@ function standFrom(f, next, backOff = 0) {
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
-const CONTACT = { stop: true, limbs: true, cage: true };
+const CONTACT = { stop: true, limbs: true, cage: true, self: true };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -1519,6 +1519,30 @@ function pushFence(f) {
     const goal = S.clone(); goal.x += _fence.x; goal.z += _fence.z;
     if (HAND_CHAINS[limb]) fistIK(f, limb, bones, goal, 1);
     else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(V(_fence.x, 0, _fence.z)), 1, DOWN);
+    f.obj.updateMatrixWorld(true);
+    moved = true;
+  }
+  if (moved) retarget(f.retargeter);
+}
+// Self-collision: a glove the clip or the guard leaves inside the fighter's own chest, belly, head or neck (a lead hook's forearm
+// across the chest, an uppercut's hand through the ribs) is brought out to the skin by the hand's IK chain, with the radii scaled
+// by bulk like the hurtboxes (a heavy chest is thicker). A strike in flight keeps its arm: its timing was tuned to its clip.
+function pushSelf(f) {
+  if (!CONTACT.self || f.ragdoll || f.down || f.ground) return;
+  let moved = false;
+  for (const limb of ['LeftHand', 'RightHand']) {
+    if (f.move?.limb && (!f.hitDone || f.pin?.move === f.move)) continue;
+    const S = strikerPosition(f, limb, _stopS);
+    let best = STOP.slack, out = null;
+    for (const box of BODY_BOXES) {
+      hurtboxEnds(f, box, _stopA, _stopB);
+      const radius = hurtboxRadius(f, box, false) + (SKIN[box.name] ?? 0) + STRIKERS[limb].r;
+      const { dist } = closestSegments(S, S, _stopA, _stopB, _stopC1, _stopC2);
+      if (radius - dist > best) { best = radius - dist; out = _stopC1.clone().sub(_stopC2); }
+    }
+    if (!out || out.lengthSq() < 1e-10) continue;
+    out.normalize().multiplyScalar(best);
+    fistIK(f, limb, HAND_CHAINS[limb].map(n => f.bones[n]), S.clone().add(out), 1);
     f.obj.updateMatrixWorld(true);
     moved = true;
   }
@@ -2780,6 +2804,7 @@ function simulate(dt) {
     stopLimb(you); stopLimb(cpu);
     pushLimbs(you, cpu); pushLimbs(cpu, you);
     pushFence(you); pushFence(cpu);
+    pushSelf(you); pushSelf(cpu);
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
