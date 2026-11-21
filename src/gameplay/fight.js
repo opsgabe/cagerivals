@@ -1534,6 +1534,7 @@ function turnTowards(f, yaw, dt) {
 }
 
 function updateFighter(f, opp, dt, input) {
+  f.shorts?.tick(dt); // game time for the weighted hem (slow motion slows its swing, hit-stop holds it)
   if (f.koFall && !f.ragdoll && f.t >= KO_FALL.handoff) handToRagdoll(f);
   if (f.ragdoll) { f.ragdoll.step(dt); return; }
   if (!f.move && !f.down && !f.intro) f.standHips = Math.max(f.standHips ?? 0, f.bones.Hips.getWorldPosition(V()).y - f.root.position.y); // stance hip height
@@ -2492,6 +2493,7 @@ function measureContacts(f) {
   }
 }
 function walkIn(f, opp, dt) {
+  f.shorts?.tick(dt);
   const w = f.intro, step = w.plan[w.i];
   w.t += dt;
   f.breath = (f.breath ?? 0) + dt * (0.28 + 0.12 * (w.moving ?? 0));

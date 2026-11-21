@@ -2,7 +2,7 @@
 <!-- Open via the dev server (http://localhost:8123/repo/tools/shorts-test.html). Fight shorts on one fighter, posed
      like fight.js poses it. ?pose=idle|stance|guard|kick|kickMid|knee|crouch ?body=Male|Female ?color=Red|#hex ?trim=#hex
      ?weight=Lightweight|Middleweight|Heavyweight ?shape=Lean|Athletic|Stocky|Heavy (the body sliders) ?view=front|side|back|34|hem|patch ?shorts=0 (hide them)
-     ?paint=1 (keep the painted shorts, in red) ?poke=1 (count skin showing through) · drag to orbit · Space pauses. -->
+     ?paint=1 (keep the painted shorts, in red) ?hem=0 (no weighted hem) ?poke=1 (count skin showing through) · drag to orbit · Space pauses. -->
 <meta charset="utf-8"><title>Fight shorts test</title>
 <script type="importmap">
 { "imports": { "three": "../src/vendor/three/three.module.js", "three/addons/": "../src/vendor/three/addons/" } }
@@ -101,7 +101,7 @@ if (SHAPES[q.get('shape')]) look.obj.traverse(o => o.isSkinnedMesh && shapeBody(
 const root = new THREE.Group(); root.add(obj, look.obj); scene.add(root); root.updateMatrixWorld(true);
 const retargeter = bindRetarget(bones, look.bones);
 if (!q.get('paint')) hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts);
-const shorts = buildShorts({ bones: look.bones, body: look.mesh, color, trim: q.get('trim') ?? undefined });
+const shorts = buildShorts({ bones: look.bones, body: look.mesh, color, trim: q.get('trim') ?? undefined, weighted: q.get('hem') !== '0' });
 look.obj.add(shorts.group);
 shorts.group.visible = q.get('shorts') !== '0';
 
@@ -199,7 +199,7 @@ function report() {
 }
 const r0 = report();
 info.textContent = `${cfg.body} ${q.get('weight') ?? 'Middleweight'} · ${pose} t=${r0.time}\nshorts: ${r0.shortsTriangles} triangles, ${r0.shortsDrawCalls} draw calls (${r0.shortsDrawnTriangles} drawn)` + (r0.poking !== undefined ? `\npoke: ${r0.poking} px in ${r0.views} of 24 views` : '');
-window.shortsTest = { THREE, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
+window.shortsTest = { THREE, renderer, scene, camera, shorts, look, setView, report, poke, at: (p, t) => { paused = true; pose = p; time = t ?? best[p]; at(pose, time); }, best };
 document.getElementById('pause').onclick = () => { paused = !paused; };
 addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
@@ -207,6 +207,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (!paused) { time = (time + dt) % clips[pose].duration; at(pose, time); }
+  shorts.tick(dt);                                // the hem swings in game time
   shorts.update();
   renderer.render(scene, camera);
 });
