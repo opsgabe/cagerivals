@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
 import {
-  HURTBOXES, STRIKERS, TRAILS, closestSegments, createDebug, hurtboxRadius, strikerPosition, sweepStrike, trailPoints, updateDebug,
+  HURTBOXES, STRIKERS, TRAILS, closestSegments, createDebug, hurtboxEnds, hurtboxRadius, strikerPosition, sweepStrike, trailPoints, updateDebug,
 } from './hitboxes.js';
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
@@ -1097,6 +1097,7 @@ function checkStrike(att, def) {
 function resolveContact(att, def) {
   const mv = att.move, contact = att.contact;
   att.hitDone = true; att.contact = null;
+  att.pin = { def, box: contact.box, move: mv, n: 0 }; // stopLimb
   contact.graze = !isLegStrike(mv) && contact.depth > -STRIKERS[mv.limb].r * GRAZE_EDGE;
   resolveHit(att, def, contact);
 }
@@ -1462,6 +1463,40 @@ function standFrom(f, next, backOff = 0) {
 // last pose is frozen and the new clip eases out of it: every bone turns from where it was, and the hips
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
+// Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
+const CONTACT = { stop: true };
+// Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
+// through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
+// the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
+const STOP = { ramp: 1, slack: 0.004 };
+// How far the visible skin stands out past each hurtbox (metres): the 90th percentile of the skin's distance from the capsule
+// axis minus the hurtbox radius, from `node tools/clip-harness.mjs --calibrate` (docs/clip-harness.md). A limb stops on the skin.
+const SKIN = { head: 0.007, neck: 0.028, chest: 0.015, abdomen: 0.01, shoulders: 0.027, upperArmL: 0.022, upperArmR: 0.022, forearmL: 0.01, forearmR: 0.01, gloveL: 0, gloveR: 0, thighL: 0.015, thighR: 0.015, shinL: 0.019, shinR: 0.019 };
+const _stopC1 = V(), _stopC2 = V(), _stopA = V(), _stopB = V(), _stopS = V();
+function stopLimb(att) {
+  const pin = att.pin, mv = att.move;
+  if (!pin) return;
+  if (!CONTACT.stop || mv !== pin.move || !mv.limb || att.ko || att.ragdoll) { att.pin = null; return; }
+  const def = pin.def, limb = mv.limb;
+  const chain = HAND_CHAINS[limb] ?? FOOT_CHAINS[limb] ?? ELBOW_CHAINS[limb];
+  if (!chain) return;
+  att.obj.updateMatrixWorld(true);
+  const S = strikerPosition(att, limb, _stopS);
+  hurtboxEnds(def, pin.box, _stopA, _stopB);
+  const radius = hurtboxRadius(def, pin.box, def.blocking) + (SKIN[pin.box.name] ?? 0) + STRIKERS[limb].r;
+  const { dist } = closestSegments(S, S, _stopA, _stopB, _stopC1, _stopC2);
+  const depth = radius - dist;
+  if (depth <= STOP.slack) { pin.n = 0; return; }
+  const out = _stopC1.sub(_stopC2); // from the capsule's axis to the limb
+  if (out.lengthSq() < 1e-10) return;
+  out.normalize().multiplyScalar(depth);
+  const weight = Math.min(1, (pin.n = (pin.n ?? 0) + 1) / STOP.ramp);
+  const bones = chain.map(n => att.bones[n]);
+  if (HAND_CHAINS[limb]) fistIK(att, limb, bones, S.clone().add(out), weight);
+  else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(out), weight, DOWN);
+  att.obj.updateMatrixWorld(true);
+  retarget(att.retargeter);
+}
 const _qBlend = new THREE.Quaternion();
 function snapshotPose(f) {
   const q = {};
@@ -2690,6 +2725,7 @@ function simulate(dt) {
     poseBody(cpu);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
+    stopLimb(you); stopLimb(cpu);
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
@@ -3009,6 +3045,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
     fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, groundMash, setTrace: fn => { tracer = fn; },
+    contact: CONTACT, // the contact-realism switches (set a pass to false for the old behaviour)
     footwork, variety, // the variety switches (set to 0 / false for the old fight), for checks in the console
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } },
