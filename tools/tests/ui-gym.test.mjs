@@ -253,7 +253,7 @@ describe('gym, behaviour', () => {
     gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
     assert.equal(options.hidden, true);
     assert.equal(chip.hidden, false);
-    assert.equal(chip.textContent, 'Room ABC234A B C 2 3 4 (return, lobby)', 'the code shown, then spelled out for a screen reader');
+    assert.equal(chip.textContent, 'Room ABC234A B C 2 3 4 (return), lobby', 'the code shown, then spelled out for a screen reader, then the stage');
   });
 
   test('Match options and the room chip send, and focus comes back to the one that was used', () => {

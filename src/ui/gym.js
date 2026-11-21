@@ -433,7 +433,11 @@ export function createGym(parent, { gameVersion = '' } = {}) {
         return;
       }
       room = next;
-      roomChip.replaceChildren('Room ', roomCode(String(next.code)), ` (return, ${roomStage(next)})`);
+      // One inline run of text, so it wraps as a sentence and not as three flex items. The stage (lobby, fight on...) is
+      // for a screen reader; the chip itself says what it does.
+      const text = el('span', 'cr-gym-room-text');
+      text.append('Room ', roomCode(String(next.code)), ' (return)', el('span', 'cr-visually-hidden', `, ${roomStage(next)}`));
+      roomChip.replaceChildren(text);
       renderModes();
     },
 

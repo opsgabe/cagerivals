@@ -447,6 +447,7 @@
 
 .cr-gym-room {
   border-left: 3px solid var(--cr-gold);
+  text-align: left;
   text-transform: none;
 }
 

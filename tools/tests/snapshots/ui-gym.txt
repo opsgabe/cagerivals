@@ -317,12 +317,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", lobby"</span>
       </span>
-      " (return, lobby)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
   </div>
@@ -351,12 +354,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", match"</span>
       </span>
-      " (return, match)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
   </div>
@@ -385,12 +391,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight on"</span>
       </span>
-      " (return, fight on)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
   </div>
@@ -419,12 +428,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
       </span>
-      " (return, fight over)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
   </div>
@@ -453,12 +465,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" hidden type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
       </span>
-      " (return, fight over)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
   </div>
@@ -487,12 +502,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" hidden type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
       </span>
-      " (return, fight over)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
   </div>
@@ -548,12 +566,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   </div>
   <div class="cr-gym-reserved">
     <button class="cr-btn cr-gym-room" type="button">
-      "Room "
-      <span class="cr-gym-code">
-        <span aria-hidden="true">"ABC234"</span>
-        <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", lobby"</span>
       </span>
-      " (return, lobby)"
     </button>
     <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
   </div>
