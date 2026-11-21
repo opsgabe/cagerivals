@@ -167,3 +167,39 @@ test('the player mashing as the top fighter raises the shared control that getSt
   for (let i = 0; i < 4; i++) { pressSpace(s.lab); s.tick(2); }
   assert.ok(s.fight.getState().ground.control > before, 'four presses on top push the control up');
 }));
+
+test('ground and pound: no hand jumps and no arm flips between frames, with the player or the CPU on top', () => withFight(undefined, async ctx => {
+  const { THREE } = ctx;
+  for (const who of ['you', 'cpu']) {
+    const s = shoot(ctx, who, { calm: who === 'you' });
+    s.off();
+    assert.ok(s.G, `${who}: the hold starts`);
+    const top = s.G.top, hands = ['LeftHand', 'RightHand'];
+    const prevHand = {}, prevQ = {};
+    let bursts = 0, burstFrames = 0, handStep = 0, jointStep = 0, jointName = '';
+    const every = s.lab.frames(1 / 8);
+    for (let i = 0, n = s.lab.frames(7); i < n && s.att.ground && bursts < 2; i++) {
+      if (who === 'you' && i % every === 0) s.lab.send('keydown', 'Space');
+      s.tick();
+      if (who === 'you' && i % every === 0) s.lab.send('keyup', 'Space');
+      if (!s.att.ground) break;
+      bursts = s.G.bursts;
+      const burst = !!s.G.burst;
+      if (burst) burstFrames++;
+      for (const h of hands) {
+        const p = top.bones[h].getWorldPosition(new THREE.Vector3());
+        if (burst && prevHand[h]) handStep = Math.max(handStep, p.distanceTo(prevHand[h]));
+        prevHand[h] = p;
+      }
+      for (const [name, b] of Object.entries(top.bones)) {
+        const p = prevQ[name];
+        if (burst && p) { const deg = 2 * Math.acos(Math.min(1, Math.abs(p.dot(b.quaternion)))) * 180 / Math.PI; if (deg > jointStep) { jointStep = deg; jointName = name; } }
+        prevQ[name] = (prevQ[name] ?? b.quaternion.clone()).copy(b.quaternion);
+      }
+    }
+    assert.ok(burstFrames >= s.lab.frames(0.9), `${who}: a ground and pound burst ran (${burstFrames} frames)`);
+    // 0.25 m in a frame at 60 fps is 15 m/s: a punch, not a snap (it was 0.9 m in one frame, and the arm turned 150 to 180 degrees)
+    assert.ok(handStep <= 0.25, `${who}: a hand moves at most 0.25 m a frame during ground and pound (${handStep.toFixed(3)} m)`);
+    assert.ok(jointStep <= 70, `${who}: no bone turns more than 70 degrees in a frame (${jointStep.toFixed(0)} degrees, ${jointName})`);
+  }
+}));

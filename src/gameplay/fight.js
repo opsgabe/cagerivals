@@ -228,7 +228,7 @@ const GROUND = { start: 0.6, rest: 0.6, pull: 0.15, press: 0.1, settle: 0.5, max
 const GROUND_WORK = { top: 0.35, bottom: 0.7, breathe: 0.07, heave: 0.16, rate: 8 };
 // A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
 // the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
-const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.62, end: 0.14 };
+const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.5, cockOut: 0.3, end: 0.14, ease: 0.2, lead: 0.8, pull: 1.55, out: 0.45, bend: 0.1, settle: 14 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
@@ -2206,13 +2206,54 @@ function applyLimbs(f, opp, dt) {
     // across the body, a little in each segment, and the head stays on the victim.
     const side = V().crossVectors(UP, V().subVectors(f.ground.bottom.bones.Hips.getWorldPosition(V()), B.Hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize()).normalize();
     for (const [n, a] of [['Spine', 0.16], ['Spine1', 0.2], ['Spine2', 0.2]]) rotateWorld(B[n], qTmp.setFromAxisAngle(side, a * w));
-    const i = Math.min(GNP.punches - 1, Math.floor(burst.t / GNP.every)), p = (burst.t - i * GNP.every) / GNP.every;
-    const s = i % 2 ? 'Left' : 'Right';
-    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), shoulder = B[`${s}Arm`].getWorldPosition(V());
-    const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(V().subVectors(shoulder, head).setY(0).normalize(), 0.1);
-    const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, 1);
-    twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], cock.lerp(head, reach), w, UP);
+    // Each hand has its own weight and path, so no fist ever jumps: it eases in to the cocked fist before its first punch, stays
+    // cocked between its punches while the other hand throws, and eases out after its last one. The fist rides a shell about the
+    // shoulder (see sweepFist), never cutting through it, where the arm has no steady direction to fold along.
+    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), chest = V().addVectors(B.LeftArm.getWorldPosition(V()), B.RightArm.getWorldPosition(V())).multiplyScalar(0.5);
+    const back = V().subVectors(chest, head).setY(0).normalize();
+    for (const s of ['Right', 'Left']) {
+      const mine = []; for (let n = s === 'Left' ? 1 : 0; n < GNP.punches; n += 2) mine.push(n);
+      const first = mine[0], final = mine[mine.length - 1];
+      const i = mine.find(n => burst.t < GNP.every * (n + GNP.pull)) ?? final, u = burst.t / GNP.every - i;
+      // A hand eases in before its first punch (the first hand to go has no time, and starts from the held pose), and eases out from the landing of its last.
+      const from = GNP.every * (first - GNP.lead), landed = GNP.every * (final + GNP.land);
+      const wh = (from < 0 ? 1 : smoothstep(burst.t, from, from + GNP.ease)) * (1 - smoothstep(burst.t, landed, Math.min(landed + GNP.out, whole)));
+      if (wh <= 0) continue;
+      const p = THREE.MathUtils.clamp(u, 0, GNP.pull), shoulder = B[`${s}Arm`].getWorldPosition(V()), elbow = B[`${s}ForeArm`].getWorldPosition(V()), hand = B[`${s}Hand`].getWorldPosition(V());
+      const out = V().subVectors(shoulder, chest).setY(0).normalize(), arm = shoulder.distanceTo(elbow) + elbow.distanceTo(hand);
+      const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(out, GNP.cockOut).addScaledVector(back, 0.1);
+      const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, GNP.pull);
+      // The fist's weight blends where it is held with where it is going, not the two arm poses, so the arm follows one smooth path.
+      const aim = sweepFist(shoulder, hand, sweepFist(shoulder, from < 0 && i === first && p < GNP.land ? hand : cock, head, reach, arm), wh, arm);
+      // The elbow keeps the way it points from one frame to the next (a fixed direction goes through a point where the arm
+      // lines up with it and the elbow whips round), eases toward out and back while the fist is away and back to the held
+      // pose's bend as it returns. The bend is the elbow's offset from the line shoulder to hand: a few centimetres in the held pose.
+      const keep = (burst.elbow ??= {}), axis0 = V().subVectors(hand, shoulder).normalize(), held = V().subVectors(elbow, shoulder);
+      held.addScaledVector(axis0, -held.dot(axis0));
+      twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], aim, 1, UP, keep[s] ?? held, smoothstep(wh, 0, 0.3));
+      const along = V().subVectors(B[`${s}Hand`].getWorldPosition(V()), shoulder).normalize(), bend = V().subVectors(B[`${s}ForeArm`].getWorldPosition(V()), shoulder);
+      bend.addScaledVector(along, -bend.dot(along));
+      if (bend.lengthSq() > 1e-8 && held.lengthSq() > 1e-8) {
+        const want = out.addScaledVector(back, 0.5).normalize().lerp(held.applyQuaternion(qTmp.setFromUnitVectors(axis0, along)).normalize(), 1 - smoothstep(wh, 0, 1));
+        want.addScaledVector(along, -want.dot(along));
+        keep[s] = want.lengthSq() > 1e-8 ? bend.normalize().lerp(want.normalize(), 1 - Math.exp(-GNP.settle * dt)).normalize() : bend.normalize();
+      }
+    }
   }
+}
+
+// Where a fist is `k` of the way from the point `from` to the point `to`: the direction from the shoulder turns the short
+// way between the two and the distance runs between theirs, held a little under the arm's length in the middle so the elbow
+// bends a touch. A straight line between them passes close beside the shoulder, and a two-bone arm reaching a point that
+// close has no steady elbow plane, so it twisted through half a turn in a frame (a hand jumping 0.8 m). The two must not be
+// opposite sides of the shoulder either (the short way is then not defined): the cocked fist is up and out, never over the
+// hip the held hand rests by.
+function sweepFist(shoulder, from, to, k, arm) {
+  const a = V().subVectors(from, shoulder), b = V().subVectors(to, shoulder);
+  const r = THREE.MathUtils.lerp(a.length(), b.length(), k);
+  a.normalize(); b.normalize();
+  const dir = a.applyQuaternion(new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(a, b), k));
+  return shoulder.clone().addScaledVector(dir, Math.min(r, arm * (1 - GNP.bend * Math.sin(Math.PI * k))));
 }
 
 // ---------- Broadcast camera ----------

@@ -179,3 +179,25 @@ changed, and the fight contract is untouched. The window is measured from where 
 A takedown costs 30 stamina (`COST.takedown`, the whole amount must be there: below it the press says LOW STAMINA) and has an 8 s
 cooldown from the start of the shot (`COOLDOWN.takedown`; C in the cooldown says COOLDOWN). A stuffed shot costs the attacker 15 more
 when the defender shoves him off (`TD_STUFFED`). The CPU pays and waits the same, and only shoots when it can.
+
+## Ground probe
+
+`tools/strike-harness/ground-probe.mjs` runs the ground hold headless, for the pose and for the Space contest.
+
+```
+node tools/strike-harness/ground-probe.mjs trace [out.json] [60,144]       every frame of a hold with ground and pound: the top fighter's hand step (m) and every bone's turn (degrees), four body pairs
+node tools/strike-harness/ground-probe.mjs mash  [out.json] [runs] [cells] [stamina|natural] [fps] [pair]   presses per second against the outcome, seeded
+```
+
+`trace` mashes as the top fighter so the hold has bursts, and reports the worst hand step and bone turn from one frame to the next,
+in a burst and in the plain hold. A ground and pound punch is a fist driven by two-bone IK on top of the held pose; the first version
+sent the fist from the cocked position to the head along a straight line past the shoulder, switched hands with no easing, and turned
+the arm half a turn in a frame where the arm lined up with the elbow hint (hand steps of 0.85 to 0.94 m, bone turns of 150 to 180
+degrees). Each hand now has its own weight and path (`sweepFist` in `fight.js`: a turn about the shoulder, not a line through it), and
+the elbow direction is carried from frame to frame (the optional `elbow` argument of `twoBoneIK`; the fight contract is untouched).
+The worst frame after is about 0.2 m (12 m/s) and 30 to 40 degrees at 60 fps, 0.09 m and 20 degrees at 144 fps.
+
+`mash` is the Space contest as the game plays it: one keydown per press through the window listeners (a held key repeat does not count),
+the CPU mashing at its own rates. `cells` is `bottom:4,5,6;top:3,4` (the player's side and presses per second), `stamina` is
+`top,bottom` at the start of the hold or `natural` for what the takedown cost leaves (the top has paid 30), `pair` a body pair from
+the probe. 20 seeds per cell is the default; fps defaults to 30 (the result moves by a few runs at 120).
