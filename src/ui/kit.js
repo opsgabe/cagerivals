@@ -6,6 +6,7 @@
 //   STATUS_WORDS                   what a connection strip calls each kind of service state
 //   setText / setHidden / setAttr / setData
 //                                  writers that touch the DOM only when the value really changes
+//   reducedMotion()                true when the player asked for less motion, in settings or in the system
 //
 // No state lives here, and nothing here touches the page until a helper is called, so any module can import it.
 
@@ -26,7 +27,7 @@ export function el(tag, className, text) {
 /**
  * A button in the shared .cr-btn style, with `className` after it. It is type=button so it never submits a form
  * around it; make a submit button with el() and set its type.
- * @param {string} className  more classes, e.g. 'cr-btn-primary cr-home-fight'
+ * @param {string} className  more classes, e.g. 'cr-btn-primary cr-gym-fight'
  * @param {string} [text]
  * @returns {HTMLButtonElement}
  */
@@ -92,4 +93,18 @@ export function setAttr(node, name, value) {
 
 export function setData(node, name, value) {
   if (node.dataset[name] !== value) node.dataset[name] = value;
+}
+
+/**
+ * True when motion should be cut: the Reduce motion setting says on (data-reduce-motion="true" on <html>), or it
+ * follows the system and the system asks for less motion. The setting says off wins over the system, as base.css does.
+ * Code that moves things from script (a camera drift, a count-up, a fade timer) asks this; CSS has the same rule in base.css.
+ * @returns {boolean}
+ */
+export function reducedMotion() {
+  const setting = globalThis.document?.documentElement?.dataset?.reduceMotion;
+  if (setting === 'true') return true;
+  if (setting === 'false') return false;
+  const query = globalThis.window?.matchMedia;
+  return typeof query === 'function' && Boolean(query.call(globalThis.window, '(prefers-reduced-motion: reduce)')?.matches);
 }

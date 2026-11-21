@@ -272,3 +272,40 @@ describe('change-only writers', () => {
     assert.equal(node.dataset.state, 'empty');
   });
 });
+
+describe('reducedMotion', () => {
+  const real = { documentElement: document.documentElement, window: globalThis.window, hadWindow: 'window' in globalThis };
+  const setup = (attribute, systemWants) => {
+    document.documentElement = { dataset: attribute === undefined ? {} : { reduceMotion: attribute } };
+    globalThis.window = { matchMedia: (query) => ({ matches: systemWants && query === '(prefers-reduced-motion: reduce)' }) };
+  };
+  after(() => {
+    document.documentElement = real.documentElement;
+    if (real.hadWindow) globalThis.window = real.window; else delete globalThis.window;
+  });
+
+  test('the setting on cuts motion whatever the system says', () => {
+    setup('true', false);
+    assert.equal(kit.reducedMotion(), true);
+  });
+
+  test('the setting off keeps motion even when the system asks for less', () => {
+    setup('false', true);
+    assert.equal(kit.reducedMotion(), false);
+  });
+
+  test('without a setting the system decides', () => {
+    setup(undefined, true);
+    assert.equal(kit.reducedMotion(), true);
+    setup(undefined, false);
+    assert.equal(kit.reducedMotion(), false);
+  });
+
+  test('a page with no matchMedia and no setting means motion is fine', () => {
+    document.documentElement = { dataset: {} };
+    globalThis.window = {};
+    assert.equal(kit.reducedMotion(), false);
+    document.documentElement = undefined;
+    assert.equal(kit.reducedMotion(), false);
+  });
+});
