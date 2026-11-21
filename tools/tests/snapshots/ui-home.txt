@@ -1,0 +1,813 @@
+##### hidden
+focus: none
+<div>
+  <div class="cr-home" aria-labelledby="cr-home-#-title" hidden role="region">
+    <div class="cr-home-column">
+      <p class="cr-home-kicker">
+        <span>"Fight night"</span>
+        <span class="cr-home-kicker-mark" aria-hidden="true"></span>
+        <span>"Main event"</span>
+      </p>
+      <h1 class="cr-home-title" id="cr-home-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-home-identity">
+        <p class="cr-home-identity-text">
+          <span class="cr-home-identity-label">"Fighting as"</span>
+          <span class="cr-home-identity-name is-empty" id="cr-home-#-name">"No name yet"</span>
+          <span class="cr-home-identity-record" hidden></span>
+        </p>
+        <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Set name"</button>
+      </div>
+      <div class="cr-home-room" hidden>
+        <p class="cr-home-room-text"></p>
+        <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+      </div>
+      <section class="cr-home-play" aria-labelledby="cr-home-#-play">
+        <div class="cr-home-section-head">
+          <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+          <span class="cr-home-section-note">"Offline against the CPU"</span>
+        </div>
+        <p class="cr-home-matchup">
+          <span class="cr-corner-tag cr-red">"Red"</span>
+          <span class="cr-home-matchup-name">"You"</span>
+          <span class="cr-home-matchup-vs">"vs"</span>
+          <span class="cr-corner-tag cr-blue">"Blue"</span>
+          <span class="cr-home-matchup-name">"CPU"</span>
+        </p>
+        <div class="cr-home-play-actions">
+          <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+          <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+        </div>
+        <div class="cr-home-error" hidden>
+          <p class="cr-home-error-text" role="alert"></p>
+          <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+        </div>
+      </section>
+      <button class="cr-btn cr-home-online" type="button">
+        <span class="cr-home-online-label">"Online"</span>
+        <span class="cr-home-online-hint" id="cr-home-#-online-hint">"Private room with a code. Fight a friend."</span>
+      </button>
+      <nav class="cr-home-more" aria-labelledby="cr-home-#-more">
+        <h2 class="cr-home-section-title" id="cr-home-#-more">"More"</h2>
+        <div class="cr-home-grid">
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Customize, coming later" data-section="customize" type="button">
+            <span class="cr-home-tile-label">"Customize"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Gym, coming later" data-section="gym" type="button">
+            <span class="cr-home-tile-label">"Gym"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Career, coming later" data-section="career" type="button">
+            <span class="cr-home-tile-label">"Career"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Profile, coming later" data-section="profile" type="button">
+            <span class="cr-home-tile-label">"Profile"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Rewards, coming later" data-section="rewards" type="button">
+            <span class="cr-home-tile-label">"Rewards"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="tour" type="button">
+            <span class="cr-home-tile-label">"Arena tour"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="controls" type="button">
+            <span class="cr-home-tile-label">"Controls"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="settings" type="button">
+            <span class="cr-home-tile-label">"Settings"</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+    <div class="cr-home-strip">
+      <p class="cr-home-status" hidden role="status">
+        <span class="cr-home-status-kind"></span>
+        <span class="cr-home-status-text"></span>
+      </p>
+      <p class="cr-home-version">"Version 0.2.0"</p>
+    </div>
+  </div>
+</div>
+
+##### default
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div>
+  <div class="cr-home" aria-labelledby="cr-home-#-title" role="region">
+    <div class="cr-home-column">
+      <p class="cr-home-kicker">
+        <span>"Fight night"</span>
+        <span class="cr-home-kicker-mark" aria-hidden="true"></span>
+        <span>"Main event"</span>
+      </p>
+      <h1 class="cr-home-title" id="cr-home-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-home-identity">
+        <p class="cr-home-identity-text">
+          <span class="cr-home-identity-label">"Fighting as"</span>
+          <span class="cr-home-identity-name is-empty" id="cr-home-#-name">"No name yet"</span>
+          <span class="cr-home-identity-record" hidden></span>
+        </p>
+        <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Set name"</button>
+      </div>
+      <div class="cr-home-room" hidden>
+        <p class="cr-home-room-text"></p>
+        <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+      </div>
+      <section class="cr-home-play" aria-labelledby="cr-home-#-play">
+        <div class="cr-home-section-head">
+          <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+          <span class="cr-home-section-note">"Offline against the CPU"</span>
+        </div>
+        <p class="cr-home-matchup">
+          <span class="cr-corner-tag cr-red">"Red"</span>
+          <span class="cr-home-matchup-name">"You"</span>
+          <span class="cr-home-matchup-vs">"vs"</span>
+          <span class="cr-corner-tag cr-blue">"Blue"</span>
+          <span class="cr-home-matchup-name">"CPU"</span>
+        </p>
+        <div class="cr-home-play-actions">
+          <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+          <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+        </div>
+        <div class="cr-home-error" hidden>
+          <p class="cr-home-error-text" role="alert"></p>
+          <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+        </div>
+      </section>
+      <button class="cr-btn cr-home-online" type="button">
+        <span class="cr-home-online-label">"Online"</span>
+        <span class="cr-home-online-hint" id="cr-home-#-online-hint">"Private room with a code. Fight a friend."</span>
+      </button>
+      <nav class="cr-home-more" aria-labelledby="cr-home-#-more">
+        <h2 class="cr-home-section-title" id="cr-home-#-more">"More"</h2>
+        <div class="cr-home-grid">
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Customize, coming later" data-section="customize" type="button">
+            <span class="cr-home-tile-label">"Customize"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Gym, coming later" data-section="gym" type="button">
+            <span class="cr-home-tile-label">"Gym"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Career, coming later" data-section="career" type="button">
+            <span class="cr-home-tile-label">"Career"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Profile, coming later" data-section="profile" type="button">
+            <span class="cr-home-tile-label">"Profile"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Rewards, coming later" data-section="rewards" type="button">
+            <span class="cr-home-tile-label">"Rewards"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="tour" type="button">
+            <span class="cr-home-tile-label">"Arena tour"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="controls" type="button">
+            <span class="cr-home-tile-label">"Controls"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="settings" type="button">
+            <span class="cr-home-tile-label">"Settings"</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+    <div class="cr-home-strip">
+      <p class="cr-home-status" hidden role="status">
+        <span class="cr-home-status-kind"></span>
+        <span class="cr-home-status-text"></span>
+      </p>
+      <p class="cr-home-version">"Version 0.2.0"</p>
+    </div>
+  </div>
+</div>
+
+##### no version
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" hidden role="status">
+    <span class="cr-home-status-kind"></span>
+    <span class="cr-home-status-text"></span>
+  </p>
+  <p class="cr-home-version" hidden></p>
+</div>
+
+##### named with record
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div>
+  <div class="cr-home" aria-labelledby="cr-home-#-title" role="region">
+    <div class="cr-home-column">
+      <p class="cr-home-kicker">
+        <span>"Fight night"</span>
+        <span class="cr-home-kicker-mark" aria-hidden="true"></span>
+        <span>"Main event"</span>
+      </p>
+      <h1 class="cr-home-title" id="cr-home-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-home-identity">
+        <p class="cr-home-identity-text">
+          <span class="cr-home-identity-label">"Fighting as"</span>
+          <span class="cr-home-identity-name" id="cr-home-#-name">"Kai"</span>
+          <span class="cr-home-identity-record">"Record 4-1-0"</span>
+        </p>
+        <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Edit name"</button>
+      </div>
+      <div class="cr-home-room" hidden>
+        <p class="cr-home-room-text"></p>
+        <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+      </div>
+      <section class="cr-home-play" aria-labelledby="cr-home-#-play">
+        <div class="cr-home-section-head">
+          <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+          <span class="cr-home-section-note">"Offline against the CPU"</span>
+        </div>
+        <p class="cr-home-matchup">
+          <span class="cr-corner-tag cr-red">"Red"</span>
+          <span class="cr-home-matchup-name">"Male 34"</span>
+          <span class="cr-home-matchup-vs">"vs"</span>
+          <span class="cr-corner-tag cr-blue">"Blue"</span>
+          <span class="cr-home-matchup-name">"Male 45"</span>
+        </p>
+        <div class="cr-home-play-actions">
+          <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+          <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+        </div>
+        <div class="cr-home-error" hidden>
+          <p class="cr-home-error-text" role="alert"></p>
+          <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+        </div>
+      </section>
+      <button class="cr-btn cr-home-online" type="button">
+        <span class="cr-home-online-label">"Online"</span>
+        <span class="cr-home-online-hint" id="cr-home-#-online-hint">"Private room with a code. Fight a friend."</span>
+      </button>
+      <nav class="cr-home-more" aria-labelledby="cr-home-#-more">
+        <h2 class="cr-home-section-title" id="cr-home-#-more">"More"</h2>
+        <div class="cr-home-grid">
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Customize, coming later" data-section="customize" type="button">
+            <span class="cr-home-tile-label">"Customize"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Gym, coming later" data-section="gym" type="button">
+            <span class="cr-home-tile-label">"Gym"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Career, coming later" data-section="career" type="button">
+            <span class="cr-home-tile-label">"Career"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Profile, coming later" data-section="profile" type="button">
+            <span class="cr-home-tile-label">"Profile"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Rewards, coming later" data-section="rewards" type="button">
+            <span class="cr-home-tile-label">"Rewards"</span>
+            <span class="cr-home-tile-later">"Coming later"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="tour" type="button">
+            <span class="cr-home-tile-label">"Arena tour"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="controls" type="button">
+            <span class="cr-home-tile-label">"Controls"</span>
+          </button>
+          <button class="cr-btn cr-home-tile" data-section="settings" type="button">
+            <span class="cr-home-tile-label">"Settings"</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+    <div class="cr-home-strip">
+      <p class="cr-home-status" hidden role="status">
+        <span class="cr-home-status-kind"></span>
+        <span class="cr-home-status-text"></span>
+      </p>
+      <p class="cr-home-version">"Version 0.2.0"</p>
+    </div>
+  </div>
+</div>
+
+##### bad record
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-identity">
+  <p class="cr-home-identity-text">
+    <span class="cr-home-identity-label">"Fighting as"</span>
+    <span class="cr-home-identity-name" id="cr-home-#-name">"Kai"</span>
+    <span class="cr-home-identity-record" hidden></span>
+  </p>
+  <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Edit name"</button>
+</div>
+
+##### record cleared
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-identity">
+  <p class="cr-home-identity-text">
+    <span class="cr-home-identity-label">"Fighting as"</span>
+    <span class="cr-home-identity-name" id="cr-home-#-name">"Kai"</span>
+    <span class="cr-home-identity-record" hidden></span>
+  </p>
+  <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Edit name"</button>
+</div>
+
+##### name trimmed
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-identity">
+  <p class="cr-home-identity-text">
+    <span class="cr-home-identity-label">"Fighting as"</span>
+    <span class="cr-home-identity-name" id="cr-home-#-name">"Kai Storm"</span>
+    <span class="cr-home-identity-record" hidden></span>
+  </p>
+  <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Edit name"</button>
+</div>
+
+##### name emptied
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-identity">
+  <p class="cr-home-identity-text">
+    <span class="cr-home-identity-label">"Fighting as"</span>
+    <span class="cr-home-identity-name is-empty" id="cr-home-#-name">"No name yet"</span>
+    <span class="cr-home-identity-record" hidden></span>
+  </p>
+  <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Set name"</button>
+</div>
+
+##### status local
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="local" role="status">
+    <span class="cr-home-status-kind">"No server"</span>
+    <span class="cr-home-status-text">"Line for local"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status online
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="online" role="status">
+    <span class="cr-home-status-kind">"Online"</span>
+    <span class="cr-home-status-text">"Line for online"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status connecting
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="connecting" role="status">
+    <span class="cr-home-status-kind">"Connecting"</span>
+    <span class="cr-home-status-text">"Line for connecting"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status offline
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="offline" role="status">
+    <span class="cr-home-status-kind">"Offline"</span>
+    <span class="cr-home-status-text">"Line for offline"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status error
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="error" role="status">
+    <span class="cr-home-status-kind">"Not connected"</span>
+    <span class="cr-home-status-text">"Line for error"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status nonsense
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="offline" role="status">
+    <span class="cr-home-status-kind">"Offline"</span>
+    <span class="cr-home-status-text">"Line for nonsense"</span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status without text
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="online" hidden role="status">
+    <span class="cr-home-status-kind">"Online"</span>
+    <span class="cr-home-status-text"></span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### status reset
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-strip">
+  <p class="cr-home-status" data-kind="local" hidden role="status">
+    <span class="cr-home-status-kind">"No server"</span>
+    <span class="cr-home-status-text"></span>
+  </p>
+  <p class="cr-home-version">"Version 0.2.0"</p>
+</div>
+
+##### room lobby
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room">
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (lobby)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room fight loading
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room">
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (match)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room fight on
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room">
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (fight on)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room fight over
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room">
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (fight over)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room closed
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room" hidden>
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (fight over)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room none
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<div class="cr-home-room" hidden>
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (fight over)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### room badge gone with focus
+focus: button.cr-btn.cr-home-online
+<div class="cr-home-room" hidden>
+  <p class="cr-home-room-text">
+    "In room "
+    <span class="cr-home-code">
+      <span aria-hidden="true">"ABC234"</span>
+      <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+    </span>
+    " (lobby)"
+  </p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
+
+##### busy loading
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" aria-busy="true" aria-disabled="true" type="button">"LOADING..."</button>
+    <button class="cr-btn cr-home-choose" aria-disabled="true" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error" hidden>
+    <p class="cr-home-error-text" role="alert"></p>
+    <button class="cr-btn cr-home-retry" aria-disabled="true" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### busy no label
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" aria-busy="true" aria-disabled="true" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" aria-disabled="true" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error" hidden>
+    <p class="cr-home-error-text" role="alert"></p>
+    <button class="cr-btn cr-home-retry" aria-disabled="true" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### busy over
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error" hidden>
+    <p class="cr-home-error-text" role="alert"></p>
+    <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### error retry
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error">
+    <p class="cr-home-error-text" role="alert">"Could not load fighters: Character_Male_45.fbx was not found (404)."</p>
+    <button class="cr-btn cr-home-retry" type="button">"Try again"</button>
+  </div>
+</section>
+
+##### error no retry
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error">
+    <p class="cr-home-error-text" role="alert">"Something else went wrong."</p>
+    <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### error cleared with focus on retry
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error" hidden>
+    <p class="cr-home-error-text" role="alert"></p>
+    <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### focus on quick fight
+focus: button.cr-btn.cr-btn-primary.cr-home-fight
+<section class="cr-home-play" aria-labelledby="cr-home-#-play">
+  <div class="cr-home-section-head">
+    <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+    <span class="cr-home-section-note">"Offline against the CPU"</span>
+  </div>
+  <p class="cr-home-matchup">
+    <span class="cr-corner-tag cr-red">"Red"</span>
+    <span class="cr-home-matchup-name">"You"</span>
+    <span class="cr-home-matchup-vs">"vs"</span>
+    <span class="cr-corner-tag cr-blue">"Blue"</span>
+    <span class="cr-home-matchup-name">"CPU"</span>
+  </p>
+  <div class="cr-home-play-actions">
+    <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+    <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+  </div>
+  <div class="cr-home-error" hidden>
+    <p class="cr-home-error-text" role="alert"></p>
+    <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+  </div>
+</section>
+
+##### hidden again
+focus: none
+<div class="cr-home" aria-labelledby="cr-home-#-title" hidden role="region">
+  <div class="cr-home-column">
+    <p class="cr-home-kicker">
+      <span>"Fight night"</span>
+      <span class="cr-home-kicker-mark" aria-hidden="true"></span>
+      <span>"Main event"</span>
+    </p>
+    <h1 class="cr-home-title" id="cr-home-#-title">"CAGE RIVALS"</h1>
+    <div class="cr-home-identity">
+      <p class="cr-home-identity-text">
+        <span class="cr-home-identity-label">"Fighting as"</span>
+        <span class="cr-home-identity-name is-empty" id="cr-home-#-name">"No name yet"</span>
+        <span class="cr-home-identity-record" hidden></span>
+      </p>
+      <button class="cr-btn cr-btn-quiet cr-home-edit" aria-describedby="cr-home-#-name" type="button">"Set name"</button>
+    </div>
+    <div class="cr-home-room" hidden>
+      <p class="cr-home-room-text"></p>
+      <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+    </div>
+    <section class="cr-home-play" aria-labelledby="cr-home-#-play">
+      <div class="cr-home-section-head">
+        <h2 class="cr-home-section-title" id="cr-home-#-play">"Play"</h2>
+        <span class="cr-home-section-note">"Offline against the CPU"</span>
+      </div>
+      <p class="cr-home-matchup">
+        <span class="cr-corner-tag cr-red">"Red"</span>
+        <span class="cr-home-matchup-name">"You"</span>
+        <span class="cr-home-matchup-vs">"vs"</span>
+        <span class="cr-corner-tag cr-blue">"Blue"</span>
+        <span class="cr-home-matchup-name">"CPU"</span>
+      </p>
+      <div class="cr-home-play-actions">
+        <button class="cr-btn cr-btn-primary cr-home-fight" type="button">"Quick fight"</button>
+        <button class="cr-btn cr-home-choose" type="button">"Choose fighters"</button>
+      </div>
+      <div class="cr-home-error" hidden>
+        <p class="cr-home-error-text" role="alert"></p>
+        <button class="cr-btn cr-home-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+    <button class="cr-btn cr-home-online" type="button">
+      <span class="cr-home-online-label">"Online"</span>
+      <span class="cr-home-online-hint" id="cr-home-#-online-hint">"Private room with a code. Fight a friend."</span>
+    </button>
+    <nav class="cr-home-more" aria-labelledby="cr-home-#-more">
+      <h2 class="cr-home-section-title" id="cr-home-#-more">"More"</h2>
+      <div class="cr-home-grid">
+        <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Customize, coming later" data-section="customize" type="button">
+          <span class="cr-home-tile-label">"Customize"</span>
+          <span class="cr-home-tile-later">"Coming later"</span>
+        </button>
+        <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Gym, coming later" data-section="gym" type="button">
+          <span class="cr-home-tile-label">"Gym"</span>
+          <span class="cr-home-tile-later">"Coming later"</span>
+        </button>
+        <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Career, coming later" data-section="career" type="button">
+          <span class="cr-home-tile-label">"Career"</span>
+          <span class="cr-home-tile-later">"Coming later"</span>
+        </button>
+        <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Profile, coming later" data-section="profile" type="button">
+          <span class="cr-home-tile-label">"Profile"</span>
+          <span class="cr-home-tile-later">"Coming later"</span>
+        </button>
+        <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Rewards, coming later" data-section="rewards" type="button">
+          <span class="cr-home-tile-label">"Rewards"</span>
+          <span class="cr-home-tile-later">"Coming later"</span>
+        </button>
+        <button class="cr-btn cr-home-tile" data-section="tour" type="button">
+          <span class="cr-home-tile-label">"Arena tour"</span>
+        </button>
+        <button class="cr-btn cr-home-tile" data-section="controls" type="button">
+          <span class="cr-home-tile-label">"Controls"</span>
+        </button>
+        <button class="cr-btn cr-home-tile" data-section="settings" type="button">
+          <span class="cr-home-tile-label">"Settings"</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+  <div class="cr-home-strip">
+    <p class="cr-home-status" hidden role="status">
+      <span class="cr-home-status-kind"></span>
+      <span class="cr-home-status-text"></span>
+    </p>
+    <p class="cr-home-version" hidden></p>
+  </div>
+</div>
+
+##### focus on settings
+focus: button.cr-btn.cr-home-tile
+<nav class="cr-home-more" aria-labelledby="cr-home-#-more">
+  <h2 class="cr-home-section-title" id="cr-home-#-more">"More"</h2>
+  <div class="cr-home-grid">
+    <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Customize, coming later" data-section="customize" type="button">
+      <span class="cr-home-tile-label">"Customize"</span>
+      <span class="cr-home-tile-later">"Coming later"</span>
+    </button>
+    <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Gym, coming later" data-section="gym" type="button">
+      <span class="cr-home-tile-label">"Gym"</span>
+      <span class="cr-home-tile-later">"Coming later"</span>
+    </button>
+    <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Career, coming later" data-section="career" type="button">
+      <span class="cr-home-tile-label">"Career"</span>
+      <span class="cr-home-tile-later">"Coming later"</span>
+    </button>
+    <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Profile, coming later" data-section="profile" type="button">
+      <span class="cr-home-tile-label">"Profile"</span>
+      <span class="cr-home-tile-later">"Coming later"</span>
+    </button>
+    <button class="cr-btn cr-home-tile is-later" aria-disabled="true" aria-label="Rewards, coming later" data-section="rewards" type="button">
+      <span class="cr-home-tile-label">"Rewards"</span>
+      <span class="cr-home-tile-later">"Coming later"</span>
+    </button>
+    <button class="cr-btn cr-home-tile" data-section="tour" type="button">
+      <span class="cr-home-tile-label">"Arena tour"</span>
+    </button>
+    <button class="cr-btn cr-home-tile" data-section="controls" type="button">
+      <span class="cr-home-tile-label">"Controls"</span>
+    </button>
+    <button class="cr-btn cr-home-tile" data-section="settings" type="button">
+      <span class="cr-home-tile-label">"Settings"</span>
+    </button>
+  </div>
+</nav>
+
+##### focus target hidden falls back
+focus: none
+<div class="cr-home-room" hidden>
+  <p class="cr-home-room-text"></p>
+  <button class="cr-btn cr-home-room-return" type="button">"Return to room"</button>
+</div>
