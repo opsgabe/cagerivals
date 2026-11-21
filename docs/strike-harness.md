@@ -119,3 +119,15 @@ header of the file). `start` presses C (and the CPU's call) over ranges 0.5 to 1
 finished or was stuffed; `grab` measures the hands against the victim's thighs, hip heights, body overlap and where both end up, per body pair;
 `fence` puts the pair against two flats and two posts of the real octagon and reports where each fighter is before and after; `reach` samples
 how close the live AI stands; `align` plays the raw clip pair for the start separation that `TD_PAIRS` in `fight.js` is fitted to.
+
+## Win-pose probe
+
+`node tools/strike-harness/win-probe.mjs [out.json] [seconds]` makes the player the winner (`knockOut`) and measures, every frame
+of the win clip (8.5 s, so the default 10 s covers a loop point), how far each arm part's hurtbox capsule sinks into the chest,
+neck and head capsules, for both sexes at the three weight classes, a tall and a short fighter and the body sliders at their
+extremes. The sliders only reshape the visible mesh, so they do not move a capsule: the numbers are the same with and without.
+Held to about 1 cm (`tools/tests/win-pose.test.mjs`): upper arm against neck and head, forearm and glove against chest, neck and
+head, from 0.3 s after the win (the fight stance fades out by then). Reported but not held: the lower upper arm against chest
+and abdomen, the forearm and glove against the abdomen. Those capsules are hit targets sized by weight class and are wider
+than the visible torso, so an arm hanging at the winner's side overlaps them by up to 4 cm on a heavy female build with clear
+daylight between arm and skin (checked on contact sheets), and pushing the arm out of them holds the arms out like a scarecrow.
