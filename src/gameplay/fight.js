@@ -1717,7 +1717,14 @@ function yieldToBody(f, loser, dt) {
     for (const q of Object.values(loser.ragdoll.p)) {
       if (q.pos.y > FLOOR + 1.9) continue;
       const dx = at.x - q.pos.x, dz = at.z - q.pos.z, d = Math.hypot(dx, dz), over = radius + q.r - d;
-      if (over > deepest && d > 1e-6) { deepest = over; mx = (dx / d) * over; mz = (dz / d) * over; }
+      if (over <= deepest || d <= 1e-6) continue;
+      deepest = over;
+      // A bone right on top of a point (a winner's foot in the win pose over the fallen body's foot) has no usable direction
+      // from that point: push away from the fallen body's hips instead, or the pushes flip toward and away from the body.
+      let ux = dx / d, uz = dz / d;
+      const hips = loser.ragdoll.p.Hips;
+      if (d < 0.05 && hips) { const hx = at.x - hips.pos.x, hz = at.z - hips.pos.z, hd = Math.hypot(hx, hz); if (hd > 1e-6) { ux = hx / hd; uz = hz / hd; } }
+      mx = ux * over; mz = uz * over;
     }
   }
   if (deepest < 1e-6) return;
@@ -1797,9 +1804,12 @@ function bodyMotion(f, opp, dt, forward) {
   const fade = (value, on) => THREE.MathUtils.clamp(value + (on ? dt : -dt) * 5, 0, 1);
   const free = !mv?.locked && !f.ko;
   // A knockout eases out of the stance instead of popping (the knockout clip fades in over the same time).
-  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : f.koFall ? fade(f.squareWeight, false) : 0;
+  // The winner's celebration is the win clip as authored: the fight stance's squared chest, guard hands and elbow tuck
+  // are for fighting, and over a victory pose they drive the gloves back into the face and the arms through the chest.
+  const celebrating = over && f.won && !mv;
+  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb && !celebrating) : f.koFall ? fade(f.squareWeight, false) : 0;
   // Footwork clips step along the clip's own forward, so the hips stay in the clip's stance while stepping.
-  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion) : 0;
+  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion && !celebrating) : 0;
   if (f.koFall) {
     // The knockout clips start squarer than the fight stance and turn as they fall (a long way): start the clip
     // from the hips' facing at the knockout, keep only part of its turn, and turn with the blow.
