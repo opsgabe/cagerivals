@@ -150,6 +150,9 @@ export function createGym(parent, { gameVersion = '' } = {}) {
 
   // ---- Left rail: mode selector, a reserved row, what FIGHT does, FIGHT ----
 
+  // The rail and the error box above it share one column that runs from under the top bar to the bottom edge, so a long
+  // message can never grow past the bar: the box shrinks and scrolls inside the space that is left (CSS).
+  const left = el('div', 'cr-gym-left');
   const rail = el('div', 'cr-gym-rail');
 
   // A failed offline fight: its message sits right above the stack so FIGHT itself never moves.
@@ -189,10 +192,11 @@ export function createGym(parent, { gameVersion = '' } = {}) {
 
   const fightLine = el('p', 'cr-gym-fightline');
   const fightButton = button('cr-btn-primary cr-gym-fight', FIGHT_LABEL);
-  rail.append(errorBox, modes, reserved, fightLine, fightButton);
+  rail.append(modes, reserved, fightLine, fightButton);
+  left.append(errorBox, rail);
 
   // The fighter's veil and the 3D view are drawn under all this by the stage.
-  element.append(bar, caption, rail);
+  element.append(bar, caption, left);
   parent.append(element);
 
   actions.push(fightButton, retryButton, matchButton, roomChip, moreButton, settingsButton, ...items, ...modeButtons.map((m) => m.node));

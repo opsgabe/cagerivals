@@ -378,11 +378,26 @@
 
 /* ---- Left rail: one bottom-anchored stack, the same on every tab so FIGHT never moves ---- */
 
-.cr-gym-rail {
+/* The column the rail and the failed-fight message stand in: from just under the top bar to the bottom edge, bottom
+   first, so FIGHT never moves and a tall message is squeezed into what is left above it. It takes no pointer events;
+   the rail and the message do. */
+.cr-gym-left {
   position: absolute;
   left: var(--cr-gym-gutter);
   bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  top: calc(var(--cr-gym-bar) + var(--cr-space-2));
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--cr-space-2);
+  pointer-events: none;
+}
+
+.cr-gym-rail {
+  position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--cr-space-2);
@@ -484,11 +499,15 @@
   opacity: 1;
 }
 
-/* A failed fight: the message sits above the stack, over the scene, on a solid surface (rule 4). */
+/* A failed fight: the message sits above the stack, over the scene, on a solid surface (rule 4). The text comes from the
+   loader and can be any length, so the box may shrink to the room between the top bar and the rail and scrolls past that;
+   its first line, which says what happened, stays in view. */
 .cr-gym-error {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + var(--cr-space-2));
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -573,10 +592,14 @@
 
 /* A phone held upright: the rail runs the full width along the bottom and FIGHT fills it. */
 @media (max-width: 560px) and (orientation: portrait) {
-  .cr-gym-rail {
+  .cr-gym-left {
     left: 0;
     right: 0;
     bottom: 0;
+    align-items: stretch;
+  }
+
+  .cr-gym-rail {
     width: auto;
     padding-bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
     border-width: 1px 0 0;
@@ -593,7 +616,21 @@
   }
 
   .cr-gym-error {
-    left: var(--cr-space-2);
+    align-self: flex-start;
+    margin-left: var(--cr-space-2);
+  }
+}
+
+/* A phone held sideways has little height: a wider box lets the message and Try again share a row, so it needs fewer lines. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .cr-gym-error {
+    width: min(520px, calc(100vw - 2 * var(--cr-gym-gutter)));
+    padding: var(--cr-space-1) var(--cr-space-3);
+  }
+
+  .cr-gym-error-text {
+    font-size: var(--cr-step--1);
+    line-height: 1.3;
   }
 }
 

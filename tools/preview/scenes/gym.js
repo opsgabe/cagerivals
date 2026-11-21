@@ -3,10 +3,12 @@
 // would do. (The real page draws the 3D gym under this; open /?screen=gym for that.)
 //
 //   /tools/preview/?scene=gym                      the gym (default)
-//   &show=busy | error | loading | failed | lost | room | private | noname | skeleton | nowebgl
+//   &show=busy | error | errorlong | loading | failed | lost | room | private | noname | skeleton | nowebgl
 //                                                  a fight loading, a failed fight, a fighter that is slow, could not
 //                                                  load or lost the graphics, in a room, Private Room chosen, no name
-//                                                  yet, the static skeleton from index.html, the no-WebGL message
+//                                                  yet, the static skeleton from index.html, the no-WebGL message;
+//                                                  errorlong is a failed fight with a loader's long message and a room
+//                                                  chip, the tallest the error box gets
 //   &status=local | online | connecting | offline | error     the connection state (default local)
 //   &name=Some+Long+Name                           the player's name (default Kai), for checking how the bar copes
 //   &backdrop=off                                  show the preview's 3D floor behind the UI
@@ -96,6 +98,10 @@ export async function build({ THREE }) {
   gym.show();
   if (show === 'busy') gym.setBusy(true);
   if (show === 'error') gym.setError('The fight could not be loaded. Character_Male_45.fbx was not found (404).', { retry: true });
+  if (show === 'errorlong') {
+    gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
+    gym.setError('The fight could not be loaded. Failed to fetch assets/models/characters/male/Character_Male_45.fbx: 404 Not Found. Check your connection and try again.', { retry: true });
+  }
   if (show === 'room') gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
   if (show === 'private') gym.setMode('private');
 

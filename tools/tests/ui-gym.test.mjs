@@ -159,9 +159,9 @@ describe('gym, looks', () => {
     gym.setError('Could not load fighters: Character_Male_45.fbx was not found (404).', { retry: true });
     look('error with retry');
     gym.setError('Something else went wrong.');
-    look('error without retry', 'cr-gym-rail');
+    look('error without retry', 'cr-gym-left');
     gym.setError('');
-    look('error cleared', 'cr-gym-rail');
+    look('error cleared', 'cr-gym-left');
   });
 
   test('the fighter note, in every state', () => {
@@ -432,6 +432,25 @@ describe('gym, behaviour', () => {
     gym.setError('');
     assert.equal(document.activeElement, byClass('cr-gym-fight'));
     assert.equal(retry.hidden, true);
+  });
+
+  test('the failed-fight message stands in the column above the rail, and its CSS lets it shrink and scroll under the bar', async () => {
+    const gym = made();
+    gym.show();
+    gym.setError('The fight could not be loaded. '.repeat(20), { retry: true });
+    const box = byClass('cr-gym-error');
+    const left = byClass('cr-gym-left');
+    assert.deepEqual(left.children.map((c) => c.className), ['cr-gym-error', 'cr-gym-rail']);
+    assert.ok(box.parentNode === left);
+    // The real layout is checked in a browser (tools/preview, show=errorlong); here the rules that make it hold are pinned.
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../../src/ui/gym.css', import.meta.url), 'utf8');
+    const rule = (selector) => css.match(new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')} \\{([^}]*)\\}`))?.[1] ?? '';
+    const errorRule = rule('.cr-gym-error');
+    assert.match(errorRule, /overflow-y:\s*auto/);
+    assert.match(errorRule, /min-height:\s*0/);
+    assert.doesNotMatch(errorRule, /position:\s*absolute/);
+    assert.match(rule('.cr-gym-left'), /top:\s*calc\(var\(--cr-gym-bar\)/);
   });
 
   test('Taunt is locked until the fighter is ready, says why in text, then sends', () => {
