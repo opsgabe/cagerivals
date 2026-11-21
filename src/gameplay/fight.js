@@ -62,10 +62,15 @@ const CLIPS = {
   tdAtt: 'grapple/Double_Leg_Takedown_-_Attacker', tdVic: 'grapple/Double_Leg_Takedown_-_Victim',
   tdAtt2: 'grapple/Double_Leg_Takedown_-_Attacker_2', tdVic2: 'grapple/Double_Leg_Takedown_-_Victim_2',
   getUp: 'getup/Getting_Up', standUp: 'getup/Stand_Up',
+  // Extra clips (docs/animation-library.md): footwork, hit reactions, break and victory. Strike variants add theirs below (VARIANTS).
+  circleLeft: 'footwork/Walk_Strafe_Left', circleRight: 'footwork/Walk_Strafe_Right', // circling footwork
+  hitDizzy: 'hit/Dizzy_Idle', hitKidney: 'hit/Kidney_Hit', hitUppercut: 'hit/Receive_Uppercut_To_The_Face', // hit variety
+  sweat: 'stance/Wiping_Sweat', win2: 'stance/Victory_2', fistPump: 'stance/Fist_Pump_2', // breaks and finish
 };
 // Footwork clips move the fighter by the distance their own steps travel (root motion), so feet never slide.
 const LOCO = ['stepFwd', 'stepBack', 'stepLeft', 'stepRight', 'runFwd', 'runBack', 'runLeft', 'runRight'];
 const RUN_OF = { stepFwd: 'runFwd', stepBack: 'runBack', stepLeft: 'runLeft', stepRight: 'runRight' };
+LOCO.push('circleLeft', 'circleRight'); // circling footwork: same root-motion handling, picked at random per side-step burst (footwork.circle)
 const LOOPING = new Set(['idle', 'block', 'win', ...LOCO]);
 const ROOT_MOTION = new Set(['tdAtt', 'tdVic', 'tdAtt2', 'tdVic2']); // paired clips keep their travel so attacker and victim line up
 // The takedown clip pairs. The clips carry no start separation (each starts at its own origin), so it is measured:
@@ -187,6 +192,43 @@ const COST = {
   bodyKick: 12, headKick: 13, thighKick: 9, calfKick: 8, frontKick: 9, spinKick: 16,
   takedown: 16, dodge: 6, check: 4, parry: 3,
 };
+// Strike variants: a strike key sometimes throws another clip of the same kind instead, chosen at random among the clips that fit
+// the distance at that moment. The pressed move still pays the cost and cooldown and decides the key; the variant only replaces
+// what is played, with timings measured from its own clip (reach, peak and height come from probes: docs/animation-library.md).
+// from: the nearest root-to-root distance (m) it is thrown at (a kick needs room, a head kick more); it is also left out when the
+// target is further than its own measured reach. The pressed move itself is always in the pool, so there is always an answer.
+const KICK_ROOM = 0.7, HEAD_KICK_ROOM = 0.85;
+const VARIANTS = {
+  jab: [
+    { key: 'jabB', clip: 'punch/Lead_Jab_3' }, { key: 'jabC', clip: 'punch/Lead_Jab_4' },
+    { key: 'jabLow', clip: 'punch/Lead_Jab_5', over: { target: 'body' } }, { key: 'jabLow2', clip: 'punch/Lead_Jab_6', over: { target: 'body' } },
+  ],
+  cross: [{ key: 'crossB', clip: 'punch/Punching_2' }],
+  hook: [{ key: 'hookB', clip: 'punch/Hook_2' }, { key: 'hookC', clip: 'punch/Hook_6' }],
+  uppercut: [{ key: 'uppercutB', clip: 'punch/Surprise_Uppercut', over: { limb: 'LeftHand', hit: 0.23, dur: 0.6 } }],
+  bodyKick: [
+    { key: 'kickB', clip: 'kick/Mma_Kick_6', from: KICK_ROOM, over: { limb: 'RightFoot' } },
+    { key: 'kickC', clip: 'kick/Standing_Melee_Kick', from: KICK_ROOM, over: { limb: 'RightFoot' } },
+    { key: 'kickD', clip: 'kick/Kicking_6', from: KICK_ROOM, over: { limb: 'RightFoot' } },
+    { key: 'sideKick', clip: 'kick/Side_Kick', from: KICK_ROOM, over: { limb: 'RightFoot', push: 0.6 } },
+    { key: 'kickHighB', clip: 'kick/Mma_Kick_4', from: HEAD_KICK_ROOM, over: { limb: 'RightFoot', target: 'head', heavy: true } },
+    { key: 'kickHighC', clip: 'kick/Kicking_7', from: HEAD_KICK_ROOM, over: { limb: 'RightFoot', target: 'head', heavy: true } },
+  ],
+  headKick: [
+    { key: 'headKickB', clip: 'kick/Mma_Kick_4', from: HEAD_KICK_ROOM, over: { limb: 'RightFoot' } },
+    { key: 'headKickC', clip: 'kick/Kicking_7', from: HEAD_KICK_ROOM, over: { limb: 'RightFoot' } },
+  ],
+};
+const VARIANT_OF = {}; // pressed move -> its variants, for pickVariant
+for (const [base, list] of Object.entries(VARIANTS)) {
+  VARIANT_OF[base] = list.map(v => v.key);
+  for (const v of list) {
+    CLIPS[v.key] = v.clip;
+    MOVES[v.key] = { ...MOVES[base], ...v.over, anim: v.key, base, from: v.from ?? 0 };
+    COST[v.key] = COST[base];
+    if (COOLDOWN[base]) COOLDOWN[v.key] = COOLDOWN[base];
+  }
+}
 // Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
 // around or under the parrying hand, so they can't be parried, only blocked, slipped or ducked.
 const PARRY_WINDOW = 0.15;
@@ -548,6 +590,10 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
 // ---------- Game state ----------
 const keys = new Set();
 let practice = null, lastOutcome = null, inputOn = true, slowMo = 0, hitStop = 0;
+// Animation variety, all on top of the same controls (set to 0 / false to get the old fight back): circle is the chance that a
+// burst of A/D steps uses the strafe clips; on plays the extra hit, break and victory clips; strikes lets a strike key throw a
+// range-fitting variant of itself (VARIANTS).
+const footwork = { circle: 0.5 }, variety = { on: true, strikes: true };
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until then (spacing.js); pressIn: seconds the player has pushed against the barrier
 // The page shows messages; the fight only reports them. text '' clears the current message.
@@ -730,11 +776,41 @@ function strikePoint(mv, opp) {
   return B.Spine1.getWorldPosition(V());
 }
 const busy = f => f.ko || f.move || f.dodge || f.check || over;
+// Variety: the break and the finish play other clips under the keys the fight already uses. While the fighters rest in
+// their corners 'idle' is wiping sweat, and the winner's 'win' is a random victory or fist pump. The clip under the key is
+// swapped and faded by hand (play() sees an unchanged key and leaves it alone), then swapped back when the state ends.
+const WIN_VARIANTS = ['win2', 'fistPump'];
+function restVariety(f) {
+  const want = f.ko || f.move || !variety.on ? null : over && f.won ? 'win' : resting() && !f.locomotion && !over ? 'idle' : null;
+  const have = f.restAlias?.key ?? null;
+  if (want === have) return;
+  const fade = 0.4, swap = (key, action) => {
+    const prev = f.actions[key]; f.actions[key] = action;
+    if (f.current === key) { action.reset().setEffectiveWeight(1).play(); action.crossFadeFrom(prev, fade, false); }
+  };
+  if (have) { const { key, orig } = f.restAlias; f.restAlias.alt.setLoop(THREE.LoopOnce); swap(key, orig); f.restAlias = null; if (key === 'win') f.winVariant = null; }
+  if (want) {
+    const altKey = want === 'win' ? (f.winVariant ??= WIN_VARIANTS[Math.floor(Math.random() * WIN_VARIANTS.length)]) : 'sweat', alt = f.actions[altKey];
+    alt.setLoop(THREE.LoopRepeat, Infinity); alt.clampWhenFinished = false;
+    f.restAlias = { key: want, orig: f.actions[want], alt };
+    swap(want, alt);
+  }
+}
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
+// The move a strike key plays: the pressed move or, at random, one of its variants (VARIANTS) that fits the distance now.
+function pickVariant(f, name) {
+  if (!variety.strikes || !VARIANT_OF[name]) return null;
+  const dist = f.root.position.distanceTo(opponentOf(f).root.position);
+  const pool = [name, ...VARIANT_OF[name].filter(k => dist >= MOVES[k].from && dist <= reachOf(f, MOVES[k]) + 0.1)];
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  return pick === name ? null : MOVES[pick];
+}
 function startMove(f, name) {
   if (busy(f) || opponentOf(f).down || !ready(f, name) || !spend(f, COST[name])) return false;
   useCooldown(f, name);
   setMove(f, MOVES[name]);
+  const alt = pickVariant(f, name);
+  if (alt) { f.move = null; setMove(f, alt); } // f.move = null: swapping the clip is not a 'replaced' strike in the trace
   const mv = MOVES[name];
   if (mv.stepIn) { // short of the target: step in behind the strike (a lunge that dies away, like the counter's)
     const opp = opponentOf(f), short = f.root.position.distanceTo(opp.root.position) - (reachOf(f, mv) - 0.08);
@@ -745,7 +821,7 @@ function startMove(f, name) {
 // A strike knocked out of its wind-up by a hit never landed: its stamina and cooldown come back.
 // (Counter shots paid for the dodge, not the strike, so they get nothing back.)
 function refundStrike(f) {
-  const name = f.move && !f.hitDone && !f.counterStrike && Object.keys(MOVES).find(k => MOVES[k] === f.move);
+  const name = f.move && !f.hitDone && !f.counterStrike && (f.move.base ?? Object.keys(MOVES).find(k => MOVES[k] === f.move));
   if (!name) return;
   f.stamina = Math.min(f.staminaCap, f.stamina + COST[name]);
   if (f.cooldowns) delete f.cooldowns[name];
@@ -778,6 +854,7 @@ function startParry(f) {
 // from the slipped position while the attacker is still extended. The attacker's strike misses.
 const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, keys: ['KeyQ', 'KeyE', 'KeyR'], modifier: 'KeyX' };
 function counterFor(mv) {
+  mv = MOVES[mv?.base] ?? mv; // a variant is read and countered as the strike it stands in for
   if (!mv?.dmg || mv.target === 'leg') return null; // leg kicks are checked, not countered
   if (mv.anim === 'jab') return { dodge: 'right', strike: 'cross' };            // slip outside the jab, cross
   if (mv.anim === 'cross') return { dodge: 'left', strike: 'hook' };            // slip outside the cross, lead hook
@@ -1100,7 +1177,22 @@ function resolveHit(att, def, contact) {
   else if (contact.zone === 'head') setMove(def, mv.heavy || countered ? HITS.headHeavy : HITS.headLight);
   else if (contact.zone === 'body') setMove(def, HITS.body);
   else if (contact.zone === 'leg') setMove(def, HITS.leg);
+  const alt = hitVariety(def, mv, contact, guarded || graze || !clean); if (alt) setMove(def, alt); // variety: another reaction clip for the same hit
   // An unguarded arm hit is absorbed without a flinch.
+}
+
+// Hit variety: a clean hit on a new situation plays another reaction clip, never one of HITS. A reaction keeps the
+// duration of the HITS entry it replaces, except rocked, a longer stun for a heavy head hit on a fighter already hurt.
+const ROCKED_AT = 25; // hp at or under which a clean heavy head hit rocks
+const HIT_VARIETY = {
+  uppercut: { anim: 'hitUppercut', dur: 0.75 }, surpriseUppercut: { anim: 'hitUppercut', dur: 0.75 },
+  bodyHook: { anim: 'hitKidney', dur: 0.7 },
+  rocked: { anim: 'hitDizzy', dur: 1.2, speed: 1 },
+};
+function hitVariety(def, mv, contact, soft) {
+  if (!variety.on || soft) return null;
+  if (contact.zone === 'head' && mv.heavy && def.hp <= ROCKED_AT) return HIT_VARIETY.rocked;
+  return HIT_VARIETY[Object.keys(MOVES).find(k => MOVES[k] === mv)] ?? null;
 }
 
 // Start the procedural reaction to a landed shot (played by rockMotion). scale: share of the full rock.
@@ -1552,6 +1644,10 @@ function updateFighter(f, opp, dt, input) {
   const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
+  if (!f.sprinting && (f.locomotion === 'stepLeft' || f.locomotion === 'stepRight')) {
+    f.sideStyle ??= Math.random() < footwork.circle; // one style for the whole burst, so a held A or D never swaps clips mid-step
+    if (f.sideStyle) f.locomotion = f.locomotion === 'stepLeft' ? 'circleLeft' : 'circleRight';
+  } else if (!f.sprinting) f.sideStyle = undefined;
   // Tired legs: steps get slower and heavier as stamina drains, not only once fully gassed.
   // Chopped legs: every clean leg kick taken slows the footwork for the rest of the fight (up to 40%).
   const legs = 1 - Math.min(0.4, f.legDamage / 50);
@@ -1590,6 +1686,7 @@ function updateFighter(f, opp, dt, input) {
       if (mv.onEnd) mv.onEnd(f); else f.move = null;
     }
   }
+  if (variety.on || f.restAlias) restVariety(f);
   if (!f.ko && !f.move) {
     play(f, over && f.won ? 'win' : f.blocking ? 'block' : f.locomotion ?? 'idle', false, f.locomotion ? pace : 1, LOCOMOTION_FADE);
   }
@@ -2912,6 +3009,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
     fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, groundMash, setTrace: fn => { tracer = fn; },
+    footwork, variety, // the variety switches (set to 0 / false for the old fight), for checks in the console
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } },
   };

@@ -20,6 +20,8 @@ export async function createRunner({ fps: fps0 = 60, rules = null, arena = null,
   const fight = createFight({ scene: new THREE.Scene(), rules, arena, ...(fighters ? { fighters } : {}) });
   for (let i = 0; i < 1200 && window.cageRivals?.fighters().length !== 2; i++) await new Promise(r => setTimeout(r, 25));
   const hooks = window.cageRivals;
+  // Strike variants (fight.js VARIANTS) are random clips: the grid measures the pressed strikes, so they are off unless STRIKE_VARIANTS=1.
+  if (!process.env.STRIKE_VARIANTS) hooks.variety.strikes = false;
   if (hooks.fighters().length !== 2) throw new Error('strike harness: the fighters did not load');
   console.warn = warn;
   const [you, cpu] = hooks.fighters();

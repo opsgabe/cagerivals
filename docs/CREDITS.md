@@ -25,6 +25,7 @@ The vendored three.js files are unmodified copies from the npm package:
 | Name | Files | Source | License |
 |---|---|---|---|
 | Mixamo animations (223 clips) | `assets/animations/` | Adobe Mixamo (https://www.mixamo.com), via the Hugging Face mirror `tanish434/Mixamo-Animations-Characters` (`animation_motion/`), 2026-11-17 | Adobe Mixamo terms: OK to use in this game; do not redistribute the raw files publicly. Keep this repo private. |
+| Mixamo animations, second set (113 clips: footwork, strikes, hit reactions, dodges, between-rounds, crowd) | `assets/animations/` (listed in `docs/animation-library.md`) | Adobe Mixamo (https://www.mixamo.com), via the Hugging Face mirror `Linzhan/Mixamo-Animations-Characters` (`animation/`), 2026-11-20 | Same Adobe Mixamo terms as above. |
 | Older character models (crowd, and the hidden animation rig) | `assets/models/characters/{male,female,killer}/`, `assets/textures/characters/` | "Characters Extras" pack, Mixamo-rigged FBX, monster models removed | Owned by the project operator; no third-party credit needed. |
 | Fighter bodies, hair and outfit parts (Universal Base Characters, Modular Character Outfits - Fantasy) | `assets/models/characters/base/`, `hair/`, `outfits/`, `assets/textures/characters/base/` | Quaternius, https://quaternius.com (Standard/free versions). Textures shrunk and normal/roughness maps dropped by `tools/import-characters.py` | CC0 1.0 (public domain), no credit required |
 
