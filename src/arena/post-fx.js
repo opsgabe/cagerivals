@@ -24,6 +24,11 @@ export function createPostFx(renderer, scene, camera) {
     setSize(width, height) { composer.setSize(width, height); },
     // The glow path keeps its own copy of the drawing resolution.
     setPixelRatio(ratio) { composer.setPixelRatio(ratio); },
+    // Draw another scene from now on (the gym has its own), with or without the glow.
+    setScene(next) {
+      scene = next;
+      scenePass.scene = next;
+    },
     // Draw through another camera from now on, with or without the glow.
     setCamera(next) {
       camera = next;

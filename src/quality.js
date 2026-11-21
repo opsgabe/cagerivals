@@ -8,23 +8,24 @@
 export const TIERS = {
   high: {
     label: 'high', chairs: 'detailed', maxPixelRatio: 2, minScale: 0.7, antialias: true,
-    bloom: true, shadows: true, lightSet: 'full', backdropSize: 2048,
+    bloom: true, shadows: true, lightSet: 'full', backdropSize: 2048, gymFps: 60,
     people: { maxDetailed: 450 },
   },
   medium: {
     label: 'medium', chairs: 'detailed', maxPixelRatio: 1.25, minScale: 0.6, antialias: true,
-    bloom: false, shadows: false, lightSet: 'reduced', backdropSize: 1024,
+    bloom: false, shadows: false, lightSet: 'reduced', backdropSize: 1024, gymFps: 60,
     people: { maxDetailed: 220 },
   },
   lite: {
     label: 'lite', chairs: 'cheap', maxPixelRatio: 1, minScale: 0.4, antialias: false, // no multisampling: it costs a lot on built-in graphics
-    bloom: false, shadows: false, lightSet: 'minimal', backdropSize: 1024,
+    bloom: false, shadows: false, lightSet: 'minimal', backdropSize: 1024, gymFps: 30,
     people: { maxDetailed: 60 }, thinSeats: true,
     fightDome: true, // in a fight the stands are one plain dome with a picture on it
   },
 };
 
-// Frames per second each mode aims for.
+// Frames per second each mode aims for. The gym's own rate is per tier (gymFps above): the fighter and the room are
+// light, and a slow machine is better served at 30 than at a lowered resolution.
 export const TARGET_FPS = { walkout: 30, fight: 60 };
 
 // Reads the graphics chip's name from a drawing context, where the browser allows it.
