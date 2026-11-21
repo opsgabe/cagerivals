@@ -380,7 +380,9 @@ export { GAME_VERSION };
  * @property {string} displayName
  * @property {Presence} presence
  * @property {number|null} lastSeenAt  epoch ms they were last seen, null while online or unknown
- * @property {{ kind: 'party'|'room', code: string }|null} joinable  where the Join button goes; null hides Join
+ * @property {{ kind: 'party'|'room', code: string }|null} joinable  where the Join button goes; null hides Join.
+ *   `code` is the party id for kind 'party' (it goes to party.join) and the room code for kind 'room' (it goes to rooms.join).
+ *   A service sets it only when the friend allows it: an open party, or a room with a free seat.
  * @property {FighterChoice|null} fighter  the look to draw if they join your party; null when unknown
  */
 
@@ -396,7 +398,9 @@ export { GAME_VERSION };
 /**
  * Everything the friends panel and the Social tab show.
  * `revision` goes up on every change; a snapshot with a lower revision than
- * one already shown is stale and must be ignored, as with Room.
+ * one already shown is stale and must be ignored, as with Room. Revisions are
+ * only comparable within one subscription: the first snapshot after subscribe
+ * (including a resubscribe after a reconnect) always replaces what is shown.
  * @typedef {object} SocialState
  * @property {number} revision
  * @property {Friend[]} friends
@@ -528,6 +532,9 @@ export { GAME_VERSION };
  * @property {(request: RewardRequest) => Promise<Result>} earn
  *   value: { balance: number, entry: WalletEntry, repeated: boolean }. A repeated requestId
  *   returns the first entry with repeated true and changes nothing. STORAGE_UNAVAILABLE, TIMEOUT.
+ *   The amount is the service's: a screen shows entry.amount and never the table it expects. A service with an
+ *   authoritative result (a room's) grants from that result and may answer a claim that disagrees with it, or an
+ *   unverifiable 'offline' claim, with less than the table or 0; it never fails the screen for that.
  * @property {(limit?: number) => Promise<Result>} history   value: WalletEntry[], newest first
  */
 
@@ -565,7 +572,9 @@ export { GAME_VERSION };
  * @typedef {object} InventoryApi
  * @property {() => InventoryState} current
  * @property {(cb: (state: InventoryState) => void) => () => void} subscribe  as SocialApi.subscribe
- * @property {() => CatalogItem[]} catalog    the fixed catalog; a real service may return its own list
+ * @property {() => Promise<Result>} catalog  value: CatalogItem[]. The fake answers from src/services/catalog.js at once;
+ *   a service that loads its list over a connection can take time or fail with TIMEOUT, so a screen shows a
+ *   skeleton while it waits and a Try again when it fails.
  * @property {(slot: EquipSlot, itemId: string) => Promise<Result>} equip
  *   ITEM_NOT_FOUND, ITEM_NOT_OWNED, WRONG_STATE (the item is not for that slot), STORAGE_UNAVAILABLE
  * @property {(request: PurchaseRequest) => Promise<Result>} purchase

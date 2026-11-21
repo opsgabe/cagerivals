@@ -66,7 +66,7 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D14 | Escape on the Gym tab does nothing. On any other tab it returns to the Gym tab. | The Gym is the root; there is nowhere further back. |
 | D15 | Online hub, lobby and setup keep the orbiting arena behind them. Moving between the gym scene and the arena scene dips through black for 160 ms (instant when motion is reduced). | Moving the lobby into the gym scene is a bigger change than this task and is listed as Q9. |
 | D16 | The gym's GPU resources (geometry, textures, materials, render targets) are disposed when the player leaves the gym family of landings. Parsed animation clips (small keyframe sets) are kept. | The brief: dispose everything on leave. Clips have no GPU cost and are the slow part to load again. |
-| D17 | `src/shell/landing.js` is extracted from `main.js` in step 2 (landing state, Escape routing, deep links). | `main.js` is 1245 lines; the brief allows about 60 net new lines. The extraction removes about 140. |
+| D17 | `src/shell/landing.js` is extracted from `main.js` in step 2 (landing state, `showLanding`, `landingPanels`, the Escape rule for landings, deep links). All other gym wiring lives in one new module, `src/shell/gym-shell.js` (created in step 1), which `main.js` only constructs and calls. | `main.js` is 1245 lines; the brief allows about 60 new lines. The landing extraction removes about 55 (state, `showLanding`, `landingPanels`, the Escape branch), not more; the rest of the budget is kept by putting wiring in `gym-shell.js` (9.3). |
 | D18 | A tab appears only when its content exists. Step 2 has the tab machinery with one tab (the Gym), and the tab strip is not drawn until there are two. | No placeholder tabs. |
 | D19 | The text size setting is a new preference `textSize`: normal 1, large 1.2, larger 1.4. | Browser zoom covers 200 percent for some players; this gives a setting that also scales the 3D-overlay UI without zooming the canvas. |
 | D20 | With no WebGL the page shows a plain message with a Reload button and stops. | `main.js` today builds the renderer without a guard (line 98) and the page stays blank. Keeping the rest of the game alive without WebGL is not worth the lines. |
@@ -217,14 +217,14 @@ Customize (camera pushed in; hover or focus previews, click or Enter equips)
 | |    Skin              |        ( o )        | |## Red     | |## Blue    | |## Black   |     | |
 | | [> Shorts]           |       __|#|__       | |Equipped   | |Owned      | |Owned      |     | |
 | |    Gloves            |      /  |#|  \      | +-----------+ +-----------+ +-----------+     | |
-| |  Hair: only when     |         |#|         | +-----------+ +-----------+ +-----------+     | |
-| |  the game offers it  |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
+| |  (no Hair category)  |         |#|         | +-----------+ +-----------+ +-----------+     | |
+| |                      |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
 | +----------------------+       / | | \       | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
 |                                  / \         | +-----------+ +-----------+ +-----------+     | |
-|                                 _/ \_        | +-----------+ +-----------+                   | |
-|                            preview: Gold     | |## Purple  | |## Silver  |                   | |
-|                                              | |[x] 300 CC | |[x] 500 CC |                   | |
-|                                              | +-----------+ +-----------+                   | |
+|                                 _/ \_        | +-----------+                                 | |
+|                            preview: Gold     | |## Purple  |                                | |
+|                                              | |[x] 300 CC |                                | |
+|                                              | +-----------+                                 | |
 |                                              |                                               | |
 |                                              |                                               | |
 |                                              |                                               | |
@@ -251,7 +251,7 @@ Shop (fixed catalog; Owned and priced cards)
 |                   ( o )              | +---------------+ +---------------+ +---------------+ | |
 |                  __|#|__             | | ## Gold       | | ## Green      | | ## Gold       | | |
 |                 /  |#|  \            | | shorts        | | shorts        | | gloves        | | |
-|                    |#|               | | 300 CC        | | 300 CC        | | 400 CC        | | |
+|                    |#|               | | 300 CC        | | 300 CC        | | 250 CC        | | |
 |                   /| |\              | +---------------+ +---------------+ +---------------+ | |
 |                  / | | \             | +---------------+ +---------------+ +---------------+ | |
 |                    / \               | | ## Blue       | | ## Purple     | | ## Red        | | |
@@ -450,14 +450,14 @@ Customize (camera pushed in; hover or focus previews, click or Enter equips)
 | |    Skin              |        ( o )        | |## Red     | |## Blue    | |## Black   |     | |
 | | [> Shorts]           |       __|#|__       | |Equipped   | |Owned      | |Owned      |     | |
 | |    Gloves            |      /  |#|  \      | +-----------+ +-----------+ +-----------+     | |
-| |  Hair: only when     |         |#|         | +-----------+ +-----------+ +-----------+     | |
-| |  the game offers it  |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
+| |  (no Hair category)  |         |#|         | +-----------+ +-----------+ +-----------+     | |
+| |                      |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
 | +----------------------+       / | | \       | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
 |                                  / \         | +-----------+ +-----------+ +-----------+     | |
-|                                 _/ \_        | +-----------+ +-----------+                   | |
-|                            preview: Gold     | |## Purple  | |## Silver  |                   | |
-|                                              | |[x] 300 CC | |[x] 500 CC |                   | |
-|                                              | +-----------+ +-----------+                   | |
+|                                 _/ \_        | +-----------+                                 | |
+|                            preview: Gold     | |## Purple  |                                | |
+|                                              | |[x] 300 CC |                                | |
+|                                              | +-----------+                                 | |
 |                                              |                                               | |
 |                                              |                                               | |
 |                                              |                                               | |
@@ -484,7 +484,7 @@ Shop (fixed catalog; Owned and priced cards)
 |                   ( o )              | +---------------+ +---------------+ +---------------+ | |
 |                  __|#|__             | | ## Gold       | | ## Green      | | ## Gold       | | |
 |                 /  |#|  \            | | shorts        | | shorts        | | gloves        | | |
-|                    |#|               | | 300 CC        | | 300 CC        | | 400 CC        | | |
+|                    |#|               | | 300 CC        | | 300 CC        | | 250 CC        | | |
 |                   /| |\              | +---------------+ +---------------+ +---------------+ | |
 |                  / | | \             | +---------------+ +---------------+ +---------------+ | |
 |                    / \               | | ## Blue       | | ## Purple     | | ## Red        | | |
@@ -673,14 +673,14 @@ Customize (camera pushed in; hover or focus previews, click or Enter equips)
 | |    Skin              |      (o o)          | |## Red     | |## Blue    | |## Black   |     | |
 | | [> Shorts]           |      /|#|\          | |Equipped   | |Owned      | |Owned      |     | |
 | |    Gloves            |       |#|           | +-----------+ +-----------+ +-----------+     | |
-| |  Hair: only when     |      _/ \_          | +-----------+ +-----------+ +-----------+     | |
-| |  the game offers it  |   preview: Gold     | |## White   | |## Gold    | |## Green   |     | |
+| |  (no Hair category)  |      _/ \_          | +-----------+ +-----------+ +-----------+     | |
+| |                      |   preview: Gold     | |## White   | |## Gold    | |## Green   |     | |
 | +----------------------+                     | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
 |                                              | +-----------+ +-----------+ +-----------+     | |
-|                                              | +-----------+ +-----------+                   | |
-|                                              | |## Purple  | |## Silver  |                   | |
-|                                              | |[x] 300 CC | |[x] 500 CC |                   | |
-|                                              | +-----------+ +-----------+                   | |
+|                                              | +-----------+                                 | |
+|                                              | |## Purple  |                                | |
+|                                              | |[x] 300 CC |                                | |
+|                                              | +-----------+                                 | |
 |                                              |                                               | |
 |                                              |                                               | |
 |  Mode: Practice v                            |                                               | |
@@ -702,7 +702,7 @@ Shop (fixed catalog; Owned and priced cards)
 |                 (o o)                | +---------------+ +---------------+ +---------------+ | |
 |                 /|#|\                | | ## Gold       | | ## Green      | | ## Gold       | | |
 |                  |#|                 | | shorts        | | shorts        | | gloves        | | |
-|                 _/ \_                | | 300 CC        | | 300 CC        | | 400 CC        | | |
+|                 _/ \_                | | 300 CC        | | 300 CC        | | 250 CC        | | |
 |                                      | +---------------+ +---------------+ +---------------+ | |
 |                                      | +---------------+ +---------------+ +---------------+ | |
 |                                      | | ## Blue       | | ## Purple     | | ## Red        | | |
@@ -812,7 +812,7 @@ Social (full friends manager; same data as the panel; party slots below the figh
 | Gym | `gym` | The fighter in the gym, idle loop, taunt on click, party slots, mode selector, FIGHT, friends panel (collapsed or open). | Wide shot, slow drift (yaw about 6 degrees either way over 24 s). | 60 medium/high, 30 lite | Identity, record, wallet, social, party. | Party slot 2 reads "[+ Invite]". Friends panel shows skeleton rows, then the list or "No friends yet. Add a friend by name above." |
 | Customize | `customize` | Categories (Body, Skin, Shorts, Gloves; Hair when offered) on the left, item grid on the right, body sliders under Body. | Camera pushes in over 650 ms to a pose per category (6.2). Hover or focus on a Skin, Shorts or Gloves item previews it. | same as Gym | Roster pickers, `service.inventory`, `fighter-store`. | Item grid shows skeleton cards while the catalog loads. A category with no items is not listed. |
 | Shop | `shop` | The fixed catalog from `src/services/catalog.js`, grouped by slot, with Owned, Equipped and priced cards, and a buy confirm. | Medium shot; the fighter stays on the left. Hover or focus on an item previews it, as in Customize. | 30 on every tier (the page is mostly UI) | `service.inventory.catalog()`, `service.wallet`. | Skeleton cards. If everything is owned: "You own everything in the shop." |
-| Career | `career` | Record overall and per mode (from `records.js`), Cage Cash earned, and recent fights. Rank is not shown until a rank exists. | Small fighter at the left, idle. | 30 on every tier | `records.get(id)`, `service.history.list()`, `service.wallet.history()`. | "No fights yet. Press FIGHT to start your record." |
+| Career | `career` | Record overall and per mode (from `records.js`), Cage Cash earned, and recent fights. Rank is not shown until a rank exists. While F1 stands (records are keyed by the per-tab player id), a quiet line under the record says "Records belong to this browser tab and start again in a new one.", so the tab does not look broken when the record is empty after a restart while the wallet kept its balance. The line goes when Q1 is done. | Small fighter at the left, idle. | 30 on every tier | `records.get(id)`, `service.history.list()`, `service.wallet.history()`. | "No fights yet. Press FIGHT to start your record." |
 | Social | `social` | Add by name, request inbox, the full friends list with presence and actions, blocked list, party slots. | Wide shot, as Gym. | same as Gym | `service.social`, `service.party`. | "No friends yet. Add a friend by name above. Friends on this device appear when you open a second tab." |
 
 Tabs that depend on optional parts of the service appear only when the part exists:
@@ -916,6 +916,16 @@ Nothing existing becomes unreachable at any build step: step 1 includes a tempor
 ### 3.8 How `landing` works in code
 
 `main.js` keeps a string `landing` (line 408) with `home`, `setup`, `online`, `lobby`. After this work it holds `gym`, `customize`, `shop`, `career`, `social`, `setup`, `online`, `lobby`. The first five show one panel (`gym.show()`) and call `gym.setTab(name)`. `showLanding('home')` maps to `gym` until step 2 removes the alias. `landingPanels` (line 438) keeps its shape (`show`, `hide`, `setBusy`, `setError`), so `screen-flow.js` needs no change. In step 2 this state and the Escape routing (lines 1069 to 1077) move to `src/shell/landing.js`.
+
+Every place that tests or sets the landing by name has to follow the rename, not only `showLanding`. They are:
+
+| Where | Today | After |
+|---|---|---|
+| `landingPanels.show()` | After a fight, back on `setup` only when a fight started from there failed; otherwise `home`. | A fight always comes back to the `gym` tab, whichever tab FIGHT was pressed on (the wallet and record chips are on every tab, so the count-up shows there too). `setup`, `online` and `lobby` are unchanged. |
+| `service.rooms.subscribe` handler ("back in a room after a reload: straight to its lobby") | `landing === 'home' \|\| landing === 'online'` | Any of the five gym names or `online`, through `landing.isGym()`. Without this, a player who reloads while in a room lands on the Gym tab with a room chip instead of the lobby, and a party guest who joins a room (5.7) is never taken to it. |
+| `openRequestedRoom()` | Opens the lobby only when `landing === 'online'`, otherwise leaves the room again. | Also opens it when the landing is a gym name, so a party host who pressed FIGHT in Private Room mode (5.7) is not thrown out of the room that was just created. |
+| `src/shell/online-match.js` lines 73 and 636 (`ui.exit('home', ...)` after a match, `leaveMatch(... 'home')`) | The name `home`. | `gym`. The `home` alias in `landing.js` only covers `?screen=` links and old tests, so these two are renamed in step 1. |
+| `ui.exit(name, message)` and `window.cageRivalsShell.landing` and `screens()` | `home`. | `gym` (and the tab name when a tab is open). Tools that read them (`tools/preview`, the Playwright checks in 9.1) use the new names. |
 
 ## 4. State table
 
@@ -1026,7 +1036,7 @@ Failure: the load fails, `flow.fail` calls `toMenu(error, { retry })`, the gym i
 
 ### 5.3 Post-fight return and the rewards count-up
 
-1. The fight ends. `decorateResult` (in `main.js`) records the fight in `records.js`, once per match id, as today. In step 7 it also calls `service.wallet.earn({ requestId: matchId, reason, matchId, mode })`. The request id is the match id, so a retry or a second tab can never grant twice. It does not wait for the answer.
+1. The fight ends. `decorateResult` (in `main.js`) records the fight in `records.js`, once per match id, as today. From step 5 it also calls `gymShell.fightEnded({ matchId, mode, outcome })`, which calls `service.wallet.earn({ requestId: matchId, reason, matchId, mode })`. The request id is the match id, so a retry or a second tab can never grant twice. It does not wait for the answer. The call comes in step 5, with the wallet, because a wallet that can be spent on but never earned into would leave the Shop of step 5 unplayable; step 7 adds only the count-up and the label.
 2. The result panel shows as today. Its "Main menu" button reads "Back to Gym" (step 7). Enter is still Rematch.
 3. The player presses Back to Gym or Escape. `flow.toMenu()` runs, `landingPanels.show()` shows the gym.
 4. On show the gym compares the figures it last displayed with the current ones. It keeps the last displayed values in session storage (`cage-rivals.gym.shown`: balance, wins, losses, draws, newest wallet entry id). If the wallet is higher or the record changed, it plays the count-up:
@@ -1067,12 +1077,13 @@ Key: `cage-rivals.fighters.v1`, unchanged. Before: `{ "red": shape, "blue": shap
 | M1 | Live slots are `main` and `blue`. Legacy slots are `red` and `online`. A legacy slot is read, never written, and is carried through every write untouched. |
 | M2 | Reading never trusts: not an object gives nothing; a slot that fails `checkShape` is treated as absent; a valid slot is cleaned with `cleanShape`. |
 | M3 | The effective `main` shape is the first of: `main` if present, else `online` if present, else `red` if present, else the stock body. `online` wins over `red` because the brief renames `online` to `main`; `red` only fills in when the player never used a private room. |
-| M4 | A stock body in `main` is stored as an empty object `{}` (a tombstone), not by deleting the key. Without it, resetting to stock would let M3 fall back to an old legacy shape. `{}` is a valid `main` and means stock. Deleting the key is only done for `blue`, as `saveShape` does today. |
+| M4 | A stock body in `main` is stored as an empty object `{}` (a tombstone), not by deleting the key. Without it, resetting to stock would let M3 fall back to an old legacy shape. `{}` is a valid `main` and means stock. Deleting the key is only done for `blue`, as `saveShape` does today. This changes two things in today's `fighter-store.js`: `readAll` skips a slot whose clean shape is empty (`if (clean) out[slot] = clean`), so it must keep `{}` for `main`; and `saveShape` deletes a slot (and the whole key when nothing is left) for a stock shape, so for `main` it writes `{}` instead. |
 | M5 | `migrateFighters(storage)` runs once at boot before the first gym render. If `main` is absent and a legacy source exists, it writes `main` with that source's clean shape and returns `{ from: 'online' }` or `{ from: 'red' }`. If `main` exists it does nothing and returns `{ from: null }`. It is idempotent and never deletes anything. With storage missing or throwing it does nothing, and M3 still gives the right value in memory. |
 | M6 | After step 3, `savedFighters(roster)` reads `main` for fighter index 0 and `blue` for index 1. `menu.js` SETUP stops showing a Body section for the red corner. `lobby.js` and `ensureFighter` use `main` where they used `online` (three call sites: `lobby.js` lines 469 and 501, `main.js` line 965). Steps 1 and 2 still read `red`, so the gym fighter matches the offline red corner until Customize takes over. |
 | M7 | Downgrade: an older build ignores `main` and keeps using `red` and `online`. Changes made in Customize are not seen by it. If the older build rewrites the file it drops `main` (it only keeps the slots it knows), and the next boot of the new build migrates again from `online` or `red`. Only a downgrade then upgrade round trip can lose a Customize shape change. |
 | M8 | The look store is a separate key, `cage-rivals.look.v1`: `{ "version": 1, "main": { "model": "...", "height": "...", "weight": "..." } }`. Each value is checked against the roster tables on load; a value not on the roster is replaced by `roster.defaults[0]`'s value for that field. A wrong version or broken JSON gives the roster defaults. |
-| M9 | Tests (`tools/tests/fighter-store.test.mjs`): only red; only online; both (online wins); main present (wins over both); main `{}` (beats legacy); invalid main (falls through to legacy); legacy preserved after `saveShape('main', ...)`; `migrateFighters` twice; storage that throws on read and on write; non-object JSON; unknown keys dropped; `blue` unchanged; look store with a value off the roster. |
+| M9 | Tests (`tools/tests/fighter-store.test.mjs`; the existing `shape.test.mjs` cases that save to `online`, expect the exact stored string `{red, online}` or expect a stock save to leave nothing stored are rewritten for `main` and M4, not left to fail): only red; only online; both (online wins); main present (wins over both); main `{}` (beats legacy); invalid main (falls through to legacy); legacy preserved after `saveShape('main', ...)`; `migrateFighters` twice; storage that throws on read and on write; non-object JSON; unknown keys dropped; `blue` unchanged; look store with a value off the roster. |
+| M10 | One visible effect, said once. A player who saved different shapes for `red` (offline) and `online` sees the `online` shape on the offline fighter after the first boot of step 3, because M3 puts `online` first. `migrateFighters` returns `{ from: 'online', hadRed: true }` in that case and the gym shows one status line, "Your fighter now uses the body you set for online rooms. Your offline body is kept." It writes `main` only once, so the line cannot repeat. Nothing is deleted, so `red` can still be restored by editing the stored file. |
 
 ### 5.5 Buy
 
@@ -1105,11 +1116,11 @@ Clicks: type, then 1 (Enter or Add). In local mode only another tab of this brow
 1. In the friends panel a friend shows Invite (Online, In lobby or Away) or the reason they cannot be invited. The player clicks Invite on Mara. Party slot 2 reads "Invited Mara, waiting..." with Cancel. The invite lasts 60 seconds.
 2. Mara's tab shows an invite row ("Kai invited you") with Join and Decline, and the Social badge counts it. She clicks Join. `service.party.accept(inviteId)` joins her to Kai's party.
 3. Slot 2 fills with Mara's name and presence. In the scene, `gymStage` loads a second fighter from `party.members[1].fighter` and stands it beside the player's. Each player's `party.setFighter` publishes their own look; a missing look shows the slot but no second fighter ("Mara (look not loaded)").
-4. Both press Ready (slot toggle). The host chooses Private Room mode and presses FIGHT. `service.rooms.create()` runs, the party carries the room code, and Mara's page joins that room by itself (`rooms.join(code)`) with her party Ready flag applied as the room's ready flag. The lobby opens for both.
+4. Both press Ready (slot toggle). The host chooses Private Room mode and presses FIGHT. The host's page calls `service.rooms.create()` (not the Online hub's `createRoom`, which shows hub busy states) and `openRequestedRoom` opens the lobby (3.8). The party carries the room code, and Mara's page joins that room by itself with `service.rooms.join(code)` called directly, never through `joinRoom`: `joinRoom` ends in `openRequestedRoom`, and a guest is not on the Online hub. The room subscription rule in 3.8 takes her to the lobby. Her party Ready flag is applied as the room's ready flag. She joins only while her page is on a landing (`flow.screen === 'menu'`); a guest who is in a fight, a walkout or the tour does not get pulled out of it, and the host is told "Mara is busy" through the party state.
 5. The host presses Start in the lobby (existing). The match begins with the existing room flow, loading, `reportLoaded` and the shared start time.
 
 Clicks to a match after the party exists: 2 (FIGHT, Start). Forming the party: Invite 1, Join 1.
-Failures: `FRIEND_OFFLINE` (the friend went away), `PARTY_FULL`, `ALREADY_IN_PARTY`, `INVITE_EXPIRED`, `NOT_PARTY_HOST` (a guest pressing FIGHT in Private Room mode sees "Only the host can do that." and FIGHT stays), `ROOM_FULL`, `VERSION_MISMATCH`, `TIMEOUT`. If the guest leaves the party while the host is creating the room, the room is created and the host is told "Mara left the party."; the existing lobby then waits for an opponent. If the host leaves the party, the guest becomes host of an empty party.
+Failures: `FRIEND_OFFLINE` (the friend went away), `PARTY_FULL`, `ALREADY_IN_PARTY`, `INVITE_EXPIRED`, `NOT_PARTY_HOST` (a guest pressing FIGHT in Private Room mode sees "Only the host can do that." and FIGHT stays), `ROOM_FULL`, `ALREADY_IN_ROOM` (the guest is already in another room: the party shows "Mara is in another room."), `VERSION_MISMATCH`, `TIMEOUT`. If the guest leaves the party while the host is creating the room, the room is created and the host is told "Mara left the party."; the existing lobby then waits for an opponent. If the host leaves the party, the guest becomes host of an empty party.
 
 ### 5.8 Failure summary
 
@@ -1150,18 +1161,18 @@ Decision D1: the gym is a second `THREE.Scene` with its own camera, drawn by the
 
 What is shared: the renderer (one WebGL context, no second canvas), the composer and its bloom setting, the governor (its resolution scale applies to whatever is drawn), `resize()`, the tone mapping, and the PMREM environment texture (`gymScene.environment = scene.environment`, with a lower `environmentIntensity`).
 
-What changes in existing files (additive, about 12 lines in `main.js` for this part):
+What changes in existing files (additive; the `main.js` part is about 6 lines because the work is in `gym-shell.js`, 9.3):
 
 | File | Change |
 |---|---|
 | `src/arena/post-fx.js` | New `setScene(next)`: `scene = next; scenePass.scene = next;`. Three lines. |
 | `src/quality.js` | `gymFps` on each tier: `high` 60, `medium` 60, `lite` 30. |
-| `src/main.js` loop (lines 1208 to 1245) | If `gymStage.active`: `flow.update` still runs (it only moves the orbit camera, which is not drawn) but `stepReferee`, `stepLights` and `arena.update` are skipped; call `gymStage.update(dt, now)`; `postFx.setScene(gymStage.scene); postFx.setCamera(gymStage.camera)`; `renderer.shadowMap.needsUpdate = gymStage.wantsShadow`. Otherwise restore the arena scene and camera and the existing code runs as it is. |
+| `src/main.js` loop (lines 1208 to 1245) | If `gymShell.active`: `flow.update` still runs (it only moves the orbit camera, which is not drawn) but `stepReferee`, `stepLights` and `arena.update` are skipped, and `gymShell.frame(dt, now)` does the rest: `gymStage.update(dt, now)`; `postFx.setScene(gymStage.scene); postFx.setCamera(gymStage.camera)`; `renderer.shadowMap.needsUpdate = gymStage.wantsShadow`. Otherwise `gymShell` has already put the arena scene and camera back and the existing code runs as it is. The `shadowsStale` flag is left alone while the gym draws, so an arena shadow map made stale during the gym (the first boot, a lights change) is redrawn on the first arena frame. |
 | `src/main.js` | `governor.setTarget(...)`: when the gym is active the target is `tier.gymFps` (or 30 on the Shop and Career tabs); the existing `setMode` is not touched. |
 
-`gymStage.active` is true when `flow.screen === 'menu'` and the landing is one of the five gym names. It is false for `setup`, `online` and `lobby`, which keep the orbiting arena (D15). The switch between scenes dips to black for 160 ms with a CSS overlay (instant with reduced motion) so the two backdrops never pop.
+`gymStage.active` is true when `flow.screen === 'menu'`, the landing is one of the five gym names, and the stage is ready to draw: the gym's shaders are compiled and its first fighter is in the scene. Until then the loop keeps drawing the arena orbit behind the veil exactly as it does today, so no frame ever compiles a gym shader synchronously. The stage compiles the gym scene for both ways of drawing (through the glow's offscreen target and straight to the screen), the way `lighting.prepare` does for the arena, with `compileAsync` where `KHR_parallel_shader_compile` exists, and counts itself in the same `compiling` guard the loop already honours; without both, the `G` key (glow) would stall the first frame after the toggle. It is false for `setup`, `online` and `lobby`, which keep the orbiting arena (D15). The switch between scenes dips to black for 160 ms with a CSS overlay (instant with reduced motion) so the two backdrops never pop.
 
-Lighting and exposure: `renderer.toneMappingExposure` is set by the arena lighting presets (1.0 and 1.05). The stage saves it on enter, sets its own value, and restores it on leave.
+Lighting, exposure and glow: `renderer.toneMappingExposure` is set by the arena lighting presets (1.0 and 1.05), and the same presets set `postFx.bloom.strength` and `postFx.bloom.threshold` (`lighting.js`, lines 205 and 249; the walkout stage uses a threshold of 1.4). The stage saves all three on enter, sets its own values (the neon sign and lamp emissive levels are authored against the stage's threshold, not the arena's), and restores them on leave. `lighting.step` is not called while the gym draws, so the saved values stay what the arena had.
 
 ### 6.2 What is in the scene
 
@@ -1204,7 +1215,7 @@ createGymFighter({ scene, roster, tier, renderer }) -> GymFighter
 
 GymFighter = {
   group,                          // THREE.Group, already in `scene`
-  ready,                          // Promise: the first look is on screen (resolves once)
+  ready,                          // Promise: the first look is built and its shaders are compiled (compileAsync), so the first drawn frame does not stall; resolves once
   setLook(look),                  // look = FighterChoice; last call wins; rebuilds what changed
   preview(patch),                 // patch = Partial<{ skin, shorts, gloves }> or null to restore
   play(name),                     // 'loop' | 'taunt' | an EmoteId from contract.js
@@ -1227,9 +1238,11 @@ What it needs that is private to `fight.js`:
 | `handOf`, `buildGloves`, `gloveMaterials` (lines 350 to 390) | Builds the glove mesh and materials. |
 | The hip-scale solve in `buildFighter` (lines 460 to 473) | Scales clip hip height so the soles rest on the floor. |
 | The hidden driver rig `Character_Male_34`, and `WEIGHTS` | The Mixamo skeleton that all clips drive. |
+| `skinTexture` and the `image` loader (`base-character.js`, not exported; `loadBody` calls them) | Repaints the kit's skin canvas (1024 px) for a skin tone and paints the shorts colour into it. Skin and shorts hover previews need it. |
 
-Plan A (preferred): gameplay moves these into `src/characters/rig-kit.js` and `fight.js` imports them, so one copy exists. This needs an issue to gameplay (Q3).
-Plan B (the default until gameplay answers): copy about 110 lines into `src/arena/gym/rig-kit.js` with a header saying where each piece came from and that it must be replaced by the imports in Plan A. A Node test builds a fighter with both and compares the clip hip scales, so drift fails a test.
+Plan A (preferred): gameplay moves these into `src/characters/rig-kit.js` (and exports `skinTexture`) and `fight.js` imports them, so one copy exists. This needs an issue to gameplay (Q3).
+Plan B (the default until gameplay answers): copy about 150 lines (not 110: `bulkUp` 30, `fitClip` 24, the glove builders 48, the hip-scale solve 14, the loader and URL modifier 12, `skinTexture` 35) into `src/arena/gym/rig-kit.js` with a header saying where each piece came from and that it must be replaced by the imports in Plan A. The copy must stay in step with a file that gameplay is changing now, so two tests guard it: a Node test builds a fighter with the fight's code and with the copy and compares the hip scale of every clip, and a source test extracts the copied functions from `fight.js` and `base-character.js` by name and compares them with the copies after whitespace normalisation, so a drift in `skinTexture` (whose pixels the Node harness does not draw) fails the build too.
+The hip-scale solve plays the fight's own idle (`stance/Fighting_Idle`, the `idle` entry of `CLIPS`) to put the soles on the floor, so the gym loads that clip as well as the seven in the table below and solves with it. Solving with `Bouncing_Fight_Idle` instead would put the gym fighter's feet at a different height from the fight's.
 
 What a change of look costs, which decides what can be previewed:
 
@@ -1253,16 +1266,17 @@ Idle plan (a pure function in `src/arena/gym/idle-plan.js`, deterministic so a t
 
 Clips crossfade over 0.25 s. The loop is about 37 s. Loading order: the bounce idle first, the rest after the fighter is on screen. With reduced motion the plan is the bounce idle alone, there are no automatic taunts, and the bag does not sway.
 
-Taunt: a click on the fighter (a raycast against the bounding capsule, not the skinned triangles) or the Taunt button plays one of `stance/Taunt` (2.83 s), `stance/Standing_Taunt_Chest_Thump` (2.83 s), `stance/Standing_Taunt_Battlecry` (2.83 s), `stance/Standing_Fist_Pump` (3.50 s), in rotation, then returns to the idle plan. A second click during a taunt is ignored. The four match the four `EmoteId` values in the contract, so the party emote uses the same clips.
+Taunt: a click on the fighter (a raycast against the bounding capsule, not the skinned triangles) or the Taunt button plays one of `stance/Taunt` (2.83 s), `stance/Standing_Taunt_Chest_Thump` (2.83 s), `stance/Standing_Taunt_Battlecry` (2.83 s), `stance/Standing_Fist_Pump` (3.50 s), in rotation, then returns to the idle plan. A second click during a taunt is ignored. The click listener is on `renderer.domElement`, which sits under `#ui`, so the gym's root element has `pointer-events: none` and only its bars, panels and controls take pointer events (the old `.cr-home` was a full-screen scrim and would have swallowed the click). The page's `pointerdown` handler in `main.js` also calls `flow.tap()` for a press on the canvas; that does something only during a walkout, so a taunt click in the gym is harmless. The four match the four `EmoteId` values in the contract, so the party emote uses the same clips.
 
-Party fighters: a second `createGymFighter` for each party member, placed at x = plus or minus 0.9 m and turned 15 degrees toward the other, with the idle plan started 1.1 s later so they never move in sync. The look comes from `party.members[i].fighter`. On lite the second fighter plays only the bounce idle.
+Party fighters: a second `createGymFighter` for each party member, placed at x = plus or minus 0.9 m and turned 15 degrees toward the other, with the idle plan started 1.1 s later so they never move in sync. The look comes from `party.members[i].fighter`, which another player's page sent, so it is untrusted: before `setLook` the stage runs it through `checkFighter(choice, null, roster)` and the shape check (a `height` of `NaN` or a foreign `model` would otherwise scale or fail the body), and a look that fails shows the slot but no second fighter ("Mara (look not loaded)"). On lite the second fighter plays only the bounce idle.
 
-Loader cache: parsed `AnimationClip`s are kept for the page's lifetime (they are small, a set of keyframe tracks); the model files are parsed again each time the gym is entered. The browser's HTTP cache normally means the bytes are not downloaded twice. Download size of the gym's files: 4.15 MB of clips (the seven clips above add up to 4,153,408 bytes), 0.83 MB for the Male body, 0.16 to 0.26 MB for a hair file and 0.40 MB for the driver rig.
+Loader cache: parsed `AnimationClip`s are kept for the page's lifetime (they are small, a set of keyframe tracks); the model files are parsed again each time the gym is entered. The browser's HTTP cache normally means the bytes are not downloaded twice. Download size of the gym's files: 4.68 MB of clips (the seven clips above add up to 4,153,408 bytes, and `Fighting_Idle` for the hip-scale solve adds 528,432), 0.83 MB for the Male body, 0.16 to 0.26 MB for a hair file and 0.40 MB for the driver rig. The first picture needs only the body, hair, driver rig, `Fighting_Idle` and `Bouncing_Fight_Idle`, about 2.5 MB; the other six clips load afterwards.
 
 ### 6.4 Where the code lives
 
 | File | Folder owner | Role |
 |---|---|---|
+| `src/shell/gym-shell.js` | arena (integration) | The one module `main.js` talks to (9.3): builds the gym panel and the stage, holds the service subscriptions, the look and migration, the party room join, the shown-values store and the rewards calls. |
 | `src/shell/gym-stage.js` | arena (integration) | Owns the gym scene, camera, veil, tab and category poses, the fighters, the loop hooks (`active`, `update`, `scene`, `camera`, `wantsShadow`), `enter` and `leave`. |
 | `src/arena/gym/gym-room.js` | arena | Builds and disposes the room, props and lights for a tier. |
 | `src/arena/gym/gym-camera.js` | arena | Pure camera poses and tween. |
@@ -1304,23 +1318,23 @@ The arena scene is not touched, so `hasMovingParts()` stays false while the gym 
 
 - `renderer.shadowMap.autoUpdate` stays false. The stage sets `renderer.shadowMap.needsUpdate = true` every drawn frame only when a real shadow is on (`renderer.shadowMap.enabled` and the key light's `castShadow`), because the fighter animates. `gymStage.wantsShadow` reports this to the loop.
 - With real shadows off (the usual case on medium and lite) there is no shadow pass at all; the blob under each fighter does the job and costs one textured quad.
-- The Shadows setting (`preferences.shadows`: auto, on, off) is already applied by `applyPreferences` by flipping `renderer.shadowMap.enabled` and recompiling materials; the gym reads the same flag when it builds and listens to nothing else, so a change applies the next time the gym is entered.
+- The Shadows setting (`preferences.shadows`: auto, on, off) is applied by `applyPreferences` by flipping `renderer.shadowMap.enabled` and setting `material.needsUpdate` on every material of the arena scene (`scene.traverse`). The gear sits in the gym's top bar, so the player can change Shadows while the gym is on screen. The gym's materials are in another scene and would keep programs compiled for the old flag, so `applyPreferences` also calls `gymShell.preferencesChanged(prefs, before)` (one line in `main.js`), which flips the key light's `castShadow`, sets `needsUpdate` on every gym material and compiles again before the next draw. A hook that only reads the flag when the gym is built is not enough.
 
 ### 6.7 Disposal on leave
 
 `gymStage.leave()` runs when the landing changes to `setup`, `online` or `lobby`, when a fight starts, and when the tour opens. In order:
 
 1. Stop updating; set `active` false; the loop draws the arena scene from the next frame.
-2. One frame later (`setTimeout(0)`, so nothing is freed in the middle of a draw): `fighter.dispose()` for each fighter (geometry, the skin `CanvasTexture`, materials, glove and shorts meshes, `mixer.uncacheRoot`), `room.dispose()` (geometry, materials, canvas textures), remove the lights and the veil, remove the pointer listener used for the taunt click and the `resize` listener.
+2. One frame later (`setTimeout(0)`, so nothing is freed in the middle of a draw): `fighter.dispose()` for each fighter (geometry, the skin material's `map`, `normalMap` and `roughnessMap` canvas textures, materials, glove and shorts meshes, `mixer.uncacheRoot`), `room.dispose()` (geometry, materials, canvas textures), remove the lights and the veil, remove the pointer listener on `renderer.domElement` used for the taunt click and the `resize` listener. The gym disposes only what it made. The scene's `environment` is the arena's shared PMREM texture and is never disposed, and the kit's cached textures (`texture(name)` in `base-character.js`: the hair and eye maps) are shared with the fight, so they are left alone; the `gymMemory()` baseline counts them.
 3. Keep the parsed clips (D16).
 
 Check: after entering and leaving the gym ten times, `renderer.info.memory.geometries` and `.textures` equal the values after the first leave. Step 1 adds `window.cageRivalsShell.gymMemory()` for the test, read only, like the other hooks at the bottom of `main.js`.
 
 ### 6.8 When WebGL is not available
 
-Today `main.js` line 98 creates the renderer with no guard, so without WebGL the module throws and the page stays blank (F2). The change (about 8 lines):
+Today `main.js` line 98 creates the renderer with no guard, so without WebGL the module throws and the page stays blank (F2). The change (about 6 lines in `main.js`; the message panel itself is built by a small function in `gym-shell.js`):
 
-- Wrap the renderer creation in try/catch. On failure set `document.documentElement.dataset.gl = 'none'`, turn the static `#boot` skeleton into a message panel, and stop the module. The message says: "Your browser could not start 3D graphics. Turn on hardware acceleration in your browser settings, or try another browser, then reload." and has a Reload button. FIGHT, Customize, Shop, Career and Social are not offered: every one of them needs the renderer or a fight, so a half-working shell would be worse than a clear message.
+- Wrap the renderer creation in try/catch. On failure set `document.documentElement.dataset.gl = 'none'`, turn the static `#boot` skeleton into a message panel, and stop the module. A module cannot `return` at top level, so the stop is a `throw` after the message is shown; that one console error is expected on this path and is the only one allowed in it (the clean-console rule is for pages where WebGL works). The message says: "Your browser could not start 3D graphics. Turn on hardware acceleration in your browser settings, or try another browser, then reload." and has a Reload button. FIGHT, Customize, Shop, Career and Social are not offered: every one of them needs the renderer or a fight, so a half-working shell would be worse than a clear message.
 - While the page runs, `webglcontextlost` is handled by the stage (5.1 step 8).
 - A failure only in the gym (a fighter that does not load) never blocks FIGHT (5.1 step 7).
 
@@ -1355,6 +1369,7 @@ Today `main.js` line 98 creates the renderer with no guard, so without WebGL the
 - The friends drawer and the dialogs overlay the canvas; they never push the top bar or the rail.
 - The count-up changes digits inside a fixed-width box, and the "+100" chip lives in space reserved next to the wallet.
 - Text size changes (7.7) happen from the settings dialog, never while the player is looking at the gym.
+- The frame counter (`#hint.is-counter`, `base.css`) sits top right at 124 px with z-index 30, which is the friends panel and the wallet area. `gym.css` moves it to the bottom centre while the gym shows, the way `base.css` already hides it behind the lobby.
 
 ### 7.3 Skeletons
 
@@ -1449,6 +1464,7 @@ A new preference `textSize` with the values `normal` (1), `large` (1.2) and `lar
 ### 7.8 Safety
 
 - Friend names are user content. They are set with `textContent` only. `kit.js` `el()` does this by construction, and the source scan test (`tools/tests/gym-safety.test.mjs`) fails if any file named `gym*.js` or `name-dialog.js` under `src/ui` contains `innerHTML`, `insertAdjacentHTML` or `outerHTML`. (Today no file under `src` outside the vendored three.js uses them.)
+- A party member's look (`party.members[i].fighter`) comes from another player's page and is validated with `checkFighter` and the shape check before the gym builds a body from it (6.3).
 - Names are checked by the service with `checkDisplayName` (3 to 16 characters, letters, numbers, spaces, `-` and `_`; `contract.js`), so a name cannot carry markup, line breaks or direction-control characters (those are not letters). The screen also checks before sending. CSS uses `overflow-wrap: anywhere` and an ellipsis so a long unbroken name cannot widen a row, and the full name is in the `aria-label`.
 - The only messages one player can send another are the four emote presets. The only text fields in the gym are the friend-name field and the room code field. There is no chat, no free-text report note, no free-text status.
 - Every friend entry, request row and party member has Block, and every friend entry and party member has Report. A blocked person cannot send requests or invites, does not appear in the friends list, and cannot detect the block (`USER_UNAVAILABLE` is one message for every cause).
@@ -1474,10 +1490,11 @@ Rules that hold for every call, taken from the existing contract:
 
 1. Every call returns a `Result` (`{ ok: true, value }` or `{ ok: false, error: { code, message } }`) and never rejects.
 2. `current()` is synchronous and `subscribe(cb)` calls `cb` once at once with the current state, then on each change, and returns the unsubscribe function. This is how `rooms.subscribe` already works, and it is what lets the screens paint from a snapshot with no wait.
-3. State objects carry a `revision` that only goes up. A snapshot with a lower revision than one already shown is stale and is ignored.
+3. State objects carry a `revision` that only goes up. A snapshot with a lower revision than one already shown is stale and is ignored. Revisions are comparable only within one subscription: the first snapshot after `subscribe` (including a resubscribe after a reconnect or a server restart) always replaces what is shown, so a service whose counter restarts cannot freeze a screen.
 4. A screen never edits a state it was given; it calls an operation and renders the next snapshot.
 5. `earn` and `purchase` are idempotent on `requestId`: the same id sent again returns the first answer with `repeated: true` and changes nothing. A retry can therefore never grant or charge twice.
-6. Amounts and prices never come from the screen. `earn` takes a reason and the service looks up the amount; `purchase` takes an item id and the service looks up the price.
+6. Amounts and prices never come from the screen. `earn` takes a reason and the service looks up the amount; `purchase` takes an item id and the service looks up the price. The screen shows what the service answered (`entry.amount`, `balanceAfter`), never the table it expects, so a relay may grant less. A relay with an authoritative room result grants from that result and treats `earn` as a refresh of it; an unverifiable claim (a practice fight against the CPU, `mode: 'offline'`) it may cap or answer with 0 without an error. The local fake pays every mode (D10, Q7).
+7. Every call a relay-backed service has to answer over a connection is async and can fail with `TIMEOUT`. `inventory.catalog()` is therefore a `Promise<Result>` like the rest; only `current()` is synchronous, answered from the last snapshot.
 
 ### 8.2 Social
 
@@ -1496,7 +1513,7 @@ Rules that hold for every call, taken from the existing contract:
 
 Presence words, in this order: `online` shows "Online", `lobby` "In lobby", `match` "In match", `away` "Away", `offline` "Offline". Report reasons: `abusive-name`, `harassment`, `cheating`, `spam`, `other`, shown as "Offensive name", "Harassment", "Cheating", "Spam", "Something else".
 
-`Friend.joinable` is `{ kind: 'party', code }` or `{ kind: 'room', code }` or `null`. The Join button exists only when it is not null.
+`Friend.joinable` is `{ kind: 'party', code }` or `{ kind: 'room', code }` or `null`. The Join button exists only when it is not null. For kind `party` the `code` is the party id and Join calls `party.join(code)`; for kind `room` it is the room code and Join calls `rooms.join(code)`. A service fills `joinable` only when the friend allows it (an open party, or a room with a free seat), so presence never hands a private room's code to every friend.
 
 ### 8.3 Party
 
@@ -1525,7 +1542,7 @@ A party has two slots (`PARTY_SIZE` 2): the host in slot 0 and one friend in slo
 | `wallet.earn(RewardRequest)` | `{ balance, entry, repeated }` | `STORAGE_UNAVAILABLE`, `TIMEOUT` |
 | `wallet.history(limit?)` | `WalletEntry[]`, newest first (the fake keeps 100) | `TIMEOUT` |
 | `inventory.current()` and `subscribe` | `InventoryState`: `owned` item ids (free items included), `equipped` item id per slot | none |
-| `inventory.catalog()` | `CatalogItem[]` (synchronous; the fake returns the list in `src/services/catalog.js`) | none |
+| `inventory.catalog()` | `CatalogItem[]` (the fake answers from `src/services/catalog.js` on the next microtask; a relay may take time) | `TIMEOUT` |
 | `inventory.equip(slot, itemId)` | none | `ITEM_NOT_FOUND`, `ITEM_NOT_OWNED`, `WRONG_STATE` (the item is for another slot), `STORAGE_UNAVAILABLE` |
 | `inventory.purchase({ requestId, itemId })` | `{ item, balanceAfter, repeated }` | `INSUFFICIENT_FUNDS`, `ALREADY_OWNED`, `ITEM_NOT_FOUND`, `STORAGE_UNAVAILABLE`, `TIMEOUT` |
 
@@ -1572,6 +1589,11 @@ The fake keeps working offline in one browser. Its design choices follow from F1
 
 There are no invented friends. With one tab open the friends list is empty, and its empty text says how to try it: open a second tab.
 
+Two limits of the fake that a relay does not share, so the screens must not depend on them:
+
+- In the fake, a `Person.id` for social and party purposes is the display name in lower case, not the tab's identity id (that id changes with every tab). Two tabs that set the same display name are therefore one person to the social service and share one friends list, and a rename makes the old name look like a friend who went offline on the other side. A relay needs its own account or handle ids, and `social.add(name)` needs names that are unique in it (or a discriminator or friend code); that is Q16.
+- Ownership of a cosmetic is enforced by `inventory.equip`, not by `rooms.setFighter`: a `FighterChoice` carries only colours, and `checkFighter` accepts any colour on the roster. In the fake nothing stops a modified client from sending Gold shorts it does not own. A relay that wants ownership to hold online has `rooms.setFighter` check the sender's `inventory.equipped`; that is Q17.
+
 The new keys are added to `KEYS` in `src/services/fake/store.js` with the existing `createStore` wrapper, so a blocked or full storage falls back to memory and `write` reports it, which is what produces `STORAGE_UNAVAILABLE`.
 
 ### 8.8 New error codes, with the words and the next action
@@ -1602,7 +1624,7 @@ The words are exactly the strings added to `ERRORS`. They name the next action t
 | `ITEM_NOT_OWNED` | You do not own that item yet. Buy it in the shop first. | Reverts the equip; the card shows its price. |
 | `ALREADY_OWNED` | You already own that item. Equip it in Customize. | Treated as success: the card refreshes to Owned. |
 
-Codes already in `ERRORS` that the gym also uses, unchanged: `INVALID_NAME`, `INVALID_FIGHTER`, `ROOM_FULL`, `ROOM_EXPIRED`, `VERSION_MISMATCH`, `WRONG_STATE`, `TIMEOUT` (it says "The room did not answer", which reads wrongly for a wallet call, so the wallet and social code passes its own message: "The service did not answer. Check your connection and try again."), `STORAGE_UNAVAILABLE`, `UNSUPPORTED`.
+Codes already in `ERRORS` that the gym also uses, unchanged: `INVALID_NAME`, `INVALID_FIGHTER`, `ROOM_FULL`, `ROOM_EXPIRED`, `VERSION_MISMATCH`, `WRONG_STATE`, `ALREADY_IN_ROOM`, `TIMEOUT` (it says "The room did not answer", which reads wrongly for a wallet call, so the wallet and social code passes its own message: "The service did not answer. Check your connection and try again."), `STORAGE_UNAVAILABLE`, `UNSUPPORTED`.
 
 ## 9. Build order
 
@@ -1616,7 +1638,7 @@ Each step is playable, committed in small commits, tested, screenshotted at the 
 4. No horizontal scroll at 844x390 and at 390x844 (`document.documentElement.scrollWidth <= clientWidth`).
 5. A layout-shift check (a `layout-shift` observer reading zero for the gym's first paint and tab changes).
 6. `git status` shows no stray files; files are in their matching folders in kebab-case; no new dependency; `docs/CREDITS.md` checked.
-7. `src/main.js` grows by no more than the step's budget (9.3), counted with `git diff --numstat`.
+7. The lines `src/main.js` gains in the step stay within the step's rows of 9.3 (57 in all, under the brief's 60), counted with `git diff --numstat`.
 8. The report names every deviation from this spec.
 
 Verification on this machine runs a static server (`python3 -m http.server 9211 --bind 127.0.0.1` from the repo root) and Playwright in the background; both are stopped at the end. Software rendering makes each frame take about a second, so scripted checks wait for `document.documentElement.dataset.ready` and for hooks on `window.cageRivalsShell`, and no check depends on a frame rate.
@@ -1625,35 +1647,39 @@ Verification on this machine runs a static server (`python3 -m http.server 9211 
 
 | Step | Files created | Files changed | Tests | Preview scene and links | Acceptance check |
 |---|---|---|---|---|---|
-| **1. Gym stage and FIGHT** | `src/ui/gym.js`, `gym.css`, `name-dialog.js`; `src/shell/gym-stage.js`; `src/arena/gym/gym-room.js`, `gym-camera.js`, `idle-plan.js`, `gym-fighter.js`, `rig-kit.js`; `tools/preview/scenes/gym.js` | `index.html` (skeleton, `gym.css` link); `src/main.js` (create the gym instead of home, renderer guard, loop hooks, deep link; budget 9.3); `src/arena/post-fx.js` (`setScene`); `src/quality.js` (`gymFps`); `src/ui/kit.js` (`reducedMotion`, with a case in `kit.test.mjs`); `src/ui/online.js` (remove `LATER`). Removed: `home.js`, `home.css`, `ui-home.test.mjs`, `snapshots/ui-home.txt`, `scenes/home.js`. A temporary "More" button holds Controls, Arena tour and Edit name; the mode selector has Practice and Private Room. | `ui-gym.test.mjs` with `snapshots/ui-gym.txt` (default, busy, error with retry, no name, room chip, status kinds, focus on FIGHT, Escape does nothing); `gym-camera.test.mjs`; `idle-plan.test.mjs`; `gym-hair-parity.test.mjs` (gym hair equals `DEFAULT_FIGHTERS[0]`); a test that no text says "Coming later" | Preview: `/tools/preview/?scene=gym` with `&show=default\|busy\|error\|loading\|nowebgl`. Real: `/` and `/?screen=gym`. | Cold start lands in the gym. FIGHT, fight, result, Escape, gym works with the keyboard only. The fighter shows, idles and taunts on click (or the Taunt button). `gymMemory()` returns to the first-leave counts after 10 enter and leave loops. Draw calls and triangles logged per tier against 6.5. No WebGL shows the message. |
+| **1. Gym stage and FIGHT** | `src/ui/gym.js`, `gym.css`, `name-dialog.js`; `src/shell/gym-shell.js`, `gym-stage.js`; `src/arena/gym/gym-room.js`, `gym-camera.js`, `idle-plan.js`, `gym-fighter.js`, `rig-kit.js`; `tools/preview/scenes/gym.js` | `index.html` (skeleton, `gym.css` link); `src/main.js` (construct `gymShell` instead of home, renderer guard, loop hook, preferences hook, deep link; budget 9.3); `src/shell/online-match.js` (the two `'home'` names become `'gym'`, 3.8); `src/arena/post-fx.js` (`setScene`); `src/quality.js` (`gymFps`); `src/ui/kit.js` (`reducedMotion`, with a case in `kit.test.mjs`); `src/ui/online.js` (remove `LATER`). Removed: `home.js`, `home.css`, `ui-home.test.mjs`, `snapshots/ui-home.txt`, `scenes/home.js`. A temporary "More" button holds Controls, Arena tour and Edit name; the mode selector has Practice and Private Room. | `ui-gym.test.mjs` with `snapshots/ui-gym.txt` (default, busy, error with retry, no name, room chip, status kinds, focus on FIGHT, Escape does nothing); `gym-camera.test.mjs`; `idle-plan.test.mjs`; `gym-hair-parity.test.mjs` (gym hair equals `DEFAULT_FIGHTERS[0]`); `gym-rig-parity.test.mjs` (Plan B copy against `fight.js`, 6.3); a test that no text says "Coming later" | Preview: `/tools/preview/?scene=gym` with `&show=default\|busy\|error\|loading\|nowebgl`. Real: `/` and `/?screen=gym`. | Cold start lands in the gym. FIGHT, fight, result, Escape, gym works with the keyboard only. The fighter shows, idles and taunts on click (or the Taunt button). `gymMemory()` returns to the first-leave counts after 10 enter and leave loops. Draw calls and triangles logged per tier against 6.5. No WebGL shows the message. |
 | **2. Top bar and tabs** | `src/ui/gym-topbar.js`, `focus-nav.js`; `src/shell/landing.js` | `src/main.js` (landing state and Escape routing move out: net negative); `src/ui/preferences.js`, `settings.js`, `base.css` (text size, version in Settings); `gym.js` (More menu replaced by the profile chip menu) | `landing.test.mjs` (names, alias, deep links, the Escape table in 3.4); `focus-nav.test.mjs`; `ui-gym-topbar.test.mjs`; `preferences.test.mjs` additions for `textSize`; `gym-contrast.test.mjs` | Preview: `&show=topbar\|profile-menu\|status-kinds\|text-large`. Real: `/?screen=gym` | Edit name, Controls and Arena tour are two clicks. Settings is one. The tab strip is not drawn while there is one tab. Text size 1.4 shows no overlap at 1366x768 and 844x390. Contrast test green. |
-| **3. Customize** | `src/services/catalog.js`; `src/services/fake/inventory.js`; `src/ui/gym-customize.js`, `gym-customize.css`, `customize-model.js`, `look.js` | `src/ui/fighter-store.js` (slots and `migrateFighters`, 5.4); `menu.js` (red corner points to Customize); `lobby.js` (`online` to `main`, two lines); `src/main.js` (`ensureFighter`, `savedFighters`, offline choices from the look; budget); `fake-service.js` (inventory namespace and capability); `gym-fighter.js` (`setLook`, `preview`); `gym-stage.js` (category poses) | `fighter-store.test.mjs` (the M9 cases); `look.test.mjs`; `catalog.test.mjs` (ids unique, values on the roster, free set present); `inventory.test.mjs`; `customize-model.test.mjs`; `ui-customize.test.mjs` | Preview: `&show=customize\|customize-skin\|customize-gloves\|customize-error`. Real: `/?screen=gym&tab=customize` | An equip survives a reload. The fight shows the same look (skin, shorts, gloves, shape). A hover preview does not survive a reload. A saved `online` or `red` shape appears as `main` after the first boot. Customize to FIGHT is one click. |
-| **4. Social and party** | `src/services/fake/social.js`, `party.js`, `presence.js`; `src/ui/gym-social.js`, `gym-social.css` | `fake-service.js`, `fake/store.js` (keys), `config.js` (`FRIENDS_MAX`, `PARTY_SIZE`, `PARTY_INVITE_TTL_SECONDS`); `gym.js` (panel, party slots); `gym-stage.js` (party fighters); `src/main.js` (wiring, party room join; budget) | `social.test.mjs`; `party.test.mjs`; `presence.test.mjs`; `ui-social.test.mjs`; `gym-safety.test.mjs` (source scan, name cases) | Preview: `&show=friends\|friends-open\|requests\|friends-empty\|friends-error\|party-invited\|party-full\|report`. Real: `/?screen=gym&friends=open`, `&tab=social` | With two tabs in one browser context: add by name, accept, invite, join, the partner fighter is added to the gym scene (read through a hook, since frames are slow here), block hides them, report shows the local-mode line. Escape closes the drawer first. |
-| **5. Wallet, inventory, Shop** | `src/services/fake/wallet.js`; `src/ui/gym-shop.js`, `gym-shop.css`, `buy-dialog.js` | `catalog.js` (`REWARDS`, prices in use); `fake-service.js` (wallet, `purchase`); `gym-topbar.js` (wallet); `gym-customize.js` (Locked cards); `src/main.js` (budget) | `wallet.test.mjs` (earn idempotent, history, wrong version in storage); purchase cases in `inventory.test.mjs` (balance after, double click, insufficient, already owned, storage refused); `ui-shop.test.mjs` | Preview: `&show=shop\|shop-confirm\|shop-poor\|shop-error\|shop-empty\|wallet-loading`. Real: `/?screen=gym&tab=shop` | Buying takes three clicks and charges once even on a double click. "Balance after" matches the wallet afterwards. Customize lists priced items as Locked with the reason. |
-| **6. Career** | `src/ui/gym-career.js`, `gym-career.css`, `career-model.js` | `src/main.js` (budget) | `career-model.test.mjs` (merge of records, private history and wallet entries; newest first; capped at 50; unreadable record); `ui-career.test.mjs` | Preview: `&show=career\|career-empty\|career-unreadable`. Real: `/?screen=gym&tab=career` | Record per mode matches `records.get`. An empty career says how to start. No rank row. |
-| **7. Post-fight rewards** | `src/ui/rewards.js` | `src/main.js` (`decorateResult` and the online result path call `wallet.earn`; budget); `src/ui/result.js` (label); `gym.js` (shown values, count-up) | `rewards.test.mjs` (delta, grouping several fights, reduced motion, nothing new, earn failed) | Preview: `&show=rewards-win\|rewards-loss\|rewards-failed\|rewards-several`. Real: a fight with `?roundSeconds=5&breakSeconds=1` then Back to Gym | A won fight raises the wallet by 100 and the record by one win, with the count-up, and a reload does not replay it. Keyboard only from FIGHT to the count-up. A repeated result grants once. |
+| **3. Customize** | `src/services/catalog.js`; `src/services/fake/inventory.js`; `src/ui/gym-customize.js`, `gym-customize.css`, `customize-model.js`, `look.js` | `src/ui/fighter-store.js` (slots and `migrateFighters`, 5.4); `index.html` (`gym-customize.css` link); `menu.js` (red corner points to Customize); `lobby.js` (`online` to `main`, two lines); `src/main.js` (`ensureFighter`, `savedFighters`, offline choices from the look; budget); `fake-service.js` (inventory namespace and capability); `gym-fighter.js` (`setLook`, `preview`); `gym-stage.js` (category poses) | `fighter-store.test.mjs` (the M9 cases); `shape.test.mjs` (its `online` cases and the "nothing left, nothing stored" case are rewritten for `main`, M4 and M10); `look.test.mjs`; `catalog.test.mjs` (ids unique, values on the roster, free set present); `inventory.test.mjs`; `customize-model.test.mjs`; `ui-customize.test.mjs` | Preview: `&show=customize\|customize-skin\|customize-gloves\|customize-error`. Real: `/?screen=gym&tab=customize` | An equip survives a reload. The fight shows the same look (skin, shorts, gloves, shape). A hover preview does not survive a reload. A saved `online` or `red` shape appears as `main` after the first boot. Customize to FIGHT is one click. |
+| **4. Social and party** | `src/services/fake/social.js`, `party.js`, `presence.js`; `src/ui/gym-social.js`, `gym-social.css` | `fake-service.js`, `fake/store.js` (keys), `config.js` (`FRIENDS_MAX`, `PARTY_SIZE`, `PARTY_INVITE_TTL_SECONDS`); `gym.js` (panel, party slots); `index.html` (`gym-social.css` link); `gym-stage.js` (party fighters); `src/main.js` (wiring, party room join; budget) | `social.test.mjs`; `party.test.mjs`; `presence.test.mjs`; `ui-social.test.mjs`; `gym-safety.test.mjs` (source scan, name cases) | Preview: `&show=friends\|friends-open\|requests\|friends-empty\|friends-error\|party-invited\|party-full\|report`. Real: `/?screen=gym&friends=open`, `&tab=social` | With two tabs in one browser context: add by name, accept, invite, join, the partner fighter is added to the gym scene (read through a hook, since frames are slow here), block hides them, report shows the local-mode line. Escape closes the drawer first. |
+| **5. Wallet, inventory, Shop** | `src/services/fake/wallet.js`; `src/ui/gym-shop.js`, `gym-shop.css`, `buy-dialog.js` | `catalog.js` (`REWARDS`, prices in use); `fake-service.js` (wallet, `purchase`); `gym-topbar.js` (wallet); `gym-customize.js` (Locked cards); `index.html` (`gym-shop.css` link); `src/main.js` (`decorateResult` and the online `recordResult` call `gymShell.fightEnded`, which calls `wallet.earn`; budget) | `wallet.test.mjs` (earn idempotent, history, wrong version in storage); purchase cases in `inventory.test.mjs` (balance after, double click, insufficient, already owned, storage refused); `ui-shop.test.mjs` | Preview: `&show=shop\|shop-confirm\|shop-poor\|shop-error\|shop-empty\|wallet-loading`. Real: `/?screen=gym&tab=shop` | A won fight raises the wallet by 100 (no count-up yet), and a repeated result grants once. Buying takes three clicks and charges once even on a double click. "Balance after" matches the wallet afterwards. Customize lists priced items as Locked with the reason. |
+| **6. Career** | `src/ui/gym-career.js`, `gym-career.css`, `career-model.js` | `index.html` (`gym-career.css` link) | `career-model.test.mjs` (merge of records, private history and wallet entries; newest first; capped at 50; unreadable record); `ui-career.test.mjs` | Preview: `&show=career\|career-empty\|career-unreadable`. Real: `/?screen=gym&tab=career` | Record per mode matches `records.get`. An empty career says how to start. No rank row. The per-tab note shows until Q1 is decided. |
+| **7. Post-fight rewards** | `src/ui/rewards.js` | `src/ui/result.js` (label); `gym.js` (shown values, count-up) | `rewards.test.mjs` (delta, grouping several fights, reduced motion, nothing new, earn failed) | Preview: `&show=rewards-win\|rewards-loss\|rewards-failed\|rewards-several`. Real: a fight with `?roundSeconds=5&breakSeconds=1` then Back to Gym | A won fight shows the count-up on the wallet and the record, and a reload does not replay it. Keyboard only from FIGHT to the count-up. |
 | **8. Audio and polish** | `src/ui/sound-pack.js`, `gamepad-nav.js` | `settings.js` (Sound switch replaces the note); `preferences.js` (`soundMuted`); `docs/CREDITS.md` (one line); the gym's UI modules for sound hooks | `sound-pack.test.mjs` (pack interface, mute respected); `gamepad-nav.test.mjs` (pure mapper) | Preview: `&show=sound-settings`. Real: all tabs | Full keyboard pass on every tab. Reduced-motion pass. Text size 1.4 pass. Three tiers at three sizes. Ten enter and leave loops. The final report lists changes, deviations and open questions. |
 
 ### 9.3 Budget for `src/main.js`
 
-`main.js` is 1,245 lines today. The brief allows about 60 net new lines. Planned additions, with the deletions that pay for them:
+`main.js` is 1,245 lines today. The brief allows about 60 new lines, and this spec reads that as lines added (what `git diff --numstat` counts as added), not net growth. To stay under it, `main.js` never holds gym logic: it constructs two modules and calls them. `src/shell/gym-shell.js` (arena-owned, created in step 1) owns the gym panel, the stage, the service subscriptions, the look and fighter-store migration, the party room join, the shown-values store and the rewards calls, and exposes a handful of methods (`panels`, `active`, `frame`, `preferencesChanged`, `fightEnded`, `lookChoice`). `src/shell/landing.js` owns landing state and the Escape rule. Lines added to `main.js`, by item:
 
-| Item | Lines added | Lines removed |
-|---|---|---|
-| Imports (gym, stage, name dialog, landing, services parts) | 6 | 1 (home import) |
-| Renderer guard | 8 | 0 |
-| Create the gym and stage, wire the existing handlers (they exist for `home` already and are renamed) | 14 | 12 (home wiring) |
-| Loop: choose scene, camera, shadow flag, frame target | 10 | 0 |
-| Deep links (`?screen=gym&tab=`) | 4 | 3 |
-| Look, migration, `ensureFighter` (step 3) | 8 | 3 |
-| Social, party, wallet, inventory subscriptions (steps 4 and 5) | 12 | 0 |
-| Rewards call (step 7) | 8 | 0 |
-| Text size (step 2) | 7 | 0 |
-| Coming later dialog | 0 | 18 |
-| Landing state and Escape routing moved to `landing.js` (step 2) | 6 | 140 |
-| Total | 83 | 177 |
+| Item | Step | Lines added | Lines removed |
+|---|---|---|---|
+| Imports: `createGymShell`, `createLanding` | 1, 2 | 2 | 2 (`createHome`, `createNameDialog`) |
+| Renderer guard (6.8): try/catch, message, stop | 1 | 6 | 0 |
+| Construct `gymShell`: service, records, flow, menu, roster, renderer, postFx, tier, governor and the six callbacks (fight, tour, settings, controls, retry, room return) | 1 | 12 | 42 (home construction, `refreshMatchup`, the `home.on...` handlers, the Coming later dialog) |
+| Loop: skip the arena steps while `gymShell.active`, call `gymShell.frame(dt, now)` | 1 | 6 | 0 |
+| `applyPreferences` calls `gymShell.preferencesChanged(prefs, before)` (shadows, see 6.6) | 1 | 2 | 0 |
+| Deep links: `tab` and `friends` parameters passed to `gymShell`; `gym` accepted as a screen name | 1 | 3 | 0 |
+| `gymMemory()` read-only hook | 1 | 1 | 0 |
+| Construct `landing` and route Escape to it | 2 | 8 | about 55 (`landing`, `landingError`, `returnTo`, `showLanding`, `landingPanels`, the landing branch of the key router) |
+| Text size: `applyTextSize` beside `applyHudSize` | 2 | 7 | 0 |
+| `ensureFighter` and `savedFighters` read the look and the `main` slot | 3 | 6 | 3 |
+| `decorateResult` and the online `recordResult` call `gymShell.fightEnded(...)` | 5 | 4 | 0 |
+| Total | | 57 | about 102 |
 
-Net: about 94 lines fewer than today after step 2, and never more than 60 above the current count at any step before it. Each step's report gives the real `git diff --numstat` figure.
+Rules that keep it true:
+
+1. Each step reports `git diff --numstat src/main.js`. The sum of added lines over all steps stays at or under 60; if a step would pass its row, the code goes into `gym-shell.js` instead.
+2. Net, `main.js` ends about 45 lines shorter than today, and it is never longer than today by more than the step 1 figure (about 10 lines).
+3. If a reviewer wants more headroom, the Controls dialog bindings (`controlsBindings`, `PROMPT_KEYS`, `promptLine`, about 55 lines) can move to `src/shell/controls-bindings.js` unchanged. That is not planned.
 
 ### 9.4 Open questions
 
@@ -1676,3 +1702,5 @@ These are the decisions the operator may want to overturn or that need the other
 | Q13 | `GameService.capabilities` is typed `{ practiceGuest: boolean }` and the typedef line cannot change in this phase (only additions are allowed). `GameCapabilities` documents the full shape. | After issue 21 merges, update that one line. | Both |
 | Q14 | Frame rates, response times and gamepad behaviour cannot be measured on this machine. | A short real-hardware pass by the operator at the end, using `?fps=1` at each tier. | Operator |
 | Q15 | Match options keeps the SETUP view for the CPU opponent and rounds. Should the CPU opponent and rounds move into the Practice mode row itself? | Not now: it is a second picker set and is out of scope. | Operator |
+| Q16 | `social.add(name)` needs unique display names. The local fake has no name registry (two tabs may pick the same name) and uses the lower-cased name as the person id. | Accept for the fake. A relay needs account ids and unique handles or friend codes before Add by name can be trusted. | Operator, later backend (issue 21) |
+| Q17 | Cosmetic ownership is not enforced online: `rooms.setFighter` accepts any roster colour. | Accept for the fake. A relay checks `inventory.equipped` in `setFighter`. | Operator, later backend (issue 21) |
