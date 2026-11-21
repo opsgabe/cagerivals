@@ -63,3 +63,23 @@ Not wired, and why:
 - `stance/Sitting_Idle`, `Sitting_Dazed`: there is no stool in the corner, so the fighter would sit on air. Needs a prop from arena.
 - `crowd/`: belongs to arena.
 - The rest of the `footwork/`, `punch/`, `kick/`, `hit/`, `ko/` and `block/` clips: each needs its own timing measured first.
+
+## Takedown defence, head movement and turning (2026-11-21)
+
+Procedural layers on top of the clips; no clip, `CLIPS`, `MOVES`, `HITS` or `TD_PAIRS` entry changed. Every system has a switch in
+`ALIVE` in `src/gameplay/fight.js` (all on except `autoDefend`; `window.cageRivals.alive`).
+
+| Switch | What it does |
+|---|---|
+| `defence` | A defended takedown plays out as an exchange instead of a clip cut half-way. `defendShot(defender, attacker)` converts a shot in progress (before the lift) into it: the defender sprawls (defended in the first 0.28 s: hips back and down, feet kept where they were and spread, back folding over the shooter, hands on his back) or turns it into a whizzer (later: hips swung to the side, spine twisted), the shooter's drive carries on 0.06 s and he is stuffed (hips back, head down, hands sliding down the thighs), then both reset to distance. Both start from the pose they are in (`snapshotPose` and a 0.5 s pose blend) and the procedural motion (`defenceMotion`) is added after the mixer. The defender's Space during a shot defends it (90 percent, at 8 stamina or more); a shot decided at its start (`takedownChance`) uses the same exchange at the old cut's moment. Built procedurally: no clip in `assets/animations/` is a sprawl (see "Not in either set" above) |
+| `reactive` | The head and upper back slip, a little, as a strike aimed at the head winds up (scaled by stamina) |
+| `afterThrow` | After a strike ends, the head rolls a little off the centre line, alternating sides |
+| `hitFollow` | A landed hit pushes the head and upper back along its direction, with its power (`headKick` from `rock`), then the spring brings them back |
+| `bob` | A slow weave in stance, faster when fresh, slower when tired |
+| `turn` | The lead shoulder comes round to the opponent when circling or stepping sideways |
+| `autoDefend` (off) | Puts the head movement on the hitbox rig too, before the IK, so strikes really miss |
+
+The head movement is a spring-damper (`stepHead`, `HEAD`) on Spine1, Spine2, Neck and Head, drawn on the visible body after the
+retarget, so by default it changes nothing the hitboxes read (`tools/tests/defence.test.mjs` checks that the hitbox head does not move).
+Already in the fight before this (not changed): the torso twists to face the opponent (`bodyMotion`), the root follows at `TURN_RATE`
+so the hips lag the chest, and a fighter turning in place steps its feet with the foot planter.

@@ -9,6 +9,7 @@ export const METRICS = [
   { key: 'fn', label: 'bone past the fence', unit: 'cm', get: r => r.fn?.cm, at: r => r.fn?.at, limit: 0.5 },
   { key: 'pop', label: 'pose pop (largest joint turn)', unit: 'deg', get: r => r.pop?.deg, at: r => `${r.pop?.bone} ${r.pop?.cause}`, limit: 25 },
   { key: 'hip', label: 'hip jump', unit: 'cm', get: r => r.hip, at: () => '', limit: 3 },
+  { key: 'hw', label: 'hip snap in the world (step change)', unit: 'cm', get: r => r.hw, at: () => '', limit: 3 },
   { key: 'sl', label: 'planted foot slide', unit: 'cm', get: r => r.sl, at: () => '', limit: 1 },
 ];
 

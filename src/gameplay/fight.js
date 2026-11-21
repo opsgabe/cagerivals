@@ -1204,6 +1204,7 @@ function rock(def, att, contact, scale) {
   const size = zone !== 'head' && scale === ROCK.light ? 1 : scale; // light vs heavy only matters for head shots
   const amp = ROCK[zone] * size * THREE.MathUtils.clamp(att.move.dmg / 12, 0.6, 1.3);
   def.rock = { zone, dir, point: contact.point.clone(), amp, t: 0, side: contact.box.name.endsWith('R') ? 'Right' : 'Left' };
+  if (ALIVE.hitFollow) headKick(def, dir, amp);
 }
 
 // ---------- Knockdowns ----------
@@ -1414,6 +1415,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
     def.stamina = Math.max(0, def.stamina - 8);
   }
   for (const f of [att, def]) { f.t = start; f.actions[f.move.anim].time = t0; }
+  att.shotAt = def.shotAt = simTime;
 }
 
 // The hands close on the thighs: a dull slap and a small shake, so the shot visibly connects.
@@ -1424,6 +1426,7 @@ function grabContact() {
 // The defender breaks the grip and resets to stance where they stand. A stuffed shot lands with weight too: a
 // thump, a stop and a shake, and the attacker is shoved off (shovedOff), so it reads as stopped, not missed.
 function defends(f, sprawled) {
+  if (ALIVE.defence) return startSprawl(f, opponentOf(f), sprawled ? 'sprawl' : 'whizzer');
   standFrom(f, HITS.guard);
   emit('takedownDefended', { sprawled: !!sprawled });
   if (f === fighters[0] || opponentOf(f) === fighters[0]) flash(sprawled ? 'SPRAWL!' : 'PUSHED OFF!');
@@ -1432,6 +1435,7 @@ function defends(f, sprawled) {
 
 // The attacker is shoved back out of the clinch, stumbling a step.
 function shovedOff(f, by) {
+  if (ALIVE.defence) return startStuffed(f, by);
   const from = snapshotPose(f);
   f.pair = null;
   const hips = f.bones.Hips.getWorldPosition(V());
@@ -1466,6 +1470,12 @@ function standFrom(f, next, backOff = 0) {
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
 const CONTACT = { stop: true, limbs: true, cage: true, self: true, pops: true, inertia: true };
+// The fighters' own life, each on its own switch (default on; window.cageRivals.alive): defence is the takedown exchange (a sprawl,
+// a whizzer, a stuffed shot) instead of a clip cut mid-way; reactive, afterThrow, hitFollow and bob are the head's spring layer
+// (slip as a strike winds up, off the line after a combo, along the force of a hit, a weave in stance); turn angles the lead shoulder
+// when circling. All of it is drawn on the visible body only, so none of it changes where a hit lands. autoDefend, off by default,
+// puts the head movement on the hitbox rig too, so strikes really miss.
+const ALIVE = { defence: true, reactive: true, afterThrow: true, hitFollow: true, bob: true, turn: true, autoDefend: false };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -2130,6 +2140,159 @@ function tuckElbow(arm, fore, hand, weight) {
   rotateWorld(arm, qTmp.setFromAxisAngle(axis, angle * weight));
 }
 
+// ---------- Takedown defence: an exchange, not a cut ----------
+// A shot that is defended (the decision at the start, or the defender's Space during it: defendShot) hands both fighters over from
+// the paired clips at the pose they are in (pose blend and inertia, never a cut) to a short procedural exchange on top of the stance:
+// the defender sprawls (early) or turns into a whizzer (late): hips thrown back and down, feet kept where they were and spread, the
+// back folding over the shooter, hands on his back; the shooter's drive carries on a moment, then he is stuffed: hips pushed back,
+// head down, hands sliding off the thighs. Then both reset to distance.
+const DEFENCE = { early: 0.28, drive: 0.06, sprawl: 1.0, whizzer: 0.9, stuffed: 1.0, blend: 0.5 };
+const DEFENCE_SHAPE = { // back/down: metres the hips go; fold: the back's forward lean (rad); side: hips sideways; twist: spine turn (rad); spread: feet apart
+  sprawl: { back: 0.3, down: 0.24, fold: 0.7, side: 0, twist: 0, spread: 0.12 },
+  whizzer: { back: 0.14, down: 0.1, fold: 0.4, side: 0.14, twist: 0.5, spread: 0.08 },
+  stuffed: { back: 0.2, down: 0.12, fold: 0.6, side: 0, twist: 0, spread: 0.05 },
+};
+let defenceSeq = 0;
+function startDefence(f, other, kind, move, away, root) {
+  const from = snapshotPose(f);
+  f.pair = null;
+  if (root) {
+    const hips = f.bones.Hips.getWorldPosition(V());
+    f.root.position.set(hips.x, FLOOR, hips.z);
+    fence(f.root.position, 0);
+  }
+  f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, DEFENCE_SHAPE[kind].back), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.55, release: true, turn: true };
+  const id = ++defenceSeq;
+  setMove(f, { ...move, locked: true, immune: true, turn: true, defenceId: id }, 0);
+  f.poseBlend = { from, t: 0, dur: DEFENCE.blend };
+  const left = V(away.z, 0, -away.x);
+  f.defence = { id, kind, t: 0, away: away.clone(), side: Math.sign(left.dot(V().subVectors(other.root.position, f.root.position))) || 1 };
+}
+const resetStance = f => { f.move = null; f.defence = null; const from = snapshotPose(f); play(f, 'idle', true, 1, 0); f.poseBlend = { from, t: 0, dur: POSE_BLEND * 0.6 }; };
+function startSprawl(def, att, kind) {
+  const away = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
+  startDefence(def, att, kind, { anim: 'idle', speed: 1, dur: kind === 'sprawl' ? DEFENCE.sprawl : DEFENCE.whizzer, onEnd: resetStance }, away, true);
+  emit('takedownDefended', { sprawled: kind === 'sprawl' });
+  if (def === fighters[0] || att === fighters[0]) flash(kind === 'sprawl' ? 'SPRAWL!' : 'PUSHED OFF!');
+  sfx.hit('body', 0.8); shake = Math.max(shake, 0.07); // no hit-stop: the frozen frames would show the old clip's hips under the new root
+}
+function startStuffed(att, def) {
+  const away = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
+  startDefence(att, def, 'stuffed', { anim: 'hitBody', dur: DEFENCE.stuffed, onEnd: resetStance }, away, true);
+  att.stamina = Math.max(0, att.stamina - 6);
+}
+// Converts a shot in progress into the defended exchange now; false when there is no shot to defend. With the switch off it is the
+// old cut (shovedOff and defends), kept so the two can be compared.
+function defendShot(def, att) {
+  if (!att.move?.tdPair || !def.move?.paired || def.hitDone || att.move.defended) return false;
+  att.move.defended = true;
+  if (!ALIVE.defence) { shovedOff(att, def); defends(def, false); return true; }
+  const since = simTime - (att.shotAt ?? simTime);
+  startSprawl(def, att, since < DEFENCE.early ? 'sprawl' : 'whizzer');
+  att.move.dur = att.t + DEFENCE.drive; att.move.onEnd = f => startStuffed(f, def); // the drive carries on a moment
+  def.stamina = Math.max(0, def.stamina - 8);
+  return true;
+}
+// The defender's Space during a shot (before the lift) defends it, most of the time.
+function tryDefendShot(def) {
+  if (!ALIVE.defence || def.down || def.ko) return;
+  if (def.stamina > 8 && Math.random() < 0.9) defendShot(def, opponentOf(def));
+}
+function defenceMotion(f, opp, dt, forward) {
+  const d = f.defence;
+  if (!d || !ALIVE.defence) return;
+  if (f.move?.defenceId !== d.id) { f.defence = null; return; }
+  d.t += dt;
+  const dur = f.move.dur, shape = DEFENCE_SHAPE[d.kind];
+  const k = smoothstep(d.t / 0.22, 0, 1) * (1 - smoothstep((d.t - (dur - 0.32)) / 0.32, 0, 1)); // in, hold, out
+  if (k <= 0.001) return;
+  const kHands = smoothstep(d.t / 0.5, 0, 1) * (1 - smoothstep((d.t - (dur - 0.4)) / 0.4, 0, 1)); // the hands arrive more slowly than the hips go
+  const B = f.bones, left = V(forward.z, 0, -forward.x), pitch = V().crossVectors(UP, forward).normalize();
+  const feet = [B.LeftFoot, B.RightFoot].map(b => b.getWorldPosition(V()));
+  const hips = B.Hips.getWorldPosition(V());
+  hips.addScaledVector(d.away, shape.back * k * 0.5).addScaledVector(left, shape.side * d.side * k); hips.y -= shape.down * k;
+  B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone())); B.Hips.updateMatrixWorld(true);
+  // the feet stay where the stance had them, a little further back and apart: the legs reach out as the hips go
+  [['LeftUpLeg', 'LeftLeg', 'LeftFoot', 1], ['RightUpLeg', 'RightLeg', 'RightFoot', -1]].forEach(([u, l, ft, sgn], i) => {
+    const goal = feet[i].clone().addScaledVector(d.away, shape.back * 0.5 * k).addScaledVector(left, sgn * shape.spread * k);
+    goal.y = Math.max(goal.y, FLOOR + f.footGround);
+    twoBoneIK(B[u], B[l], B[ft], goal, 1, forward);
+  });
+  // the back folds over the shooter
+  for (const [n, share] of [['Spine', 0.3], ['Spine1', 0.35], ['Spine2', 0.35]]) rotateWorld(B[n], qTmp.setFromAxisAngle(pitch, shape.fold * share * k));
+  if (shape.twist) rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, shape.twist * d.side * k));
+  // the hands: on the shooter's back (sprawl, whizzer) or sliding down his thighs (stuffed)
+  const them = opp.bones.Spine2.getWorldPosition(V());
+  const oLeft = V(-d.away.z, 0, d.away.x);
+  for (const [limb, sgn] of [['LeftHand', 1], ['RightHand', -1]]) {
+    const goal = d.kind === 'stuffed'
+      ? opp.bones.Hips.getWorldPosition(V()).addScaledVector(oLeft, sgn * 0.2).addScaledVector(d.away, -0.05).add(V(0, -0.25 * k - 0.05, 0))
+      : them.clone().addScaledVector(oLeft, sgn * 0.12).add(V(0, 0.08, 0));
+    const chain = HAND_CHAINS[limb].map(n => B[n]), shoulder = chain[0].getWorldPosition(V());
+    const reach = chain[0].getWorldPosition(V()).distanceTo(chain[1].getWorldPosition(V())) + chain[1].getWorldPosition(V()).distanceTo(chain[2].getWorldPosition(V()));
+    const away = V().subVectors(goal, shoulder), far = away.length();
+    if (far > reach * 0.88) goal.copy(shoulder).addScaledVector(away, (reach * 0.88) / far); // never fully straight: a straight arm flips its elbow
+    fistIK(f, limb, chain, goal, 0.6 * kHands);
+  }
+}
+
+// ---------- Head movement: a spring layer on top of the clips ----------
+// Spring-damper angles (yaw, pitch, roll of the head and upper back, shared over Spine1, Spine2, Neck and Head) chase a target made
+// of: a slow weave in stance (faster when fresh, slower when tired), a slip away from a strike aimed at the head that is winding up
+// (scaled by skill: stamina), a small roll off the centre line after a combo, and a push along the force of a hit (headKick, from
+// rock). Drawn on the visible body after the retarget, so none of it changes where a hit lands (the hitboxes read the hitbox rig);
+// ALIVE.autoDefend draws it on the hitbox rig too, before the IK, so strikes really miss. 'turn' angles the lead shoulder when circling.
+const HEAD = { k: 110, zeta: 0.7, share: { Spine1: 0.22, Spine2: 0.3, Neck: 0.3, Head: 0.18 }, slip: 0.16, after: 0.12, afterTime: 0.5, bob: 0.035, hit: 0.9, lead: 0.2 };
+function stepHead(f, opp, dt) {
+  const h = f.head ??= { a: V(), v: V(), t: 0, after: 0, afterDir: 1, strike: false };
+  h.t += dt;
+  const striking = !!f.move?.limb;
+  if (h.strike && !striking && ALIVE.afterThrow) { h.after = HEAD.afterTime; h.afterDir = -h.afterDir; }
+  h.strike = striking;
+  const fresh = f.exhausted ? 0.2 : THREE.MathUtils.clamp(f.stamina / f.staminaCap, 0.25, 1);
+  const target = V(); // x: yaw, y: pitch (forward positive), z: roll
+  if (!f.ko && !f.down && !f.ground && !f.defence && !f.move?.locked) {
+    if (ALIVE.bob && !f.move) {
+      const w = 2 * Math.PI * (0.5 + 0.9 * fresh);
+      target.z += HEAD.bob * (0.5 + fresh) * Math.sin(h.t * w);
+      target.y += 0.5 * HEAD.bob * Math.sin(h.t * w * 2 + 1);
+      target.x += 0.4 * HEAD.bob * Math.sin(h.t * w * 0.5);
+    }
+    if (ALIVE.reactive && opp.move?.limb && opp.move.target === 'head' && !opp.hitDone && opp.t < opp.move.hit) {
+      const lead = THREE.MathUtils.clamp(1 - (opp.move.hit - opp.t) / 0.35, 0, 1) * (f.exhausted ? 0.2 : fresh);
+      const side = opp.move.limb.startsWith('Left') ? 1 : -1;
+      target.z += side * HEAD.slip * lead; target.x -= side * 0.6 * HEAD.slip * lead; target.y -= 0.4 * HEAD.slip * lead;
+    }
+    if (h.after > 0) { h.after -= dt; const u = 1 - Math.max(0, h.after) / HEAD.afterTime; target.z += h.afterDir * HEAD.after * Math.sin(Math.PI * u); target.x -= h.afterDir * 0.5 * HEAD.after * Math.sin(Math.PI * u); }
+    if (ALIVE.turn) {
+      const side = { stepLeft: 1, circleLeft: 1, runLeft: 1, stepRight: -1, circleRight: -1, runRight: -1 }[f.locomotion] ?? 0;
+      target.x += side * HEAD.lead; // the lead shoulder comes round to the opponent as the fighter circles
+    }
+  } else h.after = 0;
+  const c = 2 * HEAD.zeta * Math.sqrt(HEAD.k);
+  for (const a of ['x', 'y', 'z']) { h.v[a] += (HEAD.k * (target[a] - h.a[a]) - c * h.v[a]) * dt; h.a[a] += h.v[a] * dt; }
+}
+// A hit pushes the head and upper back along its direction, with its power; the spring brings them back.
+function headKick(def, dir, amp) {
+  const h = def.head ??= { a: V(), v: V(), t: 0, after: 0, afterDir: 1, strike: false };
+  const forward = V(0, 0, 1).applyQuaternion(def.root.quaternion), left = V(forward.z, 0, -forward.x);
+  h.v.y += dir.dot(forward) * amp * HEAD.hit * 6; h.v.z += dir.dot(left) * amp * HEAD.hit * 6; h.v.x -= dir.dot(left) * amp * HEAD.hit * 4;
+}
+const _hq = new THREE.Quaternion();
+function applyHead(f, kit) {
+  const h = f.head;
+  if (!h || f.ragdoll || f.ko || f.down || f.ground || f.defence || f.intro) return;
+  let bones = f.bones;
+  if (kit) bones = f.kitHead ??= Object.fromEntries(Object.keys(HEAD.share).map(n => [n, f.retargeter.pairs.find(p => p.src.name.replace(/^mixamorig:?/, '') === n).dst]));
+  const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion), pitch = V().crossVectors(UP, forward).normalize();
+  for (const [n, share] of Object.entries(HEAD.share)) {
+    const b = bones[n];
+    rotateWorld(b, _hq.setFromAxisAngle(UP, h.a.x * share));
+    rotateWorld(b, _hq.setFromAxisAngle(pitch, h.a.y * share));
+    rotateWorld(b, _hq.setFromAxisAngle(forward, h.a.z * share));
+  }
+}
+
 // Slip/pull: bend the spine off the centre line and sink the hips, rising in and out over DODGE.dur.
 function dodgeMotion(f, forward) {
   if (!f.dodge) return;
@@ -2285,6 +2448,8 @@ function applyPosture(f, opp, dt) {
   dodgeMotion(f, forward);
   tiredMotion(f, forward, dt);
   rockMotion(f, 'body', dt, forward);
+  defenceMotion(f, opp, dt, forward);
+  if (ALIVE.autoDefend) applyHead(f, false);
 
   // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
   const planted = !f.ko && !mv?.locked && !isLegStrike(mv) && !f.locomotion;
@@ -2898,6 +3063,7 @@ function simulate(dt) {
     updateFighter(cpu, you, dt, false);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
     if (!walking) pairFence(you, cpu);
+    stepHead(you, cpu, dt); stepHead(cpu, you, dt);
     applyPosture(cpu, you, dt);
     if (!walking) applyPosture(you, cpu, dt);
     applyLimbs(cpu, you, dt);
@@ -2907,6 +3073,7 @@ function simulate(dt) {
     recordInertia(you, dt); recordInertia(cpu, dt);
     poseBody(you);
     poseBody(cpu);
+    if (!ALIVE.autoDefend) { applyHead(you, true); applyHead(cpu, true); }
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     stopLimb(you); stopLimb(cpu);
@@ -3097,6 +3264,7 @@ function onKeyDown(e) {
   }
   const you = fighters[0];
   if (e.code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
+  if (e.code === 'Space' && you.move?.paired) tryDefendShot(you);
   // Space + a direction dodges and Space + F checks; Space + Q/E/R drops the guard to throw.
   if (keys.has('Space') && DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
   else if (keys.has('Space') && e.code === 'KeyF') startCheck(you);
@@ -3232,6 +3400,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   // step(seconds) advances the game at 60 fps without waiting for real frames.
   window.cageRivals = {
     fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, groundMash, setTrace: fn => { tracer = fn; },
+    alive: ALIVE, defendShot, // the defence and head switches; defendShot(defender, attacker) turns a shot in progress into the exchange
     contact: CONTACT, // the contact-realism switches (set a pass to false for the old behaviour)
     footwork, variety, // the variety switches (set to 0 / false for the old fight), for checks in the console
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials

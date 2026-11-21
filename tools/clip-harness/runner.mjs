@@ -38,7 +38,7 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
   const on = variety === 'on';
   hooks.variety.on = on; hooks.variety.strikes = on; hooks.footwork.circle = on ? 0.5 : 0;
   if (contact === 'off' && hooks.contact) for (const k of Object.keys(hooks.contact)) hooks.contact[k] = false; // the passes the contact work added
-  for (const k of String(without).split(',').filter(Boolean)) hooks.contact[k] = false; // single passes: --without inertia,pops
+  for (const k of String(without).split(',').filter(Boolean)) { if (k in hooks.contact) hooks.contact[k] = false; else if (hooks.alive && k in hooks.alive) hooks.alive[k] = false; } // single passes: --without inertia,pops,defence
   const THREE = await import('three');
   const hit = await import('../../src/gameplay/hitboxes.js');
   const fs = [you, cpu];
@@ -49,10 +49,11 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
   // ---- per-fighter tracking between frames
   const track = fs.map(f => ({ quats: null, hip: null, foot: [null, null], planted: [false, false], current: null, move: null, switchAt: -99, switchWhat: null, boneNames: [] }));
   const pairs = fs.map(f => f.retargeter.pairs.filter(p => !FINGER.test(p.src.name)));
-  const resetTracking = () => track.forEach(t => { t.quats = null; t.hip = null; t.foot = [null, null]; t.planted = [false, false]; t.current = null; t.move = null; t.switchAt = -99; });
+  const resetTracking = () => track.forEach(t => { t.hipW = null; t.hipStep = null; t.quats = null; t.hip = null; t.foot = [null, null]; t.planted = [false, false]; t.current = null; t.move = null; t.switchAt = -99; });
   const stateOf = f => {
     if (f.ragdoll || f.koFall || f.ko) return 'knockout';
     if (f.ground) return 'ground';
+    if (f.defence) return 'defending';
     if (f.pair || /^td/.test(f.move?.anim ?? '')) return 'takedown';
     if (/^(getUp|standUp)$/.test(f.move?.anim ?? '')) return 'getting up';
     if (f.down) return 'down';
@@ -124,6 +125,10 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
       }
       T.quats = cur.map(pr => ({ x: pr.dst.quaternion.x, y: pr.dst.quaternion.y, z: pr.dst.quaternion.z, w: pr.dst.quaternion.w }));
       T.hip = f.root.worldToLocal(f.bones.Hips.getWorldPosition(p).clone());
+      // the hips' snap in the world: how much this frame's step differs from the last one (a root handover does not count, a pop does)
+      const hw = f.bones.Hips.getWorldPosition(p).clone();
+      if (T.hipW) { const step = hw.clone().sub(T.hipW); if (T.hipStep) row.hw = r1(step.distanceTo(T.hipStep) * 100); T.hipStep = step; }
+      T.hipW = hw;
       const key = `${f.current}|${f.move?.anim ?? ''}`;
       if (T.current !== null && key !== T.current) { T.switchAt = t; T.switchWhat = `${T.current}>${key}`; }
       T.current = key;
@@ -198,6 +203,14 @@ export function buildScenarios(lab, { reduced = true, seed = 1 } = {}) {
   };
   for (const range of reduced ? [0.8, 1.0] : [0.7, 0.8, 0.9, 1.0, 1.1]) for (const att of ['you', 'cpu']) td(att, null, range, null);
   td('you', null, 0.9, 'block');
+  // A takedown defended 0.1, 0.2, 0.4 and 0.6 s into the shot, each way: the exchange, then both back at distance.
+  for (const t of [0.1, 0.2, 0.4, 0.6]) for (const att of ['you', 'cpu']) {
+    const A = att === 'you' ? you : cpu, D = att === 'you' ? cpu : you;
+    add('defended', `${att}@${t}`, secs(5), () => L.prepare({ seed: 1, range: 0.9, practice: 'still' }), i => {
+      if (i === 0) { const r = Math.random; Math.random = () => 0; hooks.attemptTakedown(A, D); Math.random = r; }
+      if (i === Math.round(t * 60)) hooks.defendShot(D, A);
+    });
+  }
   // Knockdowns, get-ups and a knockout.
   for (const [victim, name] of [[cpu, 'cpu'], [you, 'you']]) {
     add('knockdown', name, secs(7), () => L.prepare({ seed: 1, range: 1.0, practice: 'still' }), i => {

@@ -190,3 +190,22 @@ IK flips and takedown clips, which inertia does not remove. The hip jump max of 
 motion, left alone). Foot slide frames over 1 cm went up (70 to 117): the leg offset decays while the foot planter holds the foot.
 Strike harness against the original (before the pop work): landed 144 and whiff 163 unchanged, graze 113 to 110, blocked 12 to 15
 (within 0.5 points on every row). Frame time of `fight.update` with and without it: within noise (at most about 0.2 ms).
+
+## Defended takedowns, and the hip snap metric
+
+New scenarios `defended:you@t` and `defended:cpu@t` (t = 0.1, 0.2, 0.4, 0.6 s): a takedown that always finishes, defended t seconds
+into the shot with `window.cageRivals.defendShot`. A shot cannot be defended once it has been lifted (about 0.35 s), so the 0.4 and 0.6 s
+scenarios run the takedown through; they stay in the set as the late end of the window. New metric `hw`, the hip snap in the world:
+how much a frame's hip step differs from the last frame's step (a root handover is not a snap, a pop is). `--without defence` (or any
+`ALIVE` or `CONTACT` key, comma separated) turns a system off.
+
+Defence window (the 90 frames after the defence starts), old cut against the exchange:
+
+| Defended at | Old cut: pop max / hip snap max | Exchange: pop max / hip snap max |
+|---|---|---|
+| 0.1 s | 16.2 deg / 85.0 cm | 40.8 deg / 8.3 cm |
+| 0.2 s | 16.7 deg / 117.8 cm | 38.9 deg / 4.0 cm |
+
+The old cut put the hips 85 to 118 cm out of place for a frame (the new root under the old clip's hips). The exchange keeps the hips
+in place (4 to 8 cm of snap, over the 3 cm line in 2 to 4 frames) but its pops are the shot's own: the 40 degrees at 0.1 s is the grab
+IK of the attacker's clip before the defence starts (the same in the old path), and the rest are the defender's elbows as the hands reach.
