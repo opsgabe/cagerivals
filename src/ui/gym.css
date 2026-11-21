@@ -312,7 +312,9 @@
   pointer-events: auto;
 }
 
-/* Both rows are as wide as the caption and the note row has room for two lines, so what they say never moves a box. */
+/* Both rows are as wide as the caption, so what they say never moves a box. The note about the fighter hangs above the
+   name row instead of taking room in the caption: it only speaks while the fighter is loading, failed or paused, when
+   there is nothing at his feet to cover, and the stage measures the name row, so he keeps all the room. */
 .cr-gym-note-row,
 .cr-gym-caption-row {
   display: flex;
@@ -324,6 +326,10 @@
 }
 
 .cr-gym-note-row {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
   justify-content: center;
   min-height: 40px;
   text-align: center;
