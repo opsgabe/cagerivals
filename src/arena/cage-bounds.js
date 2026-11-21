@@ -41,3 +41,28 @@ export function keepInside(p, fence, margin = 0, move = { x: 0, z: 0 }) {
   move.x = p.x - x0; move.z = p.z - z0;
   return move;
 }
+
+// The corner posts: fat padded cylinders standing on the fence line at the octagon's corners (octagon.js POST.radius).
+export const CAGE_POST_RADIUS = 0.165;
+const POSTS = Array.from({ length: CAGE_FLATS }, (_, k) => {
+  const a = Math.PI / CAGE_FLATS + (k * 2 * Math.PI) / CAGE_FLATS;
+  return [Math.cos(a), Math.sin(a)];
+});
+
+// keepInside, and a body also keeps `margin` off the padded posts (a post's pad reaches CAGE_POST_RADIUS in from the
+// fence line, further than the flats' inset corner does). `fence` is the panel line's inradius. Returns the move.
+export function keepInCage(p, fence, margin = 0, move = { x: 0, z: 0 }) {
+  const x0 = p.x, z0 = p.z, corner = fence / Math.cos(Math.PI / CAGE_FLATS), reach = CAGE_POST_RADIUS + Math.max(margin, 0);
+  for (let pass = 0; pass < 2; pass++) {
+    keepInside(p, fence, margin);
+    for (const [ux, uz] of POSTS) {
+      const dx = p.x - ux * corner, dz = p.z - uz * corner, d = Math.hypot(dx, dz);
+      if (d >= reach) continue;
+      if (d < 1e-6) { p.x -= ux * reach; p.z -= uz * reach; continue; } // on the post's axis: out toward the centre
+      p.x += (dx / d) * (reach - d); p.z += (dz / d) * (reach - d);
+    }
+  }
+  keepInside(p, fence, margin);
+  move.x = p.x - x0; move.z = p.z - z0;
+  return move;
+}
