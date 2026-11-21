@@ -2284,7 +2284,10 @@ function broadcastCamera(you, cpu, dt, grappling) {
   // Zoom with the lens to fit both fighters plus the style's margin (wider for knockdowns, never stuck there).
   const dist = camera.position.distanceTo(look);
   const width = spread + CAMERA_STYLES[cameraStyle] + (someoneDown ? 1.2 : 0);
-  const fitWidth = 2 * Math.atan(width / 2 / dist / camera.aspect);
+  // A page with no size yet (a tab that is not showing) leaves the aspect 0 / 0 = NaN, and the lens is smoothed from this
+  // frame on: one NaN would stay in it, and the picture black, for the whole fight.
+  const aspect = camera.aspect > 0 && Number.isFinite(camera.aspect) ? camera.aspect : 16 / 9;
+  const fitWidth = 2 * Math.atan(width / 2 / dist / aspect);
   const fitHeight = 2 * Math.atan(1.3 / dist);
   const fit = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(fitWidth, fitHeight)) * FOV_WIDEN, 12, 75);
   camFov = camSnap ? fit : THREE.MathUtils.lerp(camFov, fit, 1 - Math.exp(-dt * CAM.zoomRate));
