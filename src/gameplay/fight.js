@@ -1752,19 +1752,39 @@ function yieldToBody(f, loser, dt) {
 }
 
 // During a takedown the hips travel with the clip (root motion), so the root clamp above cannot see them. Here the
-// pair is kept inside as one body: whatever the hips, feet or head of either fighter would take past the fence is
-// taken off both roots, so the travel stops at the flat, the victim ends lying against the fence, and the two stay
-// lined up. Nothing is moved when the pair has room.
-function pairFence(a, b) {
-  if (!(a.move?.paired && b.move?.paired && a.pair && b.pair)) return;
-  const points = [];
-  for (const f of [a, b]) points.push([f, 'Hips', HIP_MARGIN], [f, 'LeftFoot', GRAPPLE_FOOT_MARGIN], [f, 'RightFoot', GRAPPLE_FOOT_MARGIN], [f, 'Head', -HEAD_LEAN]);
-  const { x, z } = bodyInside(points);
-  if (x === 0 && z === 0) return;
-  for (const f of [a, b]) {
-    f.root.position.x += x; f.root.position.z += z;
-    for (const key of ['from', 'to']) { f.pair[key].x += x; f.pair[key].z += z; }
+// pair is kept inside as one body: whatever the hips, feet, head or hands of either fighter would take past the fence is
+// taken off both roots (the same keepInCage clamp as a knockdown, flats and padded posts), so the travel stops at the
+// flat, the victim ends lying against the fence, and the two stay lined up. The stand-up and the get-up that follow
+// (a locked clip the root clamp skips) are kept inside the same way, each fighter on his own. It runs after the pose is
+// final (the hand IK, the ground hold's heave and the ground and pound move bones after the clip); the victim lies head
+// toward the fence. The hips and feet stay inside; the head and the hands may lean GRAPPLE_LEAN over the line.
+// Nothing moves when there is room.
+const GRAPPLE_LEAN = 0.05;
+const GRAPPLE_BONES = [['Hips', HIP_MARGIN], ['LeftFoot', GRAPPLE_FOOT_MARGIN], ['RightFoot', GRAPPLE_FOOT_MARGIN], ['LeftToeBase', 0], ['RightToeBase', 0],
+  ...['Head', 'HeadTop_End', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand'].map(name => [name, -GRAPPLE_LEAN])];
+function slideInside(group) {
+  let sx = 0, sz = 0;
+  for (let pass = 0; pass < 2; pass++) { // (the second pass settles what the first one's later bones moved at a post)
+    for (const f of group) {
+      for (const [name, margin] of GRAPPLE_BONES) {
+        const p = f.bones[name].getWorldPosition(V());
+        _pt.x = p.x + sx; _pt.z = p.z + sz;
+        keepInCage(_pt, FENCE, margin, _mv);
+        sx += _mv.x; sz += _mv.z;
+      }
+    }
   }
+  if (sx === 0 && sz === 0) return;
+  for (const f of group) {
+    f.root.position.x += sx; f.root.position.z += sz;
+    for (const key of ['from', 'to']) if (f.pair) { f.pair[key].x += sx; f.pair[key].z += sz; }
+    if (f.poseBlend) { f.poseBlend.from.hips.x += sx; f.poseBlend.from.hips.z += sz; } // the blend starts from where the hips were
+    f.root.updateMatrixWorld(true);
+  }
+}
+function pairFence(a, b) {
+  if (a.move?.paired && b.move?.paired && a.pair && b.pair) return slideInside([a, b]);
+  for (const f of [a, b]) if (f.move?.upright && !f.ko && !f.ragdoll) slideInside([f]);
 }
 
 function travelAt(tr, t) {
@@ -2683,7 +2703,6 @@ function simulate(dt) {
     updateFighter(cpu, you, dt, false);
     for (const f of fighters) yieldToBody(f, opponentOf(f), dt);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
-    if (!walking) pairFence(you, cpu);
     applyPosture(cpu, you, dt);
     if (!walking) applyPosture(you, cpu, dt);
     applyLimbs(cpu, you, dt);
@@ -2692,6 +2711,7 @@ function simulate(dt) {
     poseBody(you);
     poseBody(cpu);
     for (const f of fighters) keepLyingInside(f);
+    if (!walking) pairFence(you, cpu);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);

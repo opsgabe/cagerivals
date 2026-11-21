@@ -130,6 +130,21 @@ ragdoll at the fence harder than the game does. `node tools/strike-harness/knock
 for every flat and post. `tools/tests/knockdown.test.mjs` asserts the fence (a few cm at most), the winner giving way, and that the same
 knockout lands within 0.5 m at 30, 60 and 144 fps.
 
+## Fence probe
+
+`tools/strike-harness/fence-probe.mjs` measures the whole grapple at the cage fence: for each of the 8 flats and 8 posts the victim is backed
+against the fence (the root limit, 4.10 m from the centre at a flat, 4.44 m at a post), the player takes him down, mashes Space for 5 s
+of the ground hold (ground and pound lands), and the referee stands them up; knockdown (with its get-up) and a head-shot knockout run at the same
+spots. Every frame the depth of each bone of both fighters past the fence line (negative: inside; a post is the corner of the flats) is taken,
+and the worst per bone group (hips, feet, head, hands, trunk) and per phase (shot, hold, up) is reported. `node tools/strike-harness/fence-probe.mjs table [out.json]`
+prints every row; `lift [out.json]` follows the victim's hip height through the slam for both clip pairs and four body pairs.
+`tools/tests/ground-fence.test.mjs` holds it: hips and feet inside the line, the head, hands and trunk at most 6 cm past it (the fight allows
+`GRAPPLE_LEAN`, 5 cm), at all 16 spots, from the side along the fence, with the attacker at the fence and for a stuffed shot.
+
+The takedown pair is clamped by `pairFence` in `fight.js` with the same `keepInCage` as a knockdown, after the pose is final, and the stand-up and
+the get-up after the hold are clamped the same way. The victim of a takedown at the fence lies head toward it, so the pair slides inward by up to about
+0.5 m along the flat (tangential motion is kept) instead of leaving his head and hands through the mesh.
+
 ## Win-pose probe
 
 `node tools/strike-harness/win-probe.mjs [out.json] [seconds]` makes the player the winner (`knockOut`) and measures, every frame

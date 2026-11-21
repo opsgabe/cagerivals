@@ -127,8 +127,11 @@ test('a takedown at the fence leaves the fighters where they were, and nobody en
     const limit = (CAGE_INRADIUS - 0.2) / (r.kind === 'flat' ? 1 : Math.cos(Math.PI / 8)) + 0.02;
     assert.ok(r.farthestHipsAlongNormal.def <= limit + 0.3 && r.farthestHipsAlongNormal.att <= limit + 0.3, `${label}: hips ${JSON.stringify(r.farthestHipsAlongNormal)} stay inside the fence`);
   }
+  // A victim slammed against the fence lies head toward it, so the pair slides inward just far enough to keep his head and hands
+  // inside the cage (arena/24 ground fence: it used to leave them 0.5 m through it, so the old rule here was "not moved inward" at all).
+  // Still a small slide, far from the old pre-slide.
   for (const r of rows.filter(r => r.pinned === 'def' && r.outcome === 'finish')) {
-    assert.ok(r.movedAlongNormal.def >= -0.05, 'a victim against the fence is not moved inward');
+    assert.ok(r.movedAlongNormal.def >= -0.3, `a victim against the fence slides in at most the head's overhang (${r.movedAlongNormal.def})`);
   }
 });
 
