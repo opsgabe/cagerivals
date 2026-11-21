@@ -1464,7 +1464,7 @@ function standFrom(f, next, backOff = 0) {
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
-const CONTACT = { stop: true, limbs: true };
+const CONTACT = { stop: true, limbs: true, cage: true };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -1503,6 +1503,28 @@ function pushLimbs(f, o) {
   }
   if (moved) retarget(f.retargeter);
 }
+// Cage: a hand or foot the clip carries past the fence (a takedown dragging a foot out over the mat's edge, a punch thrown at the
+// fence) is bent back inside with the same IK chains, instead of the whole fighter being slid. Roots are not touched.
+const _fence = { x: 0, z: 0 }, _fenceP = V();
+function pushFence(f) {
+  if (!CONTACT.cage || f.ragdoll) return;
+  let moved = false;
+  for (const limb of PUSH_LIMBS) {
+    if (f.move?.limb === limb && (!f.hitDone || f.pin?.move === f.move)) continue;
+    const S = strikerPosition(f, limb, _stopS);
+    _fenceP.copy(S);
+    keepInside(_fenceP, FENCE, LIMB_FENCE, _fence);
+    if (_fence.x * _fence.x + _fence.z * _fence.z < 1e-6) continue;
+    const bones = (HAND_CHAINS[limb] ?? FOOT_CHAINS[limb]).map(n => f.bones[n]);
+    const goal = S.clone(); goal.x += _fence.x; goal.z += _fence.z;
+    if (HAND_CHAINS[limb]) fistIK(f, limb, bones, goal, 1);
+    else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(V(_fence.x, 0, _fence.z)), 1, DOWN);
+    f.obj.updateMatrixWorld(true);
+    moved = true;
+  }
+  if (moved) retarget(f.retargeter);
+}
+const LIMB_FENCE = 0.02; // a hand or foot stays this far inside the fence line
 function stopLimb(att) {
   const pin = att.pin, mv = att.move;
   if (!pin) return;
@@ -2757,6 +2779,7 @@ function simulate(dt) {
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     stopLimb(you); stopLimb(cpu);
     pushLimbs(you, cpu); pushLimbs(cpu, you);
+    pushFence(you); pushFence(cpu);
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
