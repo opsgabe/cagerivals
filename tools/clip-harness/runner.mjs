@@ -32,12 +32,13 @@ const STRIKES = ['jab', 'cross', 'hook', 'rearHook', 'uppercut', 'overhand', 'bo
   'bodyKick', 'headKick', 'thighKick', 'calfKick', 'frontKick', 'spinKick'];
 const STRIKES_REDUCED = ['jab', 'cross', 'hook', 'uppercut', 'leadElbow', 'knee', 'bodyKick', 'headKick', 'frontKick', 'spinKick'];
 
-export async function openLab({ fighters, variety = 'off', contact = 'on' } = {}) {
+export async function openLab({ fighters, variety = 'off', contact = 'on', without = '' } = {}) {
   const runner = await createRunner({ arena: CAGE_ARENA, ...(fighters ? { fighters } : {}) });
   const { hooks, fight, lab, you, cpu } = runner;
   const on = variety === 'on';
   hooks.variety.on = on; hooks.variety.strikes = on; hooks.footwork.circle = on ? 0.5 : 0;
   if (contact === 'off' && hooks.contact) for (const k of Object.keys(hooks.contact)) hooks.contact[k] = false; // the passes the contact work added
+  for (const k of String(without).split(',').filter(Boolean)) hooks.contact[k] = false; // single passes: --without inertia,pops
   const THREE = await import('three');
   const hit = await import('../../src/gameplay/hitboxes.js');
   const fs = [you, cpu];

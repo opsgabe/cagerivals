@@ -580,6 +580,7 @@ function play(f, name, restart = false, timeScale = 1, fade = 0.12) {
   const next = f.actions[name];
   next.timeScale = timeScale;
   if (f.current === name && !restart) return;
+  startInertia(f, name);
   const prev = f.actions[f.current];
   if (prev && prev !== next && fade === 0) prev.stop();
   next.reset().setEffectiveWeight(1).play();
@@ -1464,7 +1465,7 @@ function standFrom(f, next, backOff = 0) {
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
-const CONTACT = { stop: true, limbs: true, cage: true, self: true, pops: true };
+const CONTACT = { stop: true, limbs: true, cage: true, self: true, pops: true, inertia: true };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -1531,6 +1532,85 @@ function pushFence(f) {
 // to the last) is never held. Fingers and toes are left alone. Strike results move a little with it (docs/clip-harness.md).
 const POP = { deg: (25 * Math.PI) / 180, hard: (32 * Math.PI) / 180, grow: 1.2, frames: 3, tight: false };
 const POP_SKIP = /Hand(Thumb|Index|Middle|Ring|Pinky)|Toe|Eye|Jaw/, _popTo = new THREE.Quaternion();
+// Inertialization: when a clip changes (play), the new clip plays from its first frame as always, and the difference between the
+// pose the fighter was in and the new clip's first pose (a rotation per body bone and the hips' position) is added back and
+// decays to zero along a critically damped curve, starting with the old pose's own velocity, so a switch has no snap and no
+// stop. INERTIA.time is the time to 95 percent gone: 0.2 s, 0.12 s for a strike starting (its hit comes later), 0.3 s for a hit, a
+// knockdown, a get-up or a grapple. Root-motion clips (the takedown pair), on either side of the switch, keep their hips, and a pose
+// blend (poseBlend) already carries its own transitions, so inertia stands aside for it. Fingers and toes are skipped. A switch
+// during a decay starts from the pose being shown, which is what the last frame recorded. Strike timing is the clip's own.
+const INERTIA = { time: 0.2, strike: 0.12, hit: 0.3 };
+const _rv = V(), _rq = new THREE.Quaternion(), _rq2 = new THREE.Quaternion();
+function rotVec(q, out) { // the rotation as axis * angle (shortest way round)
+  let { x, y, z, w } = q;
+  if (w < 0) { x = -x; y = -y; z = -z; w = -w; }
+  const sin = Math.sqrt(x * x + y * y + z * z), k = sin > 1e-9 ? (2 * Math.atan2(sin, w)) / sin : 2;
+  return out.set(x * k, y * k, z * k);
+}
+function fromRotVec(v, out) {
+  const a = v.length();
+  if (a < 1e-9) return out.set(0, 0, 0, 1);
+  const s = Math.sin(a / 2) / a;
+  return out.set(v.x * s, v.y * s, v.z * s, Math.cos(a / 2));
+}
+const inertNames = f => (f.inertNames ??= Object.keys(f.bones).filter(n => !POP_SKIP.test(n)));
+// Every frame, the pose the fighter ended in (after the IK passes): the "old pose" of the next switch and its velocity.
+function recordInertia(f, dt) {
+  if (!CONTACT.inertia || f.ragdoll || f.intro) { f.inertLast = f.inertLast2 = f.inertia = null; return; }
+  const rec = f.inertLast2 ?? { q: {}, hips: V() };
+  for (const n of inertNames(f)) (rec.q[n] ??= new THREE.Quaternion()).copy(f.bones[n].quaternion);
+  rec.hips.copy(f.bones.Hips.position);
+  f.inertLast2 = f.inertLast; f.inertLast = rec; f.inertDt = dt;
+}
+function startInertia(f, name) {
+  if (!CONTACT.inertia || !f.inertLast || f.ragdoll || f.intro) return;
+  const from = { q: {}, hips: f.inertLast.hips.clone(), vq: {}, vh: V() };
+  const dt = f.inertDt || 1 / 60, prev = f.inertLast2;
+  for (const n of inertNames(f)) {
+    from.q[n] = f.inertLast.q[n].clone();
+    from.vq[n] = prev ? rotVec(_rq.copy(f.inertLast.q[n]).multiply(_rq2.copy(prev.q[n]).invert()), V()).divideScalar(dt) : V();
+  }
+  if (prev) from.vh.subVectors(f.inertLast.hips, prev.hips).divideScalar(dt);
+  const time = f.move?.limb ? INERTIA.strike : f.move ? INERTIA.hit : INERTIA.time;
+  f.inertia = { from, time, w: 4.74 / time, stage: 0, rootMotion: ROOT_MOTION.has(name) || ROOT_MOTION.has(f.current), x: {}, v: {}, clip: {}, hx: V(), hv: V(), clipHips: V() };
+}
+// After the mixer, before the IK passes: add the offset back and let it decay.
+function applyInertia(f, dt) {
+  const I = f.inertia;
+  if (!I) return;
+  if (!CONTACT.inertia || f.ragdoll || f.intro || f.poseBlend) { f.inertia = null; return; } // a pose blend (get-ups, the end of a takedown) is already carrying the pose
+  const names = inertNames(f), hips = f.bones.Hips;
+  if (I.stage === 0) { // the new clip's first frame: how far the old pose is from it
+    for (const n of names) {
+      const q = f.bones[n].quaternion;
+      I.x[n] = rotVec(_rq.copy(I.from.q[n]).multiply(_rq2.copy(q).invert()), V());
+      I.v[n] = V(); I.clip[n] = q.clone();
+    }
+    I.hx.subVectors(I.from.hips, hips.position); I.clipHips.copy(hips.position);
+    if (I.rootMotion) I.hx.set(0, 0, 0);
+    I.stage = 1;
+  } else {
+    if (I.stage === 1) { // the second frame gives the new clip's own rate: the offset changes by the old rate minus the new one
+      for (const n of names) I.v[n].copy(I.from.vq[n]).sub(rotVec(_rq.copy(f.bones[n].quaternion).multiply(_rq2.copy(I.clip[n]).invert()), _rv).divideScalar(dt));
+      if (!I.rootMotion) I.hv.copy(I.from.vh).sub(_rv.subVectors(hips.position, I.clipHips).divideScalar(dt));
+      I.stage = 2;
+    }
+    const e = Math.exp(-I.w * dt);
+    const step = (x, v) => { // one critically damped step of an offset x with rate v
+      const t = _rv.copy(v).addScaledVector(x, I.w).multiplyScalar(dt);
+      x.add(t).multiplyScalar(e);
+      v.addScaledVector(t, -I.w).multiplyScalar(e);
+    };
+    I.age = (I.age ?? 0) + dt;
+    let live = 0;
+    for (const n of names) { step(I.x[n], I.v[n]); live = Math.max(live, I.x[n].lengthSq()); }
+    step(I.hx, I.hv);
+    if (I.age > I.time * 1.5 && live < 1e-6 && I.hx.lengthSq() < 1e-8) { f.inertia = null; return; }
+  }
+  for (const n of names) { const b = f.bones[n]; b.quaternion.premultiply(fromRotVec(I.x[n], _rq)); }
+  if (!I.rootMotion) hips.position.add(I.hx);
+  f.bones.Hips.updateMatrixWorld(true);
+}
 function limitPops(f) {
   if (!CONTACT.pops || f.ragdoll || f.intro || (f.ko && f.koFall)) { f.popPrev = null; return; }
   const prev = f.popPrev, key = `${f.current}|${f.moveId}`;
@@ -1834,6 +1914,7 @@ function updateFighter(f, opp, dt, input) {
   f.mixer.update(dt);
   saveClipPose(f);
   applyPoseBlend(f, dt);
+  applyInertia(f, dt);
   const moved = V(), objRotation = f.obj.getWorldQuaternion(new THREE.Quaternion());
   LOCO.forEach((k, i) => {
     const a = f.actions[k], w = a.getEffectiveWeight();
@@ -2823,6 +2904,7 @@ function simulate(dt) {
     if (!walking) applyLimbs(you, cpu, dt);
     makeFists(you); makeFists(cpu);
     limitPops(you); limitPops(cpu);
+    recordInertia(you, dt); recordInertia(cpu, dt);
     poseBody(you);
     poseBody(cpu);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);

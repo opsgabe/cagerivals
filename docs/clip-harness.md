@@ -148,14 +148,45 @@ to 4.4 cm), `after-fence.svg` (the foot past the fence: 26.4 to 7.3 cm) and `aft
 
 ### Not done, and why
 
-- **Pose pops.** The 180 degree flips are the lead arm inside strikes (an aim that swings the arm round to a target behind it), and
-  the clip-switch pops are in hits and takedowns. A limiter that holds a joint that turns far more than the frame before changed
-  the strike harness: landed strikes fell from 24.0 percent to 4.2, 18.5 and 21.2 percent in three versions, because the arm snap
-  onto the target and the target's reaction poses are part of how strikes land. Limiting only grapples, ground and get-ups kept
-  strikes identical but gave little (ground max 178 to 102 degrees) and worsened fence breaks (26 to 53 cm) and foot slide, so it
-  was reverted. Fixing strike pops needs a decision to accept some change in strike results.
+- **Pose pops under the 25 degree line.** A legitimate fast punch turns a joint up to about 46 degrees in a frame, so a limit of 25 would cut real motion. The limiter below removes the flips; the frames between 25 and 45 degrees are mostly real motion and the spread-out flips.
 - **Hip jumps.** Nearly all are the takedown clips' own travel (the pair is lined up by `TD_PAIRS`); not touched.
 - **Ground game and takedown overlap.** Most of the remaining limb-into-body frames are the top fighter's thigh and forearm inside the
   bottom fighter's belly in held positions. Moving them needs the hips or the pair moved, which the ground code owns.
 - **Weight (foot-driven step-in, planted feet during strikes).** Not started: it changes how far a strike reaches.
 - **Knees** are not pushed out by `stopLimb`, and elbows and knees are not pushed out by `pushFence`.
+
+## Pose pops and inertialization (accepted strike drift)
+
+Both are behind `CONTACT` switches (`pops`, `inertia`), default on; `--without pops,inertia` turns them off in the harness.
+
+**`limitPops`.** Holds a joint that turns far more in one frame than it did the frame before (above `POP.hard`, 32 degrees, or 1.2
+times the frame before) to that turn, so an IK arm flipping round or a bad clip switch catches up over a few frames. Reduced strike
+harness, before and after: landed 24.0 to 23.7 percent, whiff 27.2 to 27.2, graze 18.8 to 18.8, blocked 2.0 to 2.3. Pose pop frames
+over 70 degrees: 302 to 74; over 100 degrees: 138 to 0; worst 180 to 96 degrees. Cost: frames over 25 degrees went from 1 844 to
+2 045 (a flip is now several frames of 25 to 40 degrees instead of one), and the worst foot slide went from 2.8 to 13.1 cm. An
+earlier version had a bug (the held joint did not move at all), which is why the first tries cost strikes so much.
+
+**Inertialization (`startInertia`, `applyInertia`).** `play()` records the pose the fighter was in (every frame, after the IK
+passes) and its velocity; when the clip changes, the new clip plays from its first frame as always, and the difference from the old
+pose (a rotation per body bone, and the hips' position) is added back each frame after the mixer and before the IK passes,
+decaying along a critically damped curve that starts with the old pose's rate minus the new clip's. `INERTIA.time` is the time to
+95 percent gone: 0.2 s, 0.12 s for a strike starting, 0.3 s for a hit, knockdown, get-up or grapple. Fingers and toes are skipped; a
+switch in mid-decay starts from the pose being shown; root-motion clips (the takedown pair) and pose blends keep their own
+transitions, and inertia stands aside for them. Strike timing is the clip's own: `tools/tests/inertia.test.mjs` checks the jab
+resolves in the same frame with and without it.
+
+Reduced set with `--bodies`, variety off, inertia off against on (limiter and contact passes on in both):
+
+| Metric | Limit | Inertia off: max / p95 / frames over | Inertia on: max / p95 / frames over |
+|---|---|---|---|
+| pose pop (degrees) | 25 | 95.6 / 22.4 / 2 045 | 96.7 / 21.4 / 1 768 |
+| hip jump (cm) | 3 | 265 / 2.0 / 1 216 | 265 / 2.0 / 1 174 |
+| planted foot slide (cm) | 1 | 13.1 / 0.0 / 70 | 12.7 / 0.0 / 117 |
+| bone past the fence (cm) | 0.5 | 1.1 / 0.0 / 3 | 1.1 / 0.0 / 4 |
+| limb into the other fighter (cm) | 2 | 10.2 / 5.7 / 5 575 | 10.7 / 5.9 / 5 674 |
+
+Frames over 25 degrees fall by 14 percent and the 95th percentile of the largest joint turn by 1 degree; the biggest single pops are
+IK flips and takedown clips, which inertia does not remove. The hip jump max of 265 cm is the takedown clip's own teleport (root
+motion, left alone). Foot slide frames over 1 cm went up (70 to 117): the leg offset decays while the foot planter holds the foot.
+Strike harness against the original (before the pop work): landed 144 and whiff 163 unchanged, graze 113 to 110, blocked 12 to 15
+(within 0.5 points on every row). Frame time of `fight.update` with and without it: within noise (at most about 0.2 ms).
