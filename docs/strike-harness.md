@@ -229,3 +229,19 @@ quarter second (`backingAway`), not by one step of its stride. The aim point its
 walked backward since (its root, not a slip, a duck or a pull back, which move the bones) is followed along the line. A hit on the aimed zone anywhere along
 the fist's path of the frame is scored on that zone: a fist that climbs past the chest or shoulder into the face (a short fighter's jab at a tall one) used to
 be scored on whatever it brushed first, a graze on the body. Damage, timings and the spacing barrier are unchanged. Kicks and knees keep their old step.
+
+## Referee result probe
+
+`tools/strike-harness/referee-win-probe.mjs` runs the real fight and the real referee (the character body) headless from a knockout
+through the result pose, and measures every frame where the referee stands, which of his hands is up and how far it is from the
+winner's nearer wrist, and his clearance from both bodies (`node tools/strike-harness/referee-win-probe.mjs [seconds] [out.json]`).
+
+The winner's win clip (`stance/Victory`) has no one raised arm: both wrists hang at the sides (about 0.9 m up, 0.3 m out), then
+swing through a double-bicep flex (about 1.6 m up, 0.1 to 0.55 m out, 0.4 m to and fro) from 1.2 to 5.8 s, then hang again. So the
+referee takes the winner's wrist as it moves (`wrists` on the winner's entry in `getState().fighters`, only while the phase is `ko`
+or `over`: an additive, optional field of the fight contract) instead of raising his hand to a fixed spot. His arm is 0.48 m from
+shoulder to wrist, so he stands 0.9 to 1.1 m off the winner (0.9 is as near as he comes to a standing fighter) on the winner's
+own side, within 25 degrees of square to the way he faces, with that shoulder turned in toward him. Hanging wrists are 0.9 m up and
+below his shoulder, so for about 2.7 s of the 8.5 s clip his hand takes a low wrist (as near as his arm reaches); a clip that raises
+one arm would hold it high. Held in `tools/tests/referee-result.test.mjs`: raised hand within 0.25 m of the wrist, 0.9 to 1.2 m
+off the winner, 0.4 m off any of his bones, 1.0 m off the loser's body.

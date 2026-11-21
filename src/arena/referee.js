@@ -22,6 +22,8 @@
 //   phase: 'loading' | 'fight' | 'knockdown' | 'ko' | 'over' | 'break',
 //   fighters: [{ x, z, down }, { x, z, down }] | null,   mat positions in metres
 //   knockdown: { fighter } | null,  winner: 0 | 1 | null,
+//   fighters[winner].wrists: { left, right } ({ x, y, z } in the world), optional: at the result his raised hand takes the
+//                              winner's nearer wrist, and he stands on a side of the winner to do it
 //   roundJustStarted, roundJustEnded,                    true for one frame
 //   camera,                    optional: the camera drawing the frame (an
 //                              Object3D, or { x, z }); he keeps to its far side
@@ -69,6 +71,7 @@ const TRACK = 0.12; // seconds over which the fighters' speeds are smoothed
 const BACK_OFF = 2.5; // metres the standing fighter backs off to from a downed one (the fight's KNOCKDOWN.backOff)
 const RETHINK = 0.05; // seconds between choosing a new spot while they fight or on a knockdown
 const HEIGHT = 1.78; // metres, the character body
+const HOLD_TURN = (55 * Math.PI) / 180; // at the result, the winner is at least this far round to the side of the hand that holds him
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -128,6 +131,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
   let rethink = 0; // seconds until the spot is chosen again
   let startClose = false; // a fighter was near the centre when the round started
   let fresh = true; // the first update after reset() may move him clear at once
+  let hold = null; // { side, point }: the winner's wrist his raised hand takes this frame
+  let holdArm = null; // the hand he raises at the result, kept for the act
 
   // ---- loading ----
   const kitFirst = wanted ? wanted === 'kit' : !lite;
@@ -175,6 +180,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
       triangles: body.triangles,
       drawCalls: body.drawCalls,
       setPose: (name, seconds) => body.setPose(name, seconds),
+      setReach: (side, point) => body.setReach(side, point),
       step: (dt, motion) => body.update(dt, motion),
       dispose: () => body.dispose(),
     };
@@ -347,10 +353,14 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     return gapSpot({ fighters, bodies: lying(fighters, true), camera, from: pos, keep, cage }).spot;
   }
 
-  // Beside the winner, both facing the camera (or the centre), on a side with room, off the loser. Returns the
-  // spot, the way to face and the arm.
+  // Beside the winner, both facing the camera (or the centre), on a side of him with room, off the loser. Returns the
+  // spot, the way to face and the arm: his hand toward the winner, which takes the winner's wrist when the fight
+  // reports where it is.
   function besideFor(fighters, winner, cam) {
     const w = fighters[winner];
+    const l = fighters[1 - winner];
+    const gap = dist(w, l);
+    const ahead = gap > 0.3 ? { x: (l.x - w.x) / gap, z: (l.z - w.z) / gap } : null; // the winner faces the loser
     let fx;
     let fz;
     if (cam && dist(cam, w) > 0.5) [fx, fz] = [cam.x - w.x, cam.z - w.z];
@@ -359,10 +369,34 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     const fl = Math.hypot(fx, fz) || 1;
     fx /= fl;
     fz /= fl;
-    const { spot } = besideSpot({ fighters, winner, bodies: lying(fighters, true), face: { x: fx, z: fz }, camera: cam, from: pos, cage });
-    // His left in the world, facing (fx, fz), is (fz, -fx).
-    const left = (w.x - spot.x) * fz + (w.z - spot.z) * -fx > 0;
-    return { spot, face: { x: spot.x + fx, z: spot.z + fz }, arm: left ? 'raiseLeft' : 'raiseRight' };
+    const { spot } = besideSpot({ fighters, winner, bodies: lying(fighters, true), face: { x: fx, z: fz }, ahead, camera: cam, from: pos, cage });
+    // The winner's wrist on his side of him (his left is (ahead.z, -ahead.x)), where his hand rests at 0.3 m off him,
+    // and which of the referee's hands is toward it: his left in the world, facing (fx, fz), is (fz, -fx).
+    let wrist = null;
+    let target = w;
+    if (ahead) {
+      const sign = (spot.x - w.x) * ahead.z + (spot.z - w.z) * -ahead.x >= 0 ? 1 : -1;
+      wrist = sign > 0 ? 'left' : 'right';
+      target = { x: w.x + ahead.z * sign * 0.3, z: w.z - ahead.x * sign * 0.3 };
+    }
+    const left = (target.x - spot.x) * fz + (target.z - spot.z) * -fx;
+    if (!holdArm || Math.abs(left) > 0.15) holdArm = left > 0 ? 'raiseLeft' : 'raiseRight'; // dead ahead of him, he does not flip hands
+    // Facing the camera, with the shoulder of that hand turned in toward the winner as far as it takes to reach him
+    // (a turn of up to HOLD_TURN from the camera; his arm is 0.48 m long).
+    const toward = Math.atan2(w.x - spot.x, w.z - spot.z); // yaw angles: a yaw plus a quarter turn is his left
+    const bearing = wrapAngle(toward - Math.atan2(fx, fz)); // the winner's, positive on his left
+    const turned = holdArm === 'raiseLeft' ? Math.max(bearing, HOLD_TURN) : Math.min(bearing, -HOLD_TURN);
+    const yawTo = toward - turned;
+    return { spot, face: { x: spot.x + Math.sin(yawTo), z: spot.z + Math.cos(yawTo) }, arm: holdArm, wrist };
+  }
+
+  // The winner's wrist his raised hand takes (the one on his side of the winner), or null when the fight does not say
+  // where it is.
+  function wristFor(winner, arm, side) {
+    const wrists = winner?.wrists;
+    if (!wrists || !wrists.left || !wrists.right) return null;
+    const point = wrists[side ?? (dist(pos, wrists.left) <= dist(pos, wrists.right) ? 'left' : 'right')];
+    return Number.isFinite(point.x + point.y + point.z) ? { side: arm === 'raiseLeft' ? 'Left' : 'Right', point } : null;
   }
 
   // ---- acts ----
@@ -375,6 +409,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     countSide = 0;
     counting = null;
     countGoal = null;
+    holdArm = null;
   }
 
   function readFighters(view) {
@@ -420,6 +455,7 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     let speed = SPEED.walk;
     let ease = SPEED.ease;
     const go = (p) => { goal.x = p.x; goal.z = p.z; };
+    hold = null;
     const atGoal = () => dist(pos, goal) < 0.25;
 
     switch (act) {
@@ -499,10 +535,11 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         const winner = fighterIndex(view?.winner);
         if (winner !== null) {
           if (fighters) {
-            const { spot, face, arm } = besideFor(fighters, winner, cam);
+            const { spot, face, arm, wrist } = besideFor(fighters, winner, cam);
             go(spot);
             look = face;
             next = atGoal() || dist(pos, goal) < 0.6 ? arm : 'stand';
+            if (next === arm) hold = wristFor(fighters[winner], arm, wrist);
           } else {
             go(fenceSpot(cam));
             next = 'raiseRight';
@@ -934,7 +971,10 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
         if (fighters) fresh = false;
         face(lastDt, look);
         place();
-        if (loaded) figure.step(lastDt, { vx: vel.x, vz: vel.z, yaw, yawRate });
+        if (loaded) {
+          figure.setReach?.(hold?.side ?? null, hold?.point ?? null);
+          figure.step(lastDt, { vx: vel.x, vz: vel.z, yaw, yawRate });
+        }
       } catch (error) {
         // A bad view must not take the page's frame down with it.
         if (!warned) console.warn(`[referee] update failed: ${error?.message ?? error}`);

@@ -28,6 +28,7 @@
 //   const body = await loadRefereeBody({ height, shadows })   // throws on failure
 //   group.add(body.object)       a group placed and turned to face +Z ahead
 //   body.setPose('observe', 0.18)
+//   body.setReach('Left', point)   a raised arm's hand goes to a world point (a winner's wrist); null lets go
 //   body.update(dt, { vx, vz })  after placing the group: his velocity on the floor, m/s
 //   body.triangles, body.drawCalls
 //   body.dispose()
@@ -768,6 +769,22 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
     mix(blend);
   }
 
+  // ---- reaching ----
+  // While a reach is set, the arm of that side that a pose raises (raiseLeft, raiseRight) goes to the point instead
+  // of straight up: upper arm and forearm are aimed at an elbow below the line from the shoulder to the point,
+  // as far as the arm is long, then eased in and out. The point is in the world (the winner's wrist).
+  const reach = { side: null, point: new THREE.Vector3(), on: false };
+  let reachWeight = 0;
+  function setReach(sideName, point) {
+    if (!point) {
+      reach.on = false;
+      return;
+    }
+    reach.side = sideName;
+    reach.point.set(point.x, point.y, point.z);
+    reach.on = true;
+  }
+
   // ---- steps ----
   // Each foot is planted (`lock`, held still in the world) or swinging to its
   // next spot. `home` is where the idle puts the foot this frame: under him.
@@ -883,6 +900,41 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
     bone.updateMatrixWorld(true);
   }
 
+  // The body-frame directions of his upper arm and forearm that put the wrist on the reach point (as near as the arm
+  // is long), the elbow below the line to it and a little out.
+  const reachUpper = new THREE.Vector3();
+  const reachFore = new THREE.Vector3();
+  const mixUpper = new THREE.Vector3();
+  const mixFore = new THREE.Vector3();
+  const rs = new THREE.Vector3();
+  const re = new THREE.Vector3();
+  const rw = new THREE.Vector3();
+  const rd = new THREE.Vector3();
+  const rp = new THREE.Vector3();
+  const rq = new THREE.Quaternion();
+  function reachDirections(name, sign) {
+    bones[`${name}Arm`].getWorldPosition(rs);
+    bones[`${name}ForeArm`].getWorldPosition(re);
+    bones[`${name}Hand`].getWorldPosition(rw);
+    const a = rs.distanceTo(re);
+    const b = re.distanceTo(rw);
+    rd.subVectors(reach.point, rs);
+    const far = rd.length();
+    rd.multiplyScalar(1 / (far || 1));
+    const d = THREE.MathUtils.clamp(far, Math.abs(a - b) + 1e-3, (a + b) * 0.999);
+    const x = (a * a - b * b + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, a * a - x * x));
+    rp.set(0, -1, 0).addScaledVector(side, 0.5 * sign);
+    rp.addScaledVector(rd, -rp.dot(rd));
+    if (rp.lengthSq() < 1e-6) rp.copy(side).multiplyScalar(sign).addScaledVector(rd, -side.dot(rd) * sign);
+    rp.normalize();
+    re.copy(rs).addScaledVector(rd, x).addScaledVector(rp, h); // the elbow
+    rw.copy(rs).addScaledVector(rd, d); // the wrist, as far as it reaches
+    rq.copy(bodyQuat).invert();
+    reachUpper.subVectors(re, rs).normalize().applyQuaternion(rq);
+    reachFore.subVectors(rw, re).normalize().applyQuaternion(rq);
+  }
+
   function overlay(dt) {
     object.getWorldQuaternion(bodyQuat);
     side.copy(X).applyQuaternion(bodyQuat);
@@ -942,7 +994,14 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
       // The pose's arm: the upper arm turned from its rest direction to the
       // pose's, the forearm bent from straight to its own; over the idle's arm.
       const r = rest[name];
-      vb.copy(arm.upper).applyQuaternion(bodyQuat);
+      let aimUpper = arm.upper;
+      let aimFore = arm.fore;
+      if (reach.side === name && reachWeight > 1e-3) {
+        reachDirections(name, sign);
+        aimUpper = slerpDir(arm.upper, reachUpper, reachWeight, mixUpper);
+        aimFore = slerpDir(arm.fore, reachFore, reachWeight, mixFore);
+      }
+      vb.copy(aimUpper).applyQuaternion(bodyQuat);
       qc.setFromUnitVectors(va.copy(r.upperDir).applyQuaternion(bodyQuat), vb);
       target.copy(qc).multiply(qa.copy(bodyQuat).multiply(r.upperQuat));
       setWorld(upper, target, arm.w);
@@ -951,7 +1010,7 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
       fore.updateMatrixWorld(true);
       fore.getWorldQuaternion(qc);
       va.copy(r.foreAxis).applyQuaternion(qc);
-      vc.copy(arm.fore).applyQuaternion(bodyQuat);
+      vc.copy(aimFore).applyQuaternion(bodyQuat);
       bent.setFromUnitVectors(va, vc).multiply(qc);
       fore.quaternion.copy(clipFore);
       setWorld(fore, bent, arm.w);
@@ -967,6 +1026,8 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
       mix(blend);
     }
     vel.set(motion.vx ?? 0, 0, motion.vz ?? 0);
+    reachWeight += ((reach.on ? 1 : 0) - reachWeight) * (1 - Math.exp(-12 * dt));
+    if (!reach.on && reachWeight < 1e-3) reach.side = null;
     restoreClip();
     mixer.update(dt);
     object.updateMatrixWorld(true);
@@ -990,6 +1051,7 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
     triangles,
     drawCalls,
     setPose,
+    setReach,
     update,
     dispose() {
       mixer.stopAllAction();
