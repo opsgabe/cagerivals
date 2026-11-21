@@ -3,6 +3,7 @@
 // over several rows), the room off the thighs, and the cloth in the poses a fight puts it in: the band must not move when
 // a thigh is raised, no triangle may stretch far, and no skin may show through (counted: stance, kicks, knee, a sprawl).
 // The cloth is skinned and pushed off the legs on the CPU, in world coordinates, so these tests read its vertex positions.
+// The weighted hem (a spring per hem vertex, in the pelvis's frame) is tested at the end: sag, lag and swing back, frame rate, snaps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,7 +54,7 @@ const SHAPES = {
 };
 
 // A fighter as fight.js dresses one: bulked, 1.8 m tall, reshaped by its sliders, then the shorts.
-function fighter(body, shape) {
+function fighter(body, shape, weighted = true) {
   const buf = fs.readFileSync(new URL(`../../assets/models/characters/base/Superhero_${body}_FullBody.fbx`, import.meta.url));
   const warn = console.warn; console.warn = () => {};
   const obj = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
@@ -69,10 +70,11 @@ function fighter(body, shape) {
   if (shape) shapeBody(mesh, SHAPES[shape], keyOf);
   holder.updateMatrixWorld(true);
   const bones = Object.fromEntries(mesh.skeleton.bones.map(b => [b.name.replace(/^.*:/, ''), b]));
-  const shorts = buildShorts({ bones, body: mesh, color: '#c0182b' });
+  const shorts = buildShorts({ bones, body: mesh, color: '#c0182b', weighted });
   obj.add(shorts.group); holder.updateMatrixWorld(true);
   const f = { body, shape, holder, mesh, bones, shorts, bind: Object.values(bones).map(b => [b, b.quaternion.clone()]) };
   f.frame = frameOf(f);
+  f.rest = { from: at(bones.calf_l).sub(at(bones.thigh_l)), left: f.frame.left.clone(), front: f.frame.front.clone() };   // the left thigh in stance, for kickAt
   return f;
 }
 const at = b => V().setFromMatrixPosition(b.matrixWorld);
@@ -281,7 +283,7 @@ test('no skin through the cloth in stance, and a bounded count in the kicks, the
   }
 });
 
-test('the cloth is a function of the pose: back in stance it is the bind shape again, and the same pose gives the same cloth', () => {
+test('with no time passing the cloth is a function of the pose: back in stance it is the same shape again, and the same pose gives the same cloth', () => {
   for (const f of FIGHTERS) {
     setPose(f, 'stance'); const rest = clothAt(f);
     setPose(f, 'head kick'); const a = clothAt(f);
@@ -303,5 +305,128 @@ test('the shorts are two meshes on one geometry and a small budget', () => {
     assert.ok(triangles > 2000 && triangles <= 3400, `${name(f)}: ${triangles} triangles`);
     const pos = mesh.geometry.attributes.position;
     for (let i = 0; i < pos.array.length; i++) assert.ok(Number.isFinite(pos.array[i]), `${name(f)}: a vertex is not a number`);
+  }
+});
+
+// The weighted hem. A kick is driven by hand, frame by frame at a given rate: the left thigh up to 125 degrees in 0.15 s, held 0.1 s,
+// back down in 0.2 s, then still. The hem is read as the mean of the left panel's hem ring in the pelvis's frame, and compared with
+// the same fighter's unweighted shorts (which are rigid with the legs): the difference is the hem's sag and lag.
+const kickDeg = t => 125 * (t < 0.15 ? THREE.MathUtils.smoothstep(t / 0.15, 0, 1) : t < 0.25 ? 1 : t < 0.45 ? 1 - THREE.MathUtils.smoothstep((t - 0.25) / 0.2, 0, 1) : 0);
+// The pose without touching the cloth (the bones' own matrices only: the shorts follow at the frame's one matrix update).
+function kickAt(f, deg) {
+  for (const [b, q] of f.bind) b.quaternion.copy(q);
+  if (deg) turn(f.bones.thigh_l, f.rest.left, f.rest.from, f.rest.front, deg);
+}
+function frameOn(f, deg, dt) { kickAt(f, deg); f.shorts.tick(dt); f.holder.updateMatrixWorld(true); }
+// Back to stance, the hem hanging at rest (no lag), the way a fresh build is.
+function hangAt(f) { kickAt(f, 0); f.holder.updateMatrixWorld(true); f.shorts.update(true); }
+function hemRing(f, side = 0) {
+  const { NR, NC } = f.shorts.mesh.userData, P = clothAt(f), inv = f.bones.pelvis.matrixWorld.clone().invert();
+  return Array.from({ length: NC }, (_, c) => P[side * NR * NC + (NR - 1) * NC + c].applyMatrix4(inv));
+}
+const hemMean = (f, side) => hemRing(f, side).reduce((a, p) => a.add(p), V()).multiplyScalar(1 / 33);
+const BARE = fighter('Male', 'Lean', false), HEAVY_BARE = fighter('Male', 'Heavy', false);
+const WEIGHTED = FIGHTERS.find(f => f.body === 'Male' && f.shape === 'Lean'), HEAVY = FIGHTERS.find(f => f.body === 'Male' && f.shape === 'Heavy');
+// The kick at fps over T seconds: per frame, time, the hem's offset from the unweighted hem, and the hem itself.
+function kick(f, bare, fps, T = 2) {
+  const dt = 1 / fps, out = [];
+  hangAt(f); hangAt(bare);
+  const hang = hemMean(f, 0).sub(hemMean(bare, 0));
+  for (let k = 1; k <= Math.round(T * fps); k++) {
+    const t = k * dt, d = kickDeg(t);
+    frameOn(f, d, dt); frameOn(bare, d, dt);
+    const h = hemMean(f, 0);
+    out.push({ t, lag: h.clone().sub(hemMean(bare, 0)), hem: h });
+  }
+  return { out, hang };
+}
+const lagAt = (out, t) => { const i = out.findIndex(e => e.t >= t - 1e-9), a = out[Math.max(0, i - 1)], b = out[i], f = i > 0 ? (t - a.t) / (b.t - a.t) : 1; return a.lag.clone().lerp(b.lag, f); };
+
+test('the hem hangs a few cm lower in stance (the band does not move, the seat hardly), and the build has no lag', () => {
+  for (const [f, bare] of [[WEIGHTED, BARE], [HEAVY, HEAVY_BARE]]) {
+    hangAt(f); hangAt(bare);
+    const A = clothAt(f), B = clothAt(bare), { NR, NC } = f.shorts.mesh.userData, rows = 9;
+    let band = 0, seat = 0, drop = 0, most = 0;
+    for (let side = 0; side < 2; side++) for (let j = 0; j < NR; j++) for (let c = 0; c < NC; c++) {
+      const i = side * NR * NC + j * NC + c;
+      if (j < f.shorts.mesh.userData.bandRows) band = Math.max(band, A[i].distanceTo(B[i]));
+      else if (j < NR - rows) seat = Math.max(seat, A[i].distanceTo(B[i]));
+      else if (j === NR - 1) { drop += B[i].y - A[i].y; most = Math.max(most, B[i].y - A[i].y); }
+    }
+    drop /= 2 * NC;
+    if (MEASURE) console.log(`HEM ${name(f)}: the hem hangs ${(drop * 100).toFixed(2)} cm lower (most ${(most * 100).toFixed(2)}), the band moved ${(band * 1000).toFixed(3)} mm, the seat ${(seat * 1000).toFixed(2)} mm`);
+    assert.ok(band < 0.0005, `${name(f)}: the band moved ${(band * 1000).toFixed(2)} mm`);
+    assert.ok(seat < 0.008, `${name(f)}: the seat moved ${(seat * 1000).toFixed(2)} mm`);
+    assert.ok(drop > 0.025 && drop < 0.05, `${name(f)}: the hem hangs ${(drop * 100).toFixed(1)} cm lower, not a few`);
+  }
+});
+
+test('the hem lags a fast kick, swings back past where it hangs, settles without jitter and comes back to the same hang', () => {
+  for (const [f, bare] of [[WEIGHTED, BARE], [HEAVY, HEAVY_BARE]]) {
+    const { out, hang } = kick(f, bare, 60);
+    const move = out.map(e => e.lag.clone().sub(hang));          // the lag proper: the hem's offset beyond its hang
+    const peak = Math.max(...move.map(m => m.length()));
+    const stop = out.findIndex(e => Math.abs(e.t - 0.45) < 1e-6), trail = move[stop], dir = trail.clone().normalize();   // the leg stops at 0.45 s
+    const over = Math.max(...move.slice(stop).map(m => -m.dot(dir)));
+    const last = out.at(-1), unsettled = out.filter(e => e.lag.distanceTo(last.lag) > 0.001).at(-1).t;
+    let wobble = 0;
+    for (let i = 2; i < out.length; i++) if (out[i].t > 1.2) wobble = Math.max(wobble, out[i].hem.clone().sub(out[i - 1].hem).sub(out[i - 1].hem.clone().sub(out[i - 2].hem)).length());
+    if (MEASURE) console.log(`HEM ${name(f)} kick: hem off the rigid cloth by up to ${(peak * 100).toFixed(1)} cm, trails ${(trail.length() * 100).toFixed(1)} cm when the leg stops, swings ${(over * 100).toFixed(1)} cm past its hang, within 1 mm of it at ${unsettled.toFixed(2)} s, wobble ${(wobble * 1000).toFixed(3)} mm, hang off by ${(last.lag.distanceTo(hang) * 1000).toFixed(3)} mm`);
+    assert.ok(peak > 0.03 && peak < 0.1, `${name(f)}: the hem is ${(peak * 100).toFixed(1)} cm off the rigid cloth in a kick`);
+    assert.ok(trail.length() > 0.03, `${name(f)}: the hem trails the stopped leg by only ${(trail.length() * 100).toFixed(1)} cm`);
+    assert.ok(over > 0.005, `${name(f)}: the hem swings only ${(over * 100).toFixed(1)} cm back past its hang`);
+    assert.ok(unsettled < 1.2, `${name(f)}: still moving ${unsettled.toFixed(2)} s into the kick's recovery`);
+    assert.ok(wobble < 0.0005, `${name(f)}: the settled hem jitters ${(wobble * 1000).toFixed(3)} mm`);
+    assert.ok(last.lag.distanceTo(hang) < 0.0005, `${name(f)}: the hem hangs ${(last.lag.distanceTo(hang) * 1000).toFixed(2)} mm off where it hung before the kick`);
+  }
+});
+
+test('the same kick at 30, 60 and 144 fps gives the same hem swing and the same hang', () => {
+  const run = Object.fromEntries([30, 60, 144].map(fps => [fps, kick(WEIGHTED, BARE, fps)]));
+  const worst = (a, b) => { let w = 0; for (let k = 2; k < 60; k++) w = Math.max(w, lagAt(run[a].out, k / 30).distanceTo(lagAt(run[b].out, k / 30))); return w; };
+  const peaks = [30, 60, 144].map(fps => Math.max(...run[fps].out.map(e => e.lag.clone().sub(run[fps].hang).length())));
+  if (MEASURE) console.log(`HEM fps: 30 vs 144 ${(worst(30, 144) * 1000).toFixed(2)} mm, 60 vs 144 ${(worst(60, 144) * 1000).toFixed(2)} mm, peaks ${peaks.map(p => (p * 100).toFixed(2)).join(' ')} cm`);
+  assert.ok(worst(60, 144) < 0.006, `60 and 144 fps differ by ${(worst(60, 144) * 1000).toFixed(1)} mm`);
+  assert.ok(worst(30, 144) < 0.012, `30 and 144 fps differ by ${(worst(30, 144) * 1000).toFixed(1)} mm`);
+  assert.ok(Math.max(...peaks) - Math.min(...peaks) < 0.003, `the peak lag differs by ${((Math.max(...peaks) - Math.min(...peaks)) * 1000).toFixed(1)} mm between frame rates`);
+  const final = [30, 60, 144].map(fps => run[fps].out.at(-1).hem);
+  assert.ok(final[0].distanceTo(final[2]) < 0.0003 && final[1].distanceTo(final[2]) < 0.0003, 'the settled hem is not the same at every frame rate');
+});
+
+test('a snap (a knockout, a takedown, a pose blend) or a thrown body does not whip the hem', () => {
+  const f = WEIGHTED, bare = BARE;
+  const off = () => hemMean(f, 0).distanceTo(hemMean(bare, 0));
+  for (const deg of [125, 60, 0]) {
+    hangAt(f); hangAt(bare);
+    for (let i = 0; i < 30; i++) { frameOn(f, 90 - deg * 0.5, 1 / 60); frameOn(bare, 90 - deg * 0.5, 1 / 60); }   // settled in some other pose first
+    frameOn(f, deg, 1 / 60); frameOn(bare, deg, 1 / 60);
+    let worst = off();
+    for (let i = 0; i < 90; i++) { frameOn(f, deg, 1 / 60); frameOn(bare, deg, 1 / 60); worst = Math.max(worst, off()); }
+    if (MEASURE) console.log(`HEM snap to ${deg}: hem at most ${(worst * 100).toFixed(1)} cm from the rigid cloth`);
+    assert.ok(worst < 0.1, `a snap to ${deg} degrees threw the hem ${(worst * 100).toFixed(1)} cm out`);
+    for (const p of clothAt(f)) assert.ok(Number.isFinite(p.x + p.y + p.z), 'a cloth vertex is not a number after a snap');
+  }
+  // The whole body moved 3.6 m and turned in one frame: only the legs against the hips swing the hem, so nothing happens to it.
+  hangAt(f); const before = hemMean(f, 0);
+  f.holder.position.add(V(3, 0, -2)); f.holder.rotation.y += 2;
+  frameOn(f, 0, 1 / 60); const after = hemMean(f, 0);
+  f.holder.position.add(V(-3, 0, 2)); f.holder.rotation.y -= 2; f.holder.updateMatrixWorld(true);
+  assert.ok(before.distanceTo(after) < 0.0005, `a thrown body moved the hem ${(before.distanceTo(after) * 1000).toFixed(2)} mm in its own frame`);
+  hangAt(f);
+});
+
+test('no skin through the cloth while the hem is swinging (Lean and Heavy, a head kick at 60 fps)', () => {
+  for (const [f, bare] of [[WEIGHTED, BARE], [HEAVY, HEAVY_BARE]]) {
+    const count = skinThrough(f);
+    hangAt(f); hangAt(bare);
+    const marks = new Set([3, 6, 9, 12, 18, 24, 30, 36]);
+    for (let k = 1; k <= 40; k++) {
+      frameOn(f, kickDeg(k / 60), 1 / 60);
+      if (!marks.has(k)) continue;
+      const r = count();
+      if (MEASURE) console.log(`SWING ${name(f)} frame ${k}: ${r.out} vertices show through, worst ${(r.worst * 1000).toFixed(0)} mm`);
+      assert.ok(r.out <= SKIN['head kick'], `${name(f)} frame ${k} of a kick: ${r.out} vertices show through`);
+    }
+    hangAt(f);
   }
 });

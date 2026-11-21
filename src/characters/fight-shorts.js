@@ -1,7 +1,8 @@
 // Loose mid-thigh fight shorts, built to each body: a wide ribbed waistband with a small woven patch, a roomy seat,
 // two leg tubes with side slits at the hem, and piping along the hem and up the side seams. Sized by scanning the (bulked)
 // body's vertices in its bind pose, skinned to the body's own skeleton and kept off the legs by a small per-frame cloth
-// pass on the CPU (see clothMotion).
+// pass on the CPU (see clothMotion). The hem has weight: it hangs a few cm lower in stance and lags the legs on a damped spring
+// (the game feeds it time with tick(dt)).
 import * as THREE from 'three';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -28,6 +29,12 @@ const SPLIT_BLUR = 10;                              // passes feathering the cro
 const EASE_ROWS = 9;                               // leg rows below the crotch over which the thigh weight finishes ramping up
 const CROTCH_EASE = 0.6;                           // share of the leg, from the crotch down, over which the crotch lets go
 const MASK_MIN = 0.02;                             // the shorts mask above this is cloth (it is soft at the hem)
+// The weighted hem (see clothMotion): each leg row has a mass share that grows to 1 at the hem. Worn in the pelvis's frame, a hem
+// vertex hangs droop metres below where the legs put it (gravity), and follows it on a damped spring that is stiff and well damped
+// near the crotch and loose and underdamped at the hem, so a fast kick leaves the hem behind (at most lag metres) and it swings
+// back. hz and zeta run from the first leg row to the hem. A frame that moves a hem vertex more than teleport metres (a knockout,
+// a takedown snap) resets the hem instead of letting it whip; maxDt caps the time one update may take in (a hitch).
+const HEM = { droop: 0.04, lag: 0.07, hz: [9, 3], zeta: [0.8, 0.4], mass: 1.6, teleport: 0.35, maxDt: 0.1, rest: { v: 0.002, e: 0.0003 } };
 const A1 = 0.375, A2 = 0.625;                      // column share: lateral→front centre | crotch | back centre→lateral
 // Bones by role: kit (Quaternius) names first, Mixamo driver names as the fallback.
 const NAMES = {
@@ -111,7 +118,7 @@ function radial(pts, cx, cz, angle, bins) {
   return t => { const f = t * bins - 0.5, i = Math.floor(f), k = f - i, g = j => m[Math.max(0, Math.min(bins - 1, j))]; return g(i) * (1 - k) + g(i + 1) * k; };
 }
 
-export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, mark = true, scale, tuck = true }) {
+export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, mark = true, scale, tuck = true, weighted = true }) {
   const r = rig({ bones, kitBones, body });
   const { at } = r;
   // Frame: up from knees to hips, x to the body's left, z to the front (toes point forward).
@@ -391,7 +398,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   }) };
 
   // The cloth's motion: skin it to the bones, keep it from stretching far, and hold it off the legs.
-  const cloth = clothMotion({ geo, rest, index, NR, NC, bandRows: BAND_ROWS, skeleton: r.skeleton, bi, seams, limbs: body ? limbsOf(body, r, unit) : [], unit });
+  const cloth = clothMotion({ geo, rest, index, NR, NC, bandRows: BAND_ROWS, skeleton: r.skeleton, bi, seams, limbs: body ? limbsOf(body, r, unit) : [], unit, legRows: weighted ? ROWS.leg : 0 });
   // It moves with the frame's matrix update, after the bones' (the group is added to the body's object after them), so it
   // is ready before the renderer uploads the vertices: a render hook would show the cloth one frame late.
   const updateMatrixWorld = group.updateMatrixWorld;
@@ -403,6 +410,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   return {
     group, mesh, triangles: index.length / 3,
     update(force) { if (body) mesh.visible = inside.visible = body.visible; cloth.update(force === true); },
+    tick: cloth.tick,                               // seconds of game time since the last frame: the hem swings in these
     dispose() {
       group.removeFromParent(); geo.dispose(); mat.dispose(); inMat.dispose(); map.dispose();
       if (restore) restore();
@@ -444,11 +452,11 @@ function clearance(x, y, z, a, ab, len2, rad) {
   return d - rr;
 }
 
-// Per frame: skin the cloth to the bones (on the CPU, in world coordinates), then a few rounds of
+// Per frame: skin the cloth to the bones (on the CPU, in world coordinates), let the weighted hem sag and lag (weigh), then a few rounds of
 //   - stretch limits: no edge longer than STRETCH times its rest length (the band is held; welded vertices move as one),
 //   - collision: no vertex (below the band) closer to a leg than it was in the bind pose, or than a small margin, whichever is less.
-// Nothing carries over between frames: the cloth is a function of the pose, so it cannot jitter or drift.
-function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, limbs, unit }) {
+// Only the weighted hem carries anything over between frames: its lag (below). Everything else is a function of the pose.
+function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, limbs, unit, legRows }) {
   const nv = rest.length / 3, n = NR * NC, pos = geo.attributes.position, nrm = geo.attributes.normal;
   const sw = geo.attributes.skinWeight.array, scale = 1 / unit;                // scale: bind units to metres
   const X = new Float32Array(nv * 3), S = new Float32Array(nv * 3), fixed = new Uint8Array(nv);
@@ -495,14 +503,86 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
   }
   const watch = [...bi, ...limbs.flatMap(l => [l.bone, l.end])].map(i => skeleton.bones[i]), key = new Float32Array(watch.length * 16);
   const M = bi.map(() => new THREE.Matrix4()), me = M.map(m => m.elements);
+  // The weighted hem: the leg rows' vertices, with a mass share m (0 to 1, down the leg) each. Their state lives in the pelvis's
+  // frame, so walking, turning and a body thrown across the cage do not swing the hem, only the legs moving against the hips do.
+  const legTop = NR - legRows - 1, hemV = [];
+  for (let i = 0; i < nv; i++) if (legRows && Math.floor((i % n) / NC) > legTop) hemV.push(i);
+  const nh = hemV.length, hemR = Uint8Array.from(hemV, i => Math.floor((i % n) / NC) - legTop);   // 1 (first leg row) to legRows (the hem)
+  const hemP = new Float32Array(nh * 3), hemVel = new Float32Array(nh * 3), hemT = new Float32Array(nh * 3), hemN = new Float32Array(nh * 3);
+  const hem = Array.from({ length: legRows + 1 }, (_, r) => {
+    const m = (r / Math.max(1, legRows)) ** HEM.mass, lerp = THREE.MathUtils.lerp;
+    const w = 2 * Math.PI * lerp(HEM.hz[0], HEM.hz[1], m), z = lerp(HEM.zeta[0], HEM.zeta[1], m);
+    return { drop: HEM.droop * m, lag: HEM.lag * m, w, z, k: 2 * z / w, a: 0, b: 0, c: 0, d: 0 };
+  });
+  let hemDt = -1, settled = true, pending = 0;
+  // The exact motion of x'' = -2 z w x' - w^2 x over dt, as x1 = a x0 + b v0, v1 = c x0 + d v0 (stable for any dt, so the same at any frame rate).
+  // The spring is driven by a target that moves in a straight line over the frame (speed r): relative to the target it settles at -k r, k = 2 z / w.
+  const hemSpring = dt => {
+    if (dt === hemDt) return;
+    hemDt = dt;
+    for (const h of hem) {
+      const g = h.z * h.w, wd = h.w * Math.sqrt(1 - h.z * h.z), e = Math.exp(-g * dt), co = Math.cos(wd * dt), si = Math.sin(wd * dt);
+      h.a = e * (co + g * si / wd); h.b = e * si / wd; h.c = -e * si * h.w * h.w / wd; h.d = e * (co - g * si / wd);
+    }
+  };
+  // Move the hem vertices in X (and S) from where the legs put them to where the weighted cloth is. reset: no history (the build, a snap).
+  function weigh(dt, reset) {
+    const pe = skeleton.bones[bi[0]].matrixWorld.elements, ax = [0, 4, 8].map(o => { const l = Math.hypot(pe[o], pe[o + 1], pe[o + 2]) || 1; return [pe[o] / l, pe[o + 1] / l, pe[o + 2] / l]; });
+    const [c0, c1, c2] = ax;
+    // The weight pulls the hem down along its own leg (the tube slides down the thigh): the part of world down that lies along it,
+    // none once the thigh is horizontal or raised, so a kick never drops one side of the ring onto the skin. In the pelvis's frame.
+    const down = [0, 1].map(side => {
+      const l = limbs[side], u = l ? V().setFromMatrixPosition(skeleton.bones[l.end].matrixWorld).sub(V().setFromMatrixPosition(skeleton.bones[l.bone].matrixWorld)).normalize() : V(0, -1, 0);
+      u.multiplyScalar(Math.max(0, -u.y));
+      return [u.x * c0[0] + u.y * c0[1] + u.z * c0[2], u.x * c1[0] + u.y * c1[1] + u.z * c1[2], u.x * c2[0] + u.y * c2[1] + u.z * c2[2]];
+    });
+    let jump = 0;
+    for (let k = 0; k < nh; k++) {                    // where the legs put each vertex, and the weight's pull on it, in the pelvis's frame
+      const i = hemV[k] * 3, x = X[i] - pe[12], y = X[i + 1] - pe[13], z = X[i + 2] - pe[14], o = k * 3;
+      const d = down[hemV[k] < n ? 0 : 1], m = hem[hemR[k]].drop;
+      const tx = x * c0[0] + y * c0[1] + z * c0[2] + d[0] * m, ty = x * c1[0] + y * c1[1] + z * c1[2] + d[1] * m, tz = x * c2[0] + y * c2[1] + z * c2[2] + d[2] * m;
+      hemN[o] = tx; hemN[o + 1] = ty; hemN[o + 2] = tz;
+      jump = Math.max(jump, Math.hypot(tx - hemT[o], ty - hemT[o + 1], tz - hemT[o + 2]));
+    }
+    if (reset || jump > HEM.teleport) { hemP.set(hemN); hemT.set(hemN); hemVel.fill(0); }
+    if (dt > 0) hemSpring(dt);
+    let busy = 0;
+    for (let k = 0; k < nh; k++) {
+      const h = hem[hemR[k]], o = k * 3;
+      for (let q = 0; q < 3; q++) {
+        const t = hemN[o + q];
+        if (dt > 0) {                                  // the spring follows the target as it moved over this frame (a straight line)
+          const r = (t - hemT[o + q]) / dt, yp = -h.k * r, x0 = hemP[o + q] - hemT[o + q] - yp, w0 = hemVel[o + q] - r;
+          hemP[o + q] = t + yp + h.a * x0 + h.b * w0; hemVel[o + q] = r + h.c * x0 + h.d * w0;
+        } else hemP[o + q] += t - hemT[o + q];         // no time passed: it keeps its lag
+      }
+      let ex = hemP[o] - hemN[o], ey = hemP[o + 1] - hemN[o + 1], ez = hemP[o + 2] - hemN[o + 2];
+      const l = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (l > h.lag) { const s = h.lag / l; ex *= s; ey *= s; ez *= s; for (let q = 0; q < 3; q++) hemVel[o + q] *= s; }
+      busy = Math.max(busy, Math.min(l, h.lag) / HEM.rest.e, Math.hypot(hemVel[o], hemVel[o + 1], hemVel[o + 2]) / HEM.rest.v);
+      hemP[o] = hemN[o] + ex; hemP[o + 1] = hemN[o + 1] + ey; hemP[o + 2] = hemN[o + 2] + ez;
+    }
+    settled = busy < 1;
+    if (settled) { hemP.set(hemN); hemVel.fill(0); }
+    hemT.set(hemN);
+    for (let k = 0; k < nh; k++) {                     // back to the world
+      const i = hemV[k] * 3, o = k * 3, x = hemP[o], y = hemP[o + 1], z = hemP[o + 2];
+      X[i] = S[i] = pe[12] + c0[0] * x + c1[0] * y + c2[0] * z;
+      X[i + 1] = S[i + 1] = pe[13] + c0[1] * x + c1[1] * y + c2[1] * z;
+      X[i + 2] = S[i + 2] = pe[14] + c0[2] * x + c1[2] * y + c2[2] * z;
+    }
+  }
+  const tick = dt => { pending = Math.min(HEM.maxDt, pending + Math.max(0, dt)); };
   let first = true;
   function update(force) {
+    const dt = pending; pending = 0;
     let same = force !== true && !first;
     for (let b = 0; b < watch.length; b++) {
       const el = watch[b].matrixWorld.elements;
       for (let k = 0; k < 16; k++) if (key[b * 16 + k] !== el[k]) { same = false; key[b * 16 + k] = el[k]; }
     }
-    if (same) return;
+    if (same && (settled || !(dt > 0))) return;
+    const reset = first || force === true;
     first = false;
     for (let k = 0; k < bi.length; k++) M[k].multiplyMatrices(skeleton.bones[bi[k]].matrixWorld, skeleton.boneInverses[bi[k]]);
     for (let i = 0; i < nv; i++) {
@@ -515,6 +595,7 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
       }
       X[i * 3] = S[i * 3] = x; X[i * 3 + 1] = S[i * 3 + 1] = y; X[i * 3 + 2] = S[i * 3 + 2] = z;
     }
+    if (nh) weigh(dt, reset);
     for (const c of caps) {
       c.a.setFromMatrixPosition(skeleton.bones[c.l.bone].matrixWorld); c.b.setFromMatrixPosition(skeleton.bones[c.l.end].matrixWorld);
       c.ab.subVectors(c.b, c.a); c.len2 = c.ab.lengthSq(); c.c.addVectors(c.a, c.b).multiplyScalar(0.5);
@@ -567,7 +648,7 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
     }
     nrm.needsUpdate = true;
   }
-  return { update };
+  return { update, tick };
 }
 
 // Which body vertices the shorts cover (for tests).
