@@ -71,6 +71,10 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D19 | The text size setting is a new preference `textSize`: normal 1, large 1.2, larger 1.4. | Browser zoom covers 200 percent for some players; this gives a setting that also scales the 3D-overlay UI without zooming the canvas. |
 | D20 | With no WebGL the page shows a plain message with a Reload button and stops. | `main.js` today builds the renderer without a guard (line 98) and the page stays blank. Keeping the rest of the game alive without WebGL is not worth the lines. |
 | D21 | Priced items are listed only when `capabilities.wallet` is true. Before step 5 only free items exist in Customize. | No locked item without a way to unlock it. |
+| D22 | The mode selector is on every tab (a radio list from 1366 wide, a segmented control at 844) and the selected mode is not remembered between visits: a cold start is always Practice. `cage-rivals.gym.v1` keeps only `friendsOpen`. | A menu on the other tabs, or a remembered Private Room, made a Practice match 3 clicks away from every tab but the Gym, and made the cold-start Enter open a hub instead of a fight. |
+| D23 | The left rail is one bottom-anchored stack: mode selector, one reserved row (the Room chip, else Match options, else empty), the line that says what FIGHT does, FIGHT. The stack is the same on every tab, so FIGHT never moves. | No layout shift when the tab or the mode changes (7.2). |
+| D24 | On a touch screen (no hover) the first tap on an item card previews it and shows the card's action ("Equip" or "Buy, 300 Cage Cash"); the action is the second tap. | The brief asks for hover preview, which touch does not have; without this a player could never see a Locked item on the fighter before paying for it. |
+| D25 | A party guest is moved into the host's room by itself only while the guest's page is on a landing with no dialog open. In a fight, the tour, a purchase or any dialog the guest's slot shows "Kai started a room" with a Join button instead. | A screen that changes by itself can hit a player in the middle of a purchase, a name edit or a fight. |
 
 ### 1.4 Deviations forced by the environment
 
@@ -104,19 +108,19 @@ These are facts about the code as it is. Each one shaped a decision above.
 
 ### 2.1 How to read them
 
-Each frame is the whole viewport, drawn on a grid of 96 columns. Row height differs per size, so the frames show proportions, not pixels. The tables under each size give the real measurements. The sizes are:
+Each frame is the whole viewport on a grid of 96 columns. The frames are schematic, not to scale: a drawn button is far wider than a real one, the fighter is drawn at about a third of its real height so the labels fit, and `CC` and `[x] 300 CC` stand for the full words ("Cage Cash 1,250" at 1366 px and up, "Costs 300 Cage Cash." on a Locked card, 7.5). The numbers in 2.2 and the fit check in 2.4 are what count. The sizes are:
 
 - 1920x1080 (desktop)
 - 1366x768 (small laptop)
 - 844 wide by 390 tall: a 390x844 phone held in landscape. This is the width and height the page sees, so `max-height: 560px` rules (the existing short-screen rule in `home.css`) apply.
 
-Legend: `[ ]` is a button or chip, `[Gym]` is the active tab, `(2)` is a count badge, `##` is a colour swatch, `*` and `o` are presence dots (always next to a word), `CC` is Cage Cash, `[x]` is a locked item, `v` is a menu arrow. The fighter silhouette is the 3D fighter drawn on the shared canvas; everything else is DOM over it. The top bar, the rail and the panels never change size when data arrives (see 7.2).
+Legend: `[ ]` is a button or chip, `[Gym]` is the active tab, `(2)` is a count badge, `##` is a colour swatch, `*` and `o` are presence dots (always next to a word), `CC` is Cage Cash, `[x]` is a locked item, `v` is a menu arrow, `[...]` is a menu button, `[Taunt]` is the keyboard and touch way to taunt. The fighter silhouette is the 3D fighter drawn on the shared canvas; everything else is DOM over it. The top bar, the rail and the panels never change size when data arrives (see 7.2).
 
 Three things hold on every frame:
 
-1. The FIGHT button is bottom left on every tab. The mode line above it is a compact selector on every tab except Gym, where it is an expanded two-row radio list.
+1. FIGHT is bottom left on every tab, at the foot of one fixed stack: the mode selector (a radio list, or a segmented control at 844 wide), a reserved row for Match options or the Room chip, the line that says what FIGHT does, then FIGHT. The stack is the same on every tab, so FIGHT never moves.
 2. The friends panel is a right-hand panel on the Gym tab. On the Social tab the same data fills the main area instead, so the panel is not drawn twice.
-3. The party slots sit under the fighter on the Gym and Social tabs.
+3. The party slots sit under the fighter on the Gym tab, and on the Social tab too, except at 844 wide where they are the first row of the Social panel.
 
 ### 2.2 Layout metrics
 
@@ -124,16 +128,21 @@ Three things hold on every frame:
 |---|---|---|---|
 | Top bar height | 56 px | 48 px | 44 px |
 | Wordmark | shown | shown | hidden |
-| Tabs | text, 15 px | text, 15 px | text, 13 px; the strip scrolls sideways inside itself if it must |
+| Tabs | text, 15 px | text, 15 px | text, 13 px; the strip scrolls sideways inside itself if it must, the active tab is scrolled into view, and a half-visible tab at the edge shows there is more |
+| Wallet label | "Cage Cash 1,250" | "Cage Cash 1,250" | "CC 1,250" (the Shop header and the buy dialog spell out Cage Cash) |
 | Right cluster | wallet, profile chip, gear, status word and dot | same | same; the long status text ("Local test mode: ...") is dropped, the word and dot stay |
 | FIGHT button | 280 x 72 px | 280 x 64 px | 220 x 52 px |
-| Mode selector (Gym tab) | two rows, 44 px each | two rows, 44 px each | one compact button (opens a list) |
+| Mode selector (every tab) | radio list, 44 px rows | radio list, 44 px rows | segmented control, 44 px high, 220 px wide; a radio list instead when the labels do not fit at the chosen text size |
+| Rail stack, bottom to top | FIGHT 72, line 24, reserved row 44, selector 88 | 64, 24, 44, 88 | 52, 40, 44, 44 (selector 132 for three rows at larger text) |
 | Friends panel | 320 px wide, right, full height under the bar | 300 px | drawer, 300 px, slides over the 3D view; closed by default |
-| Collapsed friends | 56 px rail with count badge | same | a 44 px tab at the right edge |
-| Party slots | two 200 x 72 px cards | two 180 x 64 px cards | two 120 x 40 px chips |
+| Collapsed friends | a 120 x 72 px handle under the top bar at the right edge, with the words "Friends", "3 online" and "2 requests" | same | same |
+| Party slots | two 200 x 72 px cards | two 180 x 64 px cards | two chips, 120 x 44 px (on the Social tab they are the first row of the panel) |
 | Customize grid | 3 columns of 140 px cards | 3 columns of 120 px | 3 columns of 104 px |
+| Customize and Shop panel width | 476 px | 416 px | 352 px |
+| Career and Social panel width | 640 px | 560 px | 400 px |
+| Customize categories | vertical list at the left, above the rail | same | a strip of four buttons on top of the grid: a left list (204 px) plus the rail (212 px) is taller than the 346 px under the bar |
 | Page scroll | none | none | none (regions scroll inside themselves) |
-| 3D camera | fighter fills about 67 percent of the view height | same | same, with the view offset so the fighter sits in the free middle |
+| 3D camera | fighter fills 67 percent of the view height on Gym and Social, 60 percent on Career, 80 percent on Shop and Customize Body (6.2) | same | same, with the view offset so the fighter sits in the free middle (2.4) |
 
 Portrait phones (390x844 as held normally) are not wireframed, as the brief asked for landscape. Rule for them: one column, the fighter on top (45 percent of the height), the active tab's content below as a scrolling sheet, FIGHT pinned to the bottom edge at full width, the friends panel a full-height sheet. The horizontal-scroll check in step 1 runs at 390x844 as well as at 844x390.
 
@@ -144,21 +153,22 @@ Portrait phones (390x844 as held normally) are not wireframed, as the brief aske
 ```text
 Gym tab, friends panel collapsed
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS [Gym]  Customize  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS [Gym] Customize Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ] [ mirror ]                         +----------+ |
-|                                                                                   | Friends  | |
-|                                        .-.                                        | 3 online | |
-|  lockers                              ( o )                                       | [<] (2)  | |
-|  |=|=|=|                             __|#|__                    +=ring corner=+   +----------+ |
-|                                     /  |#|  \                                                  |
-|               |                        |#|                                                     |
-|              (#)                      /| |\                                                    |
-|              (#)                     / | | \                                                   |
-|           heavy bag                    / \                                                     |
-|                                       _/ \_                                                    |
-|                                  Kai (click: taunt)                                            |
+|                          [ mirror ] [ mirror ] [ mirror ]                      +------------+  |
+|                                                                                | Friends    |  |
+|                                                                                | 3 online   |  |
+|  lockers                                .-.                                    | 2 requests |  |
+|  |=|=|=|                               ( o )                 +=ring corner=+   +------------+  |
+|                                       __|#|__                                                  |
+|              |                        / |#| \                                                  |
+|             (#)                         |#|                                                    |
+|             (#)                        /| |\                                                   |
+|          heavy bag                    / | | \                                                  |
+|                                         / \                                                    |
+|                                        _/ \_                                                   |
 |                                                                                                |
+|                                  Kai  [Taunt]  (click the fighter: taunt)                      |
 |                                                                                                |
 |                                                                                                |
 |                                                                                                |
@@ -166,6 +176,8 @@ Gym tab, friends panel collapsed
 | | (*) Practice vs CPU  |                                                                       |
 | | ( ) Private Room     |                                                                       |
 | +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
 | +----------------------+                                                                       |
 | |                      |   +------------------+ +------------------+                           |
 | |        FIGHT         |   | Kai (you)  ready | | [+ Invite]       |                           |
@@ -175,263 +187,33 @@ Gym tab, friends panel collapsed
 ```
 
 ```text
-Gym tab, friends panel open
+Gym tab, friends panel open (a party of two)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS [Gym]  Customize  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS [Gym] Customize Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ]               +- Friends -----------------[>]-+ |
-|                                            +=ring corner=+   | [Add by name.......][Add]     | |
-|                         .-.                .-.               | Requests (2)  [v]             | |
-|  lockers               ( o )              ( o )              | * Rook  In lobby              | |
-|  |=|=|=|              __|#|__            __|#|__             |   [Join][Block][Report]       | |
-|                      /  |#|  \          /  |#|  \            | * Mara  Online                | |
-|               |         |#|                |#|               |   [Invite][Block][Report]     | |
-|              (#)       /| |\              /| |\              | o Dex   Away                  | |
-|              (#)      / | | \            / | | \             |   [Invite][Block][Report]     | |
-|           heavy bag     / \                / \               |   Juno  Offline               | |
-|                        _/ \_              _/ \_              |   [Block][Report]             | |
-|                   Kai (click: taunt)    Rook (party)         |                               | |
-|                                                              |                               | |
-|                                                              |                               | |
-|                                                              |                               | |
-|                                                              |                               | |
-| +- Mode ---------------+                                     |                               | |
-| | (*) Practice vs CPU  |                                     |                               | |
-| | ( ) Private Room     |                                     |                               | |
-| +----------------------+                                     |                               | |
-| +----------------------+                                     |                               | |
-| |                      |   +------------+ +------------+     |                               | |
-| |        FIGHT         |   | Kai  ready | | Rook ready |     |                               | |
-| |                      |   +------------+ +------------+     |                               | |
-| +----------------------+                                     +-------------------------------+ |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Customize (camera pushed in; hover or focus previews, click or Enter equips)
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  [Customize]  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-| +- Category -----------+                     +- Shorts --------------------------------------+ |
-| |    Body              |         .-.         | +-----------+ +-----------+ +-----------+     | |
-| |    Skin              |        ( o )        | |## Red     | |## Blue    | |## Black   |     | |
-| | [> Shorts]           |       __|#|__       | |Equipped   | |Owned      | |Owned      |     | |
-| |    Gloves            |      /  |#|  \      | +-----------+ +-----------+ +-----------+     | |
-| |  (no Hair category)  |         |#|         | +-----------+ +-----------+ +-----------+     | |
-| |                      |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
-| +----------------------+       / | | \       | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
-|                                  / \         | +-----------+ +-----------+ +-----------+     | |
-|                                 _/ \_        | +-----------+                                 | |
-|                            preview: Gold     | |## Purple  |                                | |
-|                                              | |[x] 300 CC |                                | |
-|                                              | +-----------+                                 | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|  Mode: Practice v                            |                                               | |
-| +----------------------+                     |                                               | |
-| |                      |                     |                                               | |
-| |        FIGHT         |                     |                                               | |
-| |                      |                     +-----------------------------------------------+ |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Shop (fixed catalog; Owned and priced cards)
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  [Shop]  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | [All]  Skin  Shorts  Gloves                           | |
-|                    .-.               |                                                       | |
-|                   ( o )              | +---------------+ +---------------+ +---------------+ | |
-|                  __|#|__             | | ## Gold       | | ## Green      | | ## Gold       | | |
-|                 /  |#|  \            | | shorts        | | shorts        | | gloves        | | |
-|                    |#|               | | 300 CC        | | 300 CC        | | 250 CC        | | |
-|                   /| |\              | +---------------+ +---------------+ +---------------+ | |
-|                  / | | \             | +---------------+ +---------------+ +---------------+ | |
-|                    / \               | | ## Blue       | | ## Purple     | | ## Red        | | |
-|                   _/ \_              | | gloves        | | gloves        | | shorts        | | |
-|                                      | | Owned         | | 250 CC        | | Equipped      | | |
-|                                      | +---------------+ +---------------+ +---------------+ | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +----------------------+             |                                                       | |
-| |                      |             |                                                       | |
-| |        FIGHT         |             |                                                       | |
-| |                      |             +-------------------------------------------------------+ |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Shop, purchase confirm open (focus starts on Cancel; Escape closes)
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  [Shop]  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | (catalog dimmed behind the dialog)                    | |
-|                    .-.               |                                                       | |
-|                   ( o )              |                                                       | |
-|                  __|#|__             |                                                       | |
-|                 /  |#|  \            |                                                       | |
-|                    |#|               |                                                       | |
-|                   /| |\              |     +- Buy Gold shorts? -----------------------+      | |
-|                  / | | \             |     |                                          |      | |
-|                    / \               |     |  Price             300 CC                |      | |
-|                   _/ \_              |     |  Balance now      1,250 CC               |      | |
-|                                      |     |  Balance after      950 CC               |      | |
-|                                      |     |                                          |      | |
-|                                      |     |                                          |      | |
-|                                      |     |  [ Cancel ]                [ Buy ]       |      | |
-|                                      |     +------------------------------------------+      | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +----------------------+             |                                                       | |
-| |                      |             |                                                       | |
-| |        FIGHT         |             |                                                       | |
-| |                      |             +-------------------------------------------------------+ |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Career (record by mode and match history; no rank row until a rank exists)
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  Shop  [Career]  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                                    +- Career ------------------------------------------------+ |
-|                                    | Record 5-1-0   Practice 4-1-0   Private 1-0-0           | |
-|                                    | Cage Cash earned 650                                    | |
-|                 .-.                |                                                         | |
-|                (o o)               | Recent fights                                           | |
-|                /|#|\               | Win   vs CPU   KO, round 2, 0:41                        | |
-|                 |#|                | Win   vs Rook  Decision                                 | |
-|                _/ \_               | Loss  vs CPU   TKO, round 1, 0:55                       | |
-|                                    | Win   vs CPU   Decision                                 | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|  Mode: Practice v                  |                                                         | |
-| +----------------------+           |                                                         | |
-| |                      |           |                                                         | |
-| |        FIGHT         |           |                                                         | |
-| |                      |           +---------------------------------------------------------+ |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Social (full friends manager; same data as the panel; party slots below the fighter)
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  Shop  Career  [Social(2)]  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                                  +- Friends -------------------------------------------------+ |
-|                  .-.             | [Add by name..............] [Add]                         | |
-|                 ( o )            | Requests (2): Rook  [Accept] [Decline]                    | |
-|                __|#|__           |                                                           | |
-|               /  |#|  \          | * Rook  In lobby      [Join] [Block] [Report]             | |
-|                  |#|             |                                                           | |
-|                 /| |\            | * Mara  Online        [Invite] [Block] [Report]           | |
-|                / | | \           |                                                           | |
-|                  / \             | o Dex   Away          [Invite] [Block] [Report]           | |
-|                 _/ \_            |                                                           | |
-|                                  |   Juno  Offline       [Remove] [Block] [Report]           | |
-|                                  |                                                           | |
-|    +---------------------+       |                                                           | |
-|    | 1 Kai (you)  ready  |       |                                                           | |
-|    +---------------------+       |                                                           | |
-|    +---------------------+       |                                                           | |
-|    | 2 Rook        ready |       |                                                           | |
-|    +---------------------+       |                                                           | |
-|                                  |                                                           | |
-|  Mode: Practice v                |                                                           | |
-| +----------------------+         |                                                           | |
-| |                      |         |                                                           | |
-| |        FIGHT         |         |                                                           | |
-| |                      |         +-----------------------------------------------------------+ |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-#### 1366x768
-
-```text
-Gym tab, friends panel collapsed
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS [Gym]  Customize  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ] [ mirror ]                         +----------+ |
-|                                                                                   | Friends  | |
-|                                        .-.                                        | 3 online | |
-|  lockers                              ( o )                                       | [<] (2)  | |
-|  |=|=|=|                             __|#|__                    +=ring corner=+   +----------+ |
-|                                     /  |#|  \                                                  |
-|               |                        |#|                                                     |
-|              (#)                      /| |\                                                    |
-|              (#)                     / | | \                                                   |
-|           heavy bag                    / \                                                     |
-|                                       _/ \_                                                    |
-|                                  Kai (click: taunt)                                            |
-|                                                                                                |
-|                                                                                                |
-|                                                                                                |
-|                                                                                                |
-| +- Mode ---------------+                                                                       |
-| | (*) Practice vs CPU  |                                                                       |
-| | ( ) Private Room     |                                                                       |
-| +----------------------+                                                                       |
-| +----------------------+                                                                       |
-| |                      |   +------------------+ +------------------+                           |
-| |        FIGHT         |   | Kai (you)  ready | | [+ Invite]       |                           |
-| |                      |   +------------------+ +------------------+                           |
-| +----------------------+                                                                       |
-+------------------------------------------------------------------------------------------------+
-```
-
-```text
-Gym tab, friends panel open
-+------------------------------------------------------------------------------------------------+
-| CAGE RIVALS [Gym]  Customize  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
-|------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ]             +- Friends -------------------[>]-+ |
-|                                          +=ring corner=+   | [Add by name.......][Add]       | |
-|                         .-.                .-.             | Requests (2)  [v]               | |
-|  lockers               ( o )              ( o )            | * Rook  In lobby                | |
-|  |=|=|=|              __|#|__            __|#|__           |   [Join][Block][Report]         | |
-|                      /  |#|  \          /  |#|  \          | * Mara  Online                  | |
-|               |         |#|                |#|             |   [Invite][Block][Report]       | |
-|              (#)       /| |\              /| |\            | o Dex   Away                    | |
-|              (#)      / | | \            / | | \           |   [Invite][Block][Report]       | |
-|           heavy bag     / \                / \             |   Juno  Offline                 | |
-|                        _/ \_              _/ \_            |   [Block][Report]               | |
-|                   Kai (click: taunt)    Rook (party)       |                                 | |
+|                        [ mirror ] [ mirror ]               +- Friends: on this device ---[>]-+ |
+|                                                            | [Add by name.......] [Add]      | |
+|                                  +=ring corner=+           | Requests (2)  [v]               | |
+|  lockers                 .-.               .-.             |                                 | |
+|  |=|=|=|                ( o )             ( o )            | * Mara  Online                  | |
+|                        __|#|__           __|#|__           |   [Invite] [...]                | |
+|                        / |#| \           / |#| \           |                                 | |
+|                          |#|               |#|             | * Rook  Online                  | |
+|                         /| |\             /| |\            |   In your party   [...]         | |
+|                        / | | \           / | | \           |                                 | |
+|                          / \               / \             | * Sam   In lobby                | |
+|                         _/ \_             _/ \_            |   [Join] [...]                  | |
 |                                                            |                                 | |
+|                      Kai  [Taunt]       Rook (party)       | o Dex   Away                    | |
+|                                                            |   [Invite] [...]                | |
 |                                                            |                                 | |
-|                                                            |                                 | |
-|                                                            |                                 | |
-| +- Mode ---------------+                                   |                                 | |
+|                                                            |   Juno  Offline                 | |
+| +- Mode ---------------+                                   |   [...]                         | |
 | | (*) Practice vs CPU  |                                   |                                 | |
 | | ( ) Private Room     |                                   |                                 | |
 | +----------------------+                                   |                                 | |
+|  [Match options]                                           |                                 | |
+|  Practice: you vs CPU                                      |                                 | |
 | +----------------------+                                   |                                 | |
 | |                      |   +------------+ +------------+   |                                 | |
 | |        FIGHT         |   | Kai  ready | | Rook ready |   |                                 | |
@@ -441,67 +223,73 @@ Gym tab, friends panel open
 ```
 
 ```text
-Customize (camera pushed in; hover or focus previews, click or Enter equips)
+Customize (the camera pushes in; hover or focus previews, click or Enter equips; on touch the first tap previews)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  [Customize]  Shop  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym [Customize] Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-| +- Category -----------+                     +- Shorts --------------------------------------+ |
-| |    Body              |         .-.         | +-----------+ +-----------+ +-----------+     | |
-| |    Skin              |        ( o )        | |## Red     | |## Blue    | |## Black   |     | |
-| | [> Shorts]           |       __|#|__       | |Equipped   | |Owned      | |Owned      |     | |
-| |    Gloves            |      /  |#|  \      | +-----------+ +-----------+ +-----------+     | |
-| |  (no Hair category)  |         |#|         | +-----------+ +-----------+ +-----------+     | |
-| |                      |        /| |\        | |## White   | |## Gold    | |## Green   |     | |
-| +----------------------+       / | | \       | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
-|                                  / \         | +-----------+ +-----------+ +-----------+     | |
-|                                 _/ \_        | +-----------+                                 | |
-|                            preview: Gold     | |## Purple  |                                | |
-|                                              | |[x] 300 CC |                                | |
-|                                              | +-----------+                                 | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|                                              |                                               | |
-|  Mode: Practice v                            |                                               | |
-| +----------------------+                     |                                               | |
-| |                      |                     |                                               | |
-| |        FIGHT         |                     |                                               | |
-| |                      |                     +-----------------------------------------------+ |
+| +- Category -----------+                           +- Shorts --------------------------------+ |
+| |  Body                |                           | +-----------+ +-----------+ +-----------+ |
+| | [> Shorts]           |                           | |## Red     | |## Blue    | |## Black   | |
+| |  Skin                |          .-.              | |Equipped * | |Owned      | |Owned      | |
+| |  Gloves              |         ( o )             | +-----------+ +-----------+ +-----------+ |
+| +----------------------+        __|#|__            | +-----------+ +-----------+ +-----------+ |
+|                                 / |#| \            | |## White   | |## Gold    | |## Green   | |
+|                                   |#|              | |Owned      | |[x] 300 CC | |[x] 300 CC | |
+|                                  /| |\             | +-----------+ +-----------+ +-----------+ |
+|                                 / | | \            | +-----------+                           | |
+|                                   / \              | |## Purple  |                           | |
+|                                  _/ \_             | |[x] 300 CC |                           | |
+|                                                    | +-----------+                           | |
+|                            Previewing: Gold shorts |                                         | |
+|                                                    |                                         | |
+|                                                    |                                         | |
+|                                                    +-----------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
 | +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Shop (fixed catalog; Owned and priced cards)
+Shop (fixed catalog; Owned, Equipped and priced cards)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  [Shop]  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize [Shop] Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | [All]  Skin  Shorts  Gloves                           | |
-|                    .-.               |                                                       | |
-|                   ( o )              | +---------------+ +---------------+ +---------------+ | |
-|                  __|#|__             | | ## Gold       | | ## Green      | | ## Gold       | | |
-|                 /  |#|  \            | | shorts        | | shorts        | | gloves        | | |
-|                    |#|               | | 300 CC        | | 300 CC        | | 250 CC        | | |
-|                   /| |\              | +---------------+ +---------------+ +---------------+ | |
-|                  / | | \             | +---------------+ +---------------+ +---------------+ | |
-|                    / \               | | ## Blue       | | ## Purple     | | ## Red        | | |
-|                   _/ \_              | | gloves        | | gloves        | | shorts        | | |
-|                                      | | Owned         | | 250 CC        | | Equipped      | | |
-|                                      | +---------------+ +---------------+ +---------------+ | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +----------------------+             |                                                       | |
-| |                      |             |                                                       | |
-| |        FIGHT         |             |                                                       | |
-| |                      |             +-------------------------------------------------------+ |
+|                                        +- Shop ----------------------------------------------+ |
+|                                        | [All]  Skin  Shorts  Gloves                         | |
+|                                        |                                                     | |
+|                     .-.                | +--------------+ +--------------+ +--------------+  | |
+|                    ( o )               | |## Gold       | |## Green      | |## Gold       |  | |
+|                   __|#|__              | |shorts        | |shorts        | |gloves        |  | |
+|                   / |#| \              | |[x] 300 CC    | |[x] 300 CC    | |[x] 250 CC    |  | |
+|                     |#|                | +--------------+ +--------------+ +--------------+  | |
+|                    /| |\               | +--------------+ +--------------+ +--------------+  | |
+|                   / | | \              | |## Blue       | |## Purple     | |## Red        |  | |
+|                     / \                | |gloves        | |gloves        | |shorts        |  | |
+|                    _/ \_               | |Owned         | |[x] 250 CC    | |Equipped *    |  | |
+|                                        | +--------------+ +--------------+ +--------------+  | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        +-----------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
 | +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
@@ -509,32 +297,35 @@ Shop (fixed catalog; Owned and priced cards)
 ```text
 Shop, purchase confirm open (focus starts on Cancel; Escape closes)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  [Shop]  Career  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize [Shop] Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | (catalog dimmed behind the dialog)                    | |
-|                    .-.               |                                                       | |
-|                   ( o )              |                                                       | |
-|                  __|#|__             |                                                       | |
-|                 /  |#|  \            |                                                       | |
-|                    |#|               |                                                       | |
-|                   /| |\              |     +- Buy Gold shorts? -----------------------+      | |
-|                  / | | \             |     |                                          |      | |
-|                    / \               |     |  Price             300 CC                |      | |
-|                   _/ \_              |     |  Balance now      1,250 CC               |      | |
-|                                      |     |  Balance after      950 CC               |      | |
-|                                      |     |                                          |      | |
-|                                      |     |                                          |      | |
-|                                      |     |  [ Cancel ]                [ Buy ]       |      | |
-|                                      |     +------------------------------------------+      | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +----------------------+             |                                                       | |
-| |                      |             |                                                       | |
-| |        FIGHT         |             |                                                       | |
-| |                      |             +-------------------------------------------------------+ |
+|                                        +- Shop ----------------------------------------------+ |
+|                                        | [All]  Skin  Shorts  Gloves                         | |
+|                                        |                                                     | |
+|                     .-.                | (catalog dimmed behind the dialog)                  | |
+|                    ( o )               |                                                     | |
+|                   __|#|__              |     +- Buy Gold shorts? -------------------------+  | |
+|                   / |#| \              |     |                                            |  | |
+|                     |#|                |     |  Price             300 CC                  |  | |
+|                    /| |\               |     |  Balance now     1,250 CC                  |  | |
+|                   / | | \              |     |  Balance after     950 CC                  |  | |
+|                     / \                |     |                                            |  | |
+|                    _/ \_               |     |  [ Cancel ]               [ Buy ]          |  | |
+|                                        |     |                                            |  | |
+|                                        |     +--------------------------------------------+  | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        +-----------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
 | +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
@@ -542,7 +333,7 @@ Shop, purchase confirm open (focus starts on Cancel; Escape closes)
 ```text
 Career (record by mode and match history; no rank row until a rank exists)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  Shop  [Career]  Social(2)  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize Shop [Career] Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
 |                                    +- Career ------------------------------------------------+ |
 |                                    | Record 5-1-0   Practice 4-1-0   Private 1-0-0           | |
@@ -560,248 +351,532 @@ Career (record by mode and match history; no rank row until a rank exists)
 |                                    |                                                         | |
 |                                    |                                                         | |
 |                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|                                    |                                                         | |
-|  Mode: Practice v                  |                                                         | |
-| +----------------------+           |                                                         | |
-| |                      |           |                                                         | |
-| |        FIGHT         |           |                                                         | |
-| |                      |           +---------------------------------------------------------+ |
+|                                    +---------------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
 | +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Social (full friends manager; same data as the panel; party slots below the fighter)
+Social (full friends manager, every action visible; party slots under the fighter)
 +------------------------------------------------------------------------------------------------+
-| CAGE RIVALS Gym  Customize  Shop  Career  [Social(2)]  CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize Shop Career Social(2)      CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                  +- Friends -------------------------------------------------+ |
-|                  .-.             | [Add by name..............] [Add]                         | |
-|                 ( o )            | Requests (2): Rook  [Accept] [Decline]                    | |
-|                __|#|__           |                                                           | |
-|               /  |#|  \          | * Rook  In lobby      [Join] [Block] [Report]             | |
-|                  |#|             |                                                           | |
-|                 /| |\            | * Mara  Online        [Invite] [Block] [Report]           | |
-|                / | | \           |                                                           | |
-|                  / \             | o Dex   Away          [Invite] [Block] [Report]           | |
-|                 _/ \_            |                                                           | |
-|                                  |   Juno  Offline       [Remove] [Block] [Report]           | |
-|                                  |                                                           | |
-|    +---------------------+       |                                                           | |
-|    | 1 Kai (you)  ready  |       |                                                           | |
-|    +---------------------+       |                                                           | |
-|    +---------------------+       |                                                           | |
-|    | 2 Rook        ready |       |                                                           | |
-|    +---------------------+       |                                                           | |
-|                                  |                                                           | |
-|  Mode: Practice v                |                                                           | |
-| +----------------------+         |                                                           | |
-| |                      |         |                                                           | |
-| |        FIGHT         |         |                                                           | |
-| |                      |         +-----------------------------------------------------------+ |
+|             .-.              +- Friends: on this device -------------------------------------+ |
+|            ( o )             | [Add by name..............] [Add]                             | |
+|           __|#|__            |                                                               | |
+|           / |#| \            | Requests (2)                                                  | |
+|             |#|              |  Nova  [Accept] [Decline] [Block]                             | |
+|            /| |\             |  Pike  [Accept] [Decline] [Block]                             | |
+|           / | | \            |                                                               | |
+|             / \              | Sent                                                          | |
+|            _/ \_             |  Tess  waiting  [Cancel]                                      | |
+|         Kai  [Taunt]         |                                                               | |
+|   +----------------------+   | Friends                                                       | |
+|   | 1 Kai (you)  ready   |   |  * Sam   In lobby  [Join]   [Remove] [Block] [Report]         | |
+|   +----------------------+   |  * Rook  Online    In your party [Remove] [Block] [Report]    | |
+|   +----------------------+   |  * Mara  Online    [Invite] [Remove] [Block] [Report]         | |
+|   | 2 Rook  ready [Kick] |   |  o Dex   Away      [Invite] [Remove] [Block] [Report]         | |
+|   +----------------------+   |    Juno  Offline    [Remove] [Block] [Report]                 | |
+|    [Leave party]             |                                                               | |
+| +- Mode ---------------+     | Blocked                                                       | |
+| | (*) Practice vs CPU  |     |  Vex  [Unblock]                                               | |
+| | ( ) Private Room     |     |                                                               | |
+| +----------------------+     |                                                               | |
+|  [Match options]             |                                                               | |
+|  Practice: you vs CPU        |                                                               | |
+| +----------------------+     |                                                               | |
+| |                      |     |                                                               | |
+| |        FIGHT         |     |                                                               | |
+| |                      |     +---------------------------------------------------------------+ |
 | +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
-#### 844 wide by 390 tall (a 390x844 phone held in landscape)
+
+#### 1366x768
+
+The same frames as 1920x1080: only the pixel values in 2.2 and the fit check in 2.4 differ.
 
 ```text
 Gym tab, friends panel collapsed
 +------------------------------------------------------------------------------------------------+
-| [Gym]  Customize  Shop  Career  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS [Gym] Customize Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ] [ mirror ]                         +----------+ |
-|                                      .-.                                          | Friends  | |
-|                                     (o o)                                         | 3 online | |
-|  lockers                            /|#|\                                         | [<] (2)  | |
-|  |=|=|=|                             |#|                        +=ring corner=+   +----------+ |
-|                                     _/ \_                                                      |
-|               |                  Kai (click: taunt)                                            |
-|              (#)                                                                               |
-|              (#)                                                                               |
-|           heavy bag                                                                            |
+|                          [ mirror ] [ mirror ] [ mirror ]                      +------------+  |
+|                                                                                | Friends    |  |
+|                                                                                | 3 online   |  |
+|  lockers                                .-.                                    | 2 requests |  |
+|  |=|=|=|                               ( o )                 +=ring corner=+   +------------+  |
+|                                       __|#|__                                                  |
+|              |                        / |#| \                                                  |
+|             (#)                         |#|                                                    |
+|             (#)                        /| |\                                                   |
+|          heavy bag                    / | | \                                                  |
+|                                         / \                                                    |
+|                                        _/ \_                                                   |
+|                                                                                                |
+|                                  Kai  [Taunt]  (click the fighter: taunt)                      |
 |                                                                                                |
 |                                                                                                |
 |                                                                                                |
-|                                                                                                |
-|                                                                                                |
-|  Mode: Practice v                                                                              |
-| +--------------------+   +------------------+ +------------------+                             |
-| |                    |   | Kai (you)  ready | | [+ Invite]       |                             |
-| |       FIGHT        |   +------------------+ +------------------+                             |
-| +--------------------+                                                                         |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |   +------------------+ +------------------+                           |
+| |        FIGHT         |   | Kai (you)  ready | | [+ Invite]       |                           |
+| |                      |   +------------------+ +------------------+                           |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Gym tab, friends panel open
+Gym tab, friends panel open (a party of two)
 +------------------------------------------------------------------------------------------------+
-| [Gym]  Customize  Shop  Career  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS [Gym] Customize Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                          [ mirror ] [ mirror ]          +- Friends ----------------------[>]-+ |
-|                       .-.                .-.            | [Add by name.......][Add]          | |
-|                      (o o)              (o o)           | Requests (2)  [v]                  | |
-|                      /|#|\              /|#|\           | * Rook  In lobby                   | |
-|                       |#|                |#|            |   [Join][Block][Report]            | |
-|                      _/ \_              _/ \_           | * Mara  Online                     | |
-|                   Kai (click: taunt)    Rook (party)    |   [Invite][Block][Report]          | |
-|                                                         | o Dex   Away                       | |
-|                                                         |   [Invite][Block][Report]          | |
-|                                                         |   Juno  Offline                    | |
-|                                                         |   [Block][Report]                  | |
-|                                                         |                                    | |
-|                                                         |                                    | |
-|                                                         |                                    | |
-|                                                         |                                    | |
-|  Mode: Practice v                                       |                                    | |
-| +--------------------+   +------------+ +------------+  |                                    | |
-| |                    |   | Kai  ready | | Rook ready |  |                                    | |
-| |       FIGHT        |   +------------+ +------------+  |                                    | |
-| +--------------------+                                  +------------------------------------+ |
+|                        [ mirror ] [ mirror ]               +- Friends: on this device ---[>]-+ |
+|                                                            | [Add by name.......] [Add]      | |
+|                                  +=ring corner=+           | Requests (2)  [v]               | |
+|  lockers                 .-.               .-.             |                                 | |
+|  |=|=|=|                ( o )             ( o )            | * Mara  Online                  | |
+|                        __|#|__           __|#|__           |   [Invite] [...]                | |
+|                        / |#| \           / |#| \           |                                 | |
+|                          |#|               |#|             | * Rook  Online                  | |
+|                         /| |\             /| |\            |   In your party   [...]         | |
+|                        / | | \           / | | \           |                                 | |
+|                          / \               / \             | * Sam   In lobby                | |
+|                         _/ \_             _/ \_            |   [Join] [...]                  | |
+|                                                            |                                 | |
+|                      Kai  [Taunt]       Rook (party)       | o Dex   Away                    | |
+|                                                            |   [Invite] [...]                | |
+|                                                            |                                 | |
+|                                                            |   Juno  Offline                 | |
+| +- Mode ---------------+                                   |   [...]                         | |
+| | (*) Practice vs CPU  |                                   |                                 | |
+| | ( ) Private Room     |                                   |                                 | |
+| +----------------------+                                   |                                 | |
+|  [Match options]                                           |                                 | |
+|  Practice: you vs CPU                                      |                                 | |
+| +----------------------+                                   |                                 | |
+| |                      |   +------------+ +------------+   |                                 | |
+| |        FIGHT         |   | Kai  ready | | Rook ready |   |                                 | |
+| |                      |   +------------+ +------------+   |                                 | |
+| +----------------------+                                   +---------------------------------+ |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Customize (camera pushed in; hover or focus previews, click or Enter equips)
+Customize (the camera pushes in; hover or focus previews, click or Enter equips; on touch the first tap previews)
 +------------------------------------------------------------------------------------------------+
-| Gym  [Customize]  Shop  Career  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym [Customize] Shop Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-| +- Category -----------+                     +- Shorts --------------------------------------+ |
-| |    Body              |       .-.           | +-----------+ +-----------+ +-----------+     | |
-| |    Skin              |      (o o)          | |## Red     | |## Blue    | |## Black   |     | |
-| | [> Shorts]           |      /|#|\          | |Equipped   | |Owned      | |Owned      |     | |
-| |    Gloves            |       |#|           | +-----------+ +-----------+ +-----------+     | |
-| |  (no Hair category)  |      _/ \_          | +-----------+ +-----------+ +-----------+     | |
-| |                      |   preview: Gold     | |## White   | |## Gold    | |## Green   |     | |
-| +----------------------+                     | |Owned      | |[x] 300 CC | |[x] 300 CC |     | |
-|                                              | +-----------+ +-----------+ +-----------+     | |
-|                                              | +-----------+                                 | |
-|                                              | |## Purple  |                                | |
-|                                              | |[x] 300 CC |                                | |
-|                                              | +-----------+                                 | |
-|                                              |                                               | |
-|                                              |                                               | |
-|  Mode: Practice v                            |                                               | |
-| +--------------------+                       |                                               | |
-| |                    |                       |                                               | |
-| |       FIGHT        |                       +-----------------------------------------------+ |
-| +--------------------+                                                                         |
+| +- Category -----------+                           +- Shorts --------------------------------+ |
+| |  Body                |                           | +-----------+ +-----------+ +-----------+ |
+| | [> Shorts]           |                           | |## Red     | |## Blue    | |## Black   | |
+| |  Skin                |          .-.              | |Equipped * | |Owned      | |Owned      | |
+| |  Gloves              |         ( o )             | +-----------+ +-----------+ +-----------+ |
+| +----------------------+        __|#|__            | +-----------+ +-----------+ +-----------+ |
+|                                 / |#| \            | |## White   | |## Gold    | |## Green   | |
+|                                   |#|              | |Owned      | |[x] 300 CC | |[x] 300 CC | |
+|                                  /| |\             | +-----------+ +-----------+ +-----------+ |
+|                                 / | | \            | +-----------+                           | |
+|                                   / \              | |## Purple  |                           | |
+|                                  _/ \_             | |[x] 300 CC |                           | |
+|                                                    | +-----------+                           | |
+|                            Previewing: Gold shorts |                                         | |
+|                                                    |                                         | |
+|                                                    |                                         | |
+|                                                    +-----------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Shop (fixed catalog; Owned and priced cards)
+Shop (fixed catalog; Owned, Equipped and priced cards)
 +------------------------------------------------------------------------------------------------+
-| Gym  Customize  [Shop]  Career  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize [Shop] Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | [All]  Skin  Shorts  Gloves                           | |
-|                  .-.                 |                                                       | |
-|                 (o o)                | +---------------+ +---------------+ +---------------+ | |
-|                 /|#|\                | | ## Gold       | | ## Green      | | ## Gold       | | |
-|                  |#|                 | | shorts        | | shorts        | | gloves        | | |
-|                 _/ \_                | | 300 CC        | | 300 CC        | | 250 CC        | | |
-|                                      | +---------------+ +---------------+ +---------------+ | |
-|                                      | +---------------+ +---------------+ +---------------+ | |
-|                                      | | ## Blue       | | ## Purple     | | ## Red        | | |
-|                                      | | gloves        | | gloves        | | shorts        | | |
-|                                      | | Owned         | | 250 CC        | | Equipped      | | |
-|                                      | +---------------+ +---------------+ +---------------+ | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +--------------------+               |                                                       | |
-| |                    |               |                                                       | |
-| |       FIGHT        |               +-------------------------------------------------------+ |
-| +--------------------+                                                                         |
+|                                        +- Shop ----------------------------------------------+ |
+|                                        | [All]  Skin  Shorts  Gloves                         | |
+|                                        |                                                     | |
+|                     .-.                | +--------------+ +--------------+ +--------------+  | |
+|                    ( o )               | |## Gold       | |## Green      | |## Gold       |  | |
+|                   __|#|__              | |shorts        | |shorts        | |gloves        |  | |
+|                   / |#| \              | |[x] 300 CC    | |[x] 300 CC    | |[x] 250 CC    |  | |
+|                     |#|                | +--------------+ +--------------+ +--------------+  | |
+|                    /| |\               | +--------------+ +--------------+ +--------------+  | |
+|                   / | | \              | |## Blue       | |## Purple     | |## Red        |  | |
+|                     / \                | |gloves        | |gloves        | |shorts        |  | |
+|                    _/ \_               | |Owned         | |[x] 250 CC    | |Equipped *    |  | |
+|                                        | +--------------+ +--------------+ +--------------+  | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        +-----------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
 Shop, purchase confirm open (focus starts on Cancel; Escape closes)
 +------------------------------------------------------------------------------------------------+
-| Gym  Customize  [Shop]  Career  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize [Shop] Career Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                      +- Shop ------------------------------------------------+ |
-|                                      | (catalog dimmed behind the dialog)                    | |
-|                  .-.                 |                                                       | |
-|                 (o o)                |                                                       | |
-|                 /|#|\                |     +- Buy Gold shorts? -----------------------+      | |
-|                  |#|                 |     |                                          |      | |
-|                 _/ \_                |     |  Price             300 CC                |      | |
-|                                      |     |  Balance now      1,250 CC               |      | |
-|                                      |     |  Balance after      950 CC               |      | |
-|                                      |     |                                          |      | |
-|                                      |     |                                          |      | |
-|                                      |     |  [ Cancel ]                [ Buy ]       |      | |
-|                                      |     +------------------------------------------+      | |
-|                                      |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +--------------------+               |                                                       | |
-| |                    |               |                                                       | |
-| |       FIGHT        |               +-------------------------------------------------------+ |
-| +--------------------+                                                                         |
+|                                        +- Shop ----------------------------------------------+ |
+|                                        | [All]  Skin  Shorts  Gloves                         | |
+|                                        |                                                     | |
+|                     .-.                | (catalog dimmed behind the dialog)                  | |
+|                    ( o )               |                                                     | |
+|                   __|#|__              |     +- Buy Gold shorts? -------------------------+  | |
+|                   / |#| \              |     |                                            |  | |
+|                     |#|                |     |  Price             300 CC                  |  | |
+|                    /| |\               |     |  Balance now     1,250 CC                  |  | |
+|                   / | | \              |     |  Balance after     950 CC                  |  | |
+|                     / \                |     |                                            |  | |
+|                    _/ \_               |     |  [ Cancel ]               [ Buy ]          |  | |
+|                                        |     |                                            |  | |
+|                                        |     +--------------------------------------------+  | |
+|                                        |                                                     | |
+|                                        |                                                     | |
+|                                        +-----------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
 Career (record by mode and match history; no rank row until a rank exists)
 +------------------------------------------------------------------------------------------------+
-| Gym  Customize  Shop  [Career]  Social(2)              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize Shop [Career] Social(2)    CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                        +- Career --------------------------------------------+ |
-|                                        | Record 5-1-0   Practice 4-1-0   Private 1-0-0       | |
-|                                        | Cage Cash earned 650                                | |
-|                  (o)                   |                                                     | |
-|                  /#\                   | Recent fights                                       | |
-|                  / \                   | Win   vs CPU   KO, round 2, 0:41                    | |
-|                                        | Win   vs Rook  Decision                             | |
-|                                        | Loss  vs CPU   TKO, round 1, 0:55                   | |
-|                                        | Win   vs CPU   Decision                             | |
-|                                        |                                                     | |
-|                                        |                                                     | |
-|                                        |                                                     | |
-|                                        |                                                     | |
-|                                        |                                                     | |
-|                                        |                                                     | |
-|  Mode: Practice v                      |                                                     | |
-| +--------------------+                 |                                                     | |
-| |                    |                 |                                                     | |
-| |       FIGHT        |                 +-----------------------------------------------------+ |
-| +--------------------+                                                                         |
+|                                    +- Career ------------------------------------------------+ |
+|                                    | Record 5-1-0   Practice 4-1-0   Private 1-0-0           | |
+|                                    | Cage Cash earned 650                                    | |
+|                 .-.                |                                                         | |
+|                (o o)               | Recent fights                                           | |
+|                /|#|\               | Win   vs CPU   KO, round 2, 0:41                        | |
+|                 |#|                | Win   vs Rook  Decision                                 | |
+|                _/ \_               | Loss  vs CPU   TKO, round 1, 0:55                       | |
+|                                    | Win   vs CPU   Decision                                 | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    |                                                         | |
+|                                    +---------------------------------------------------------+ |
+| +- Mode ---------------+                                                                       |
+| | (*) Practice vs CPU  |                                                                       |
+| | ( ) Private Room     |                                                                       |
+| +----------------------+                                                                       |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+                                                                       |
+| |                      |                                                                       |
+| |        FIGHT         |                                                                       |
+| |                      |                                                                       |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
 
 ```text
-Social (full friends manager; same data as the panel; party slots below the fighter)
+Social (full friends manager, every action visible; party slots under the fighter)
 +------------------------------------------------------------------------------------------------+
-| Gym  Customize  Shop  Career  [Social(2)]              CC 1,250 [Kai 5-1-0] [gear] * No server |
+| CAGE RIVALS Gym Customize Shop Career Social(2)      CC 1,250 [Kai 5-1-0 v] [gear] * No server |
 |------------------------------------------------------------------------------------------------|
-|                                      +- Friends ---------------------------------------------+ |
-|                  .-.                 | [Add by name..............] [Add]                     | |
-|                 (o o)                | Requests (2): Rook  [Accept] [Decline]                | |
-|                 /|#|\                |                                                       | |
-|                  |#|                 | * Rook  In lobby      [Join] [Block] [Report]         | |
-|                 _/ \_                | * Mara  Online        [Invite] [Block] [Report]       | |
-|                                      | o Dex   Away          [Invite] [Block] [Report]       | |
-|                                      |   Juno  Offline       [Remove] [Block] [Report]       | |
-|    +---------------------+           |                                                       | |
-|    | 1 Kai (you)  ready  |           |                                                       | |
-|    +---------------------+           |                                                       | |
-|    +---------------------+           |                                                       | |
-|    | 2 Rook        ready |           |                                                       | |
-|    +---------------------+           |                                                       | |
-|                                      |                                                       | |
-|  Mode: Practice v                    |                                                       | |
-| +--------------------+               |                                                       | |
-| |                    |               |                                                       | |
-| |       FIGHT        |               +-------------------------------------------------------+ |
-| +--------------------+                                                                         |
+|             .-.              +- Friends: on this device -------------------------------------+ |
+|            ( o )             | [Add by name..............] [Add]                             | |
+|           __|#|__            |                                                               | |
+|           / |#| \            | Requests (2)                                                  | |
+|             |#|              |  Nova  [Accept] [Decline] [Block]                             | |
+|            /| |\             |  Pike  [Accept] [Decline] [Block]                             | |
+|           / | | \            |                                                               | |
+|             / \              | Sent                                                          | |
+|            _/ \_             |  Tess  waiting  [Cancel]                                      | |
+|         Kai  [Taunt]         |                                                               | |
+|   +----------------------+   | Friends                                                       | |
+|   | 1 Kai (you)  ready   |   |  * Sam   In lobby  [Join]   [Remove] [Block] [Report]         | |
+|   +----------------------+   |  * Rook  Online    In your party [Remove] [Block] [Report]    | |
+|   +----------------------+   |  * Mara  Online    [Invite] [Remove] [Block] [Report]         | |
+|   | 2 Rook  ready [Kick] |   |  o Dex   Away      [Invite] [Remove] [Block] [Report]         | |
+|   +----------------------+   |    Juno  Offline    [Remove] [Block] [Report]                 | |
+|    [Leave party]             |                                                               | |
+| +- Mode ---------------+     | Blocked                                                       | |
+| | (*) Practice vs CPU  |     |  Vex  [Unblock]                                               | |
+| | ( ) Private Room     |     |                                                               | |
+| +----------------------+     |                                                               | |
+|  [Match options]             |                                                               | |
+|  Practice: you vs CPU        |                                                               | |
+| +----------------------+     |                                                               | |
+| |                      |     |                                                               | |
+| |        FIGHT         |     |                                                               | |
+| |                      |     +---------------------------------------------------------------+ |
+| +----------------------+                                                                       |
 +------------------------------------------------------------------------------------------------+
 ```
+
+
+#### 844 wide by 390 tall (a 390x844 phone held in landscape)
+
+The radio list becomes a segmented control, the Customize categories become a strip, and the party moves into the Social panel (2.2). The frames omit the Settings label and the long status line because the bar has no room for them at this width.
+
+```text
+Gym tab, friends panel collapsed (the handle sits under the top bar)
++------------------------------------------------------------------------------------------------+
+| [Gym] Customize Shop Career Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                        [ mirror ] [ mirror ] [ mirror ]                        +------------+  |
+|                                          .-.                                   | Friends    |  |
+|  lockers                                ( o )              +=ring corner=+     | 3 online   |  |
+|  |=|=|=|                               __|#|__                                 | 2 requests |  |
+|                                        / |#| \                                 +------------+  |
+|            |                             |#|                                                   |
+|           (#)                           /| |\                                                  |
+|        heavy bag                       / | | \                                                 |
+|                                          / \                                                   |
+|                                         _/ \_                                                  |
+|                                  Kai  [Taunt]                                                  |
+|  (*) Practice | ( ) Private                                                                    |
+|                                                                                                |
+|  [Match options]                                                                               |
+|  Practice: you vs CPU                                                                          |
+| +----------------------+   +------------------+ +------------------+                           |
+| |        FIGHT         |   | Kai (you)  ready | | [+ Invite]       |                           |
+| +----------------------+   +------------------+ +------------------+                           |
+|                                                                                                |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Gym tab, friends drawer open (300 px, over the 3D view; Escape closes it)
++------------------------------------------------------------------------------------------------+
+| [Gym] Customize Shop Career Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                                              +- Friends: on this device [>]--+ |
+|                        .-.               .-.                 | [Add by name...] [Add]        | |
+|                       ( o )             ( o )                | Requests (2)  [v]             | |
+|                      __|#|__           __|#|__               | * Mara  Online                | |
+|                      / |#| \           / |#| \               |   [Invite] [...]              | |
+|                        |#|               |#|                 | * Rook  Online                | |
+|                       /| |\             /| |\                |   In your party [...]         | |
+|                      / | | \           / | | \               | * Sam   In lobby              | |
+|                        / \               / \                 |   [Join] [...]                | |
+|                       _/ \_             _/ \_                | o Dex   Away                  | |
+|                     Kai  [Taunt]       Rook (party)          |   [Invite] [...]              | |
+|  (*) Practice | ( ) Private                                  |                               | |
+|                                                              |                               | |
+|  [Match options]                                             |                               | |
+|  Practice: you vs CPU                                        |                               | |
+| +----------------------+   +------------+ +------------+     |                               | |
+| |        FIGHT         |   | Kai  ready | | Rook ready |     |                               | |
+| +----------------------+   +------------+ +------------+     |                               | |
+|                                                              |                               | |
+|                                                              +-------------------------------+ |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Customize (the category list is a strip on top of the grid at this size; on touch the first tap previews)
++------------------------------------------------------------------------------------------------+
+| Gym [Customize] Shop Career Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                                    +- Customize -----------------------------+ |
+|                                   .-.              | [Body] [Skin] [> Shorts] [Gloves]       | |
+|                                  ( o )             |                                         | |
+|                                 __|#|__            | +-----------+ +-----------+ +-----------+ |
+|                                 / |#| \            | |## Red     | |## Blue    | |## Black   | |
+|                                   |#|              | |Equipped * | |Owned      | |Owned      | |
+|                                  /| |\             | +-----------+ +-----------+ +-----------+ |
+|                                 / | | \            | +-----------+ +-----------+ +-----------+ |
+|                                   / \              | |## White   | |## Gold    | |## Green   | |
+|                                  _/ \_             | |Owned      | |[x] 300 CC | |[x] 300 CC | |
+|                           Previewing: Gold shorts  | +-----------+ +-----------+ +-----------+ |
+|  (*) Practice | ( ) Private                        | +-----------+                           | |
+|                                                    | |## Purple  |                           | |
+|  [Match options]                                   | |[x] 300 CC |                           | |
+|  Practice: you vs CPU                              | +-----------+                           | |
+| +----------------------+                           |                                         | |
+| |        FIGHT         |                           |                                         | |
+| +----------------------+                           |                                         | |
+|                                                    +-----------------------------------------+ |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Shop (fixed catalog; Owned, Equipped and priced cards)
++------------------------------------------------------------------------------------------------+
+| Gym Customize [Shop] Career Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                                    +- Shop ----------------------------------+ |
+|                                   .-.              | [All]  Skin  Shorts  Gloves             | |
+|                                  ( o )             |                                         | |
+|                                 __|#|__            | +-----------+ +-----------+ +-----------+ |
+|                                 / |#| \            | |## Gold    | |## Green   | |## Gold    | |
+|                                   |#|              | |shorts     | |shorts     | |gloves     | |
+|                                  /| |\             | |[x] 300 CC | |[x] 300 CC | |[x] 250 CC | |
+|                                 / | | \            | +-----------+ +-----------+ +-----------+ |
+|                                   / \              | +-----------+ +-----------+ +-----------+ |
+|                                  _/ \_             | |## Blue    | |## Purple  | |## Red     | |
+|                                                    | |gloves     | |gloves     | |shorts     | |
+|  (*) Practice | ( ) Private                        | |Owned      | |[x] 250 CC | |Equipped * | |
+|                                                    | +-----------+ +-----------+ +-----------+ |
+|  [Match options]                                   |                                         | |
+|  Practice: you vs CPU                              |                                         | |
+| +----------------------+                           |                                         | |
+| |        FIGHT         |                           |                                         | |
+| +----------------------+                           |                                         | |
+|                                                    +-----------------------------------------+ |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Shop, purchase confirm open (focus starts on Cancel; Escape closes)
++------------------------------------------------------------------------------------------------+
+| Gym Customize [Shop] Career Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                                    +- Shop ----------------------------------+ |
+|                                   .-.              | [All]  Skin  Shorts  Gloves             | |
+|                                  ( o )             |                                         | |
+|                                 __|#|__            | (catalog dimmed behind the dialog)      | |
+|                                 / |#| \            | +- Buy Gold shorts? -----------------+  | |
+|                                   |#|              | |                                    |  | |
+|                                  /| |\             | | Price             300 CC           |  | |
+|                                 / | | \            | | Balance now     1,250 CC           |  | |
+|                                   / \              | | Balance after     950 CC           |  | |
+|                                  _/ \_             | |                                    |  | |
+|                                                    | | [ Cancel ]          [ Buy ]        |  | |
+|  (*) Practice | ( ) Private                        | |                                    |  | |
+|                                                    | +------------------------------------+  | |
+|  [Match options]                                   |                                         | |
+|  Practice: you vs CPU                              |                                         | |
+| +----------------------+                           |                                         | |
+| |        FIGHT         |                           |                                         | |
+| +----------------------+                           |                                         | |
+|                                                    +-----------------------------------------+ |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Career (record by mode and match history; no rank row until a rank exists)
++------------------------------------------------------------------------------------------------+
+| Gym Customize Shop [Career] Social(2)                CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                              +- Career --------------------------------------+ |
+|                               .-.            | Record 5-1-0   Practice 4-1-0                 | |
+|                              (o o)           | Private 1-0-0   Cage Cash earned 650          | |
+|                              /|#|\           |                                               | |
+|                               |#|            | Recent fights                                 | |
+|                              _/ \_           | Win   vs CPU   KO, round 2                    | |
+|                                              | Win   vs Rook  Decision                       | |
+|                                              | Loss  vs CPU   TKO, round 1                   | |
+|                                              | Win   vs CPU   Decision                       | |
+|                                              |                                               | |
+|                                              |                                               | |
+|  (*) Practice | ( ) Private                  |                                               | |
+|                                              |                                               | |
+|  [Match options]                             |                                               | |
+|  Practice: you vs CPU                        |                                               | |
+| +----------------------+                     |                                               | |
+| |        FIGHT         |                     |                                               | |
+| +----------------------+                     |                                               | |
+|                                              +-----------------------------------------------+ |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+```text
+Social (full friends manager; the party is the first row of the panel and friend rows are two lines at this size)
++------------------------------------------------------------------------------------------------+
+| Gym Customize Shop Career Social(2)                  CC 1,250 [Kai 5-1-0 v] [gear] * No server |
+|------------------------------------------------------------------------------------------------|
+|                                        +- Friends: on this device ---------------------------+ |
+|                        .-.             | Party: Kai (you) ready, Rook ready  [Leave]         | |
+|                       ( o )            | [Add by name..........] [Add]                       | |
+|                      __|#|__           | Requests (2)  [v]                                   | |
+|                      / |#| \           | * Sam  In lobby                                     | |
+|                        |#|             |   [Join] [Remove] [Block] [Report]                  | |
+|                       /| |\            | o Dex  Away                                         | |
+|                      / | | \           |   [Invite] [Remove] [Block] [Report]                | |
+|                        / \             |                                                     | |
+|                       _/ \_            |                                                     | |
+|                     Kai  [Taunt]       |                                                     | |
+|  (*) Practice | ( ) Private            |                                                     | |
+|                                        |                                                     | |
+|  [Match options]                       |                                                     | |
+|  Practice: you vs CPU                  |                                                     | |
+| +----------------------+               |                                                     | |
+| |        FIGHT         |               |                                                     | |
+| +----------------------+               |                                                     | |
+|                                        +-----------------------------------------------------+ |
+|                                                                                                |
++------------------------------------------------------------------------------------------------+
+```
+
+
+### 2.4 Fit check
+
+The frames cannot show that everything fits, so these numbers do. They use the measurements in 2.2 and the camera in 6.2 (vertical field of view 30 degrees, a 1.8 m fighter at 5.0 m fills 67 percent of the view height). A fighter in guard is about 0.45 of its height wide. All sizes are CSS pixels.
+
+| | 1920x1080 | 1366x768 | 844x390 |
+|---|---|---|---|
+| Height under the top bar | 1024 | 720 | 346 |
+| Rail stack with its margin (2.1) | 276 | 268 | 212 (316 with a three-row mode list at larger text) |
+| Fighter height, Gym pose | 724 | 515 | 261 |
+| Fighter width in guard | 326 | 232 | 118 |
+| Rail width with its margin | 304 | 304 | 236 |
+| Free middle on Customize and Shop (width minus rail, panel and 8) | 1132 | 638 | 248 |
+| Free middle on Career and Social | 968 | 494 | 200 |
+| Two fighters with the friends panel open, and the room for them | 668 in 1296 | 480 in 762 | 252 in 308 |
+
+Every fighter width is smaller than its free middle, and every rail stack is shorter than the height under the bar. Top bar at 844 wide: five tabs take about 360 px and the right cluster about 290 px (up to 350 with a 12 character name) of the 844, so nothing scrolls at normal text size. At Larger text (1.4) the right cluster grows to about 420 px and the tab strip scrolls inside itself; it never pushes the cluster off the screen, because the cluster does not shrink or scroll and the strip takes what is left.
 
 ## 3. Tab map, landing names, back behaviour, deep links
 
@@ -809,7 +884,7 @@ Social (full friends manager; same data as the panel; party slots below the figh
 
 | Tab | Landing name | Shows | 3D view | Frame rate | Data | Empty and loading |
 |---|---|---|---|---|---|---|
-| Gym | `gym` | The fighter in the gym, idle loop, taunt on click, party slots, mode selector, FIGHT, friends panel (collapsed or open). | Wide shot, slow drift (yaw about 6 degrees either way over 24 s). | 60 medium/high, 30 lite | Identity, record, wallet, social, party. | Party slot 2 reads "[+ Invite]". Friends panel shows skeleton rows, then the list or "No friends yet. Add a friend by name above." |
+| Gym | `gym` | The fighter in the gym, idle loop, taunt on click, party slots, mode selector, FIGHT, friends panel (collapsed or open). | Wide shot, slow drift (yaw about 6 degrees either way over 24 s). | 60 medium/high, 30 lite | Identity, record, wallet, social, party. | Party slot 2 reads "[+ Invite]", or "[+ Add a friend]" when the friends list is empty. Friends panel shows skeleton rows, then the list or "No friends yet. Add a friend by name above." |
 | Customize | `customize` | Categories (Body, Skin, Shorts, Gloves; Hair when offered) on the left, item grid on the right, body sliders under Body. | Camera pushes in over 650 ms to a pose per category (6.2). Hover or focus on a Skin, Shorts or Gloves item previews it. | same as Gym | Roster pickers, `service.inventory`, `fighter-store`. | Item grid shows skeleton cards while the catalog loads. A category with no items is not listed. |
 | Shop | `shop` | The fixed catalog from `src/services/catalog.js`, grouped by slot, with Owned, Equipped and priced cards, and a buy confirm. | Medium shot; the fighter stays on the left. Hover or focus on an item previews it, as in Customize. | 30 on every tier (the page is mostly UI) | `service.inventory.catalog()`, `service.wallet`. | Skeleton cards. If everything is owned: "You own everything in the shop." |
 | Career | `career` | Record overall and per mode (from `records.js`), Cage Cash earned, and recent fights. Rank is not shown until a rank exists. While F1 stands (records are keyed by the per-tab player id), a quiet line under the record says "Records belong to this browser tab and start again in a new one.", so the tab does not look broken when the record is empty after a restart while the wallet kept its balance. The line goes when Q1 is done. | Small fighter at the left, idle. | 30 on every tier | `records.get(id)`, `service.history.list()`, `service.wallet.history()`. | "No fights yet. Press FIGHT to start your record." |
@@ -837,9 +912,9 @@ The Social tab badge counts incoming friend requests plus incoming party invites
 | Profile chip | top bar, right | Name and record. Opens a menu: Edit name, Career, Controls, Arena tour. |
 | Gear | top bar, right | Opens the existing Settings dialog. |
 | Connection status | top bar, right | Dot plus word from `STATUS_WORDS` ("No server", "Online", "Connecting", "Offline", "Not connected"). The long line ("Local test mode: online rooms work between tabs on this device") shows beside it when there is room. |
-| Mode selector and FIGHT | bottom left | Mode radio list (Gym) or compact button (other tabs). A "Room ABC234 (return)" chip sits above it while the player is in a private room. |
-| Match options | under the mode selector in Practice mode | A quiet button that opens the SETUP view (CPU opponent and Rounds). |
-| Friends panel | right, Gym tab only | 3.5. |
+| Mode selector and FIGHT | bottom left | The fixed stack of 2.1: mode selector (radio list, or segmented control at 844 wide), a reserved row, the line that says what FIGHT does, FIGHT. The Room chip ("Room ABC234 (return)") takes the reserved row while the player is in a private room. |
+| Match options | the reserved row, in Practice mode, on every tab | A quiet button that opens the SETUP view (CPU opponent and Rounds). While the Room chip holds the row it is out of reach until the player leaves the room; the choices are kept. In other modes the row stays, empty, so nothing moves. |
+| Friends panel | right, Gym tab only | 3.5. Closed, it is the 120 x 72 handle (2.2). |
 
 ### 3.3 Mode selector
 
@@ -849,7 +924,7 @@ The Social tab badge counts incoming friend requests plus incoming party invites
 | `private` | Private Room | Opens the Online hub; with a room already open, returns to its lobby; in a party of two, creates a room for both (5.7). | always today (the fake supports rooms between tabs) |
 | `quick` | Quick Match | Finds an opponent. | `capabilities.quickMatch` is true. The fake sets it false, so the row is not drawn. |
 
-The selected mode is remembered in `cage-rivals.gym.v1` (`{ version: 1, mode, friendsOpen }`). A remembered mode that is no longer offered falls back to `practice`. If only one mode exists the selector is not drawn.
+Only the friends drawer state is remembered, in `cage-rivals.gym.v1` (`{ version: 1, friendsOpen }`). The mode is not (D22): every visit starts in Practice, so the cold-start Enter is always a fight, and the mode stays as chosen while the page is open. A mode that is no longer offered falls back to `practice`. Changing mode is one click on every tab and FIGHT is one more, so the worst case to a Practice match is 2 clicks. If only one mode exists the selector is not drawn.
 
 ### 3.4 Escape and back
 
@@ -858,7 +933,7 @@ The page's key router in `main.js` already closes the newest dialog first (`topD
 | Order | Applies when | Escape does | Focus goes to |
 |---|---|---|---|
 | 1 | A dialog is open (buy confirm, block, report, settings, name) | Closes it (existing router; the buy confirm cannot be closed while its purchase is in flight) | The button that opened it |
-| 2 | A menu is open (profile menu, mode list, the party invite picker) | Closes it | Its button |
+| 2 | A menu is open (profile menu, a friend's "..." menu, the party invite picker) | Closes it | Its button |
 | 3 | The friends drawer is open as an overlay (narrower than 1100 px) | Closes it | The friends tab button |
 | 4 | Landing is `customize`, `shop`, `career` or `social` | Goes to the `gym` tab | The Gym tab button |
 | 5 | Landing is `gym` | Nothing | unchanged |
@@ -872,7 +947,7 @@ There is no unsaved state anywhere in the gym: an equip, a buy and a name change
 
 ### 3.5 Friends panel and the Social tab
 
-The friends panel on the Gym tab and the Social tab are two views of one module (`createFriendsList`, step 4). The panel is a compact list in a 320 px column (name, presence word, the one most useful action, a "..." menu with Block and Report). The Social tab shows every action as a visible button. Block and Report are on every friend entry in both views; on a narrow drawer they sit in the "..." menu, which is a real button, never hover only.
+The friends panel on the Gym tab and the Social tab are two views of one module (`createFriendsList`, step 4). The panel is a compact list in a 300 to 320 px column (name, presence word, the one most useful action, a "..." menu with Remove, Block and Report). The Social tab shows every action as a visible button (two lines per row at 844 wide: the name, then the buttons). Block and Report are on every friend entry in both views; in the panel and the drawer they sit in the "..." menu, which is a real button (one click more, never hover only).
 
 ### 3.6 Deep links
 
@@ -896,7 +971,7 @@ All links are test and preview entry points. The page never writes them back to 
 | QUICK FIGHT | FIGHT in Practice mode | 1 |
 | Choose fighters (SETUP) | "Match options" under Practice mode opens the same SETUP view (CPU opponent, Rounds). The red corner section is replaced in step 3 by "Your fighter is set in Customize" with a button to the Customize tab. | 1 |
 | Matchup line (RED name vs BLUE name) | The line above FIGHT in Practice mode: "Practice: you vs CPU" | 0 |
-| Online | Private Room mode, then FIGHT (Online hub). Quick match and Ranked boxes in the hub are gone. | 1 (mode remembered) or 2 |
+| Online | Private Room mode, then FIGHT (Online hub). Quick match and Ranked boxes in the hub are gone. | 2 |
 | Return to room badge | The room chip above the mode selector: "Room ABC234 (return)" | 1 |
 | Edit name | Profile chip menu, Edit name (the existing name dialog) | 2 |
 | Arena tour | Profile chip menu, Arena tour | 2 |
@@ -948,10 +1023,10 @@ Every control uses these unless its row says otherwise. They are what `.cr-btn` 
 
 | Element | default | hover / focus / pressed | disabled | loading | error | empty |
 |---|---|---|---|---|---|---|
-| Tab | Label; active tab shows a bracketed marker and `aria-selected="true"`. | std. Roving focus: Left and Right move, Home and End jump; Enter or Space activates. | none (an unavailable tab is absent, 3.1). | n/a (the tab never spins; its content shows the skeleton) | n/a (the content area shows the error) | n/a |
+| Tab | Label; active tab shows a bracketed marker and `aria-selected="true"`. At 844 wide the strip scrolls inside itself and a selected or focused tab is scrolled into view. | std. Roving focus: Left and Right move, Home and End jump; Enter or Space activates. | none (an unavailable tab is absent, 3.1). | n/a (the tab never spins; its content shows the skeleton) | n/a (the content area shows the error) | n/a |
 | Social tab badge | Count of incoming requests and party invites, in text. | not separate | n/a | hidden until the first snapshot | n/a | hidden at 0 |
-| Wallet | "CC 1,250", tabular figures, `aria-label` "Cage Cash 1,250. Open the shop." | std. Click opens Shop. | n/a (absent when `capabilities.wallet` is false) | skeleton "CC ----", never "0" | "CC ?" and `aria-label` "Cage Cash could not be loaded. Open the shop for details."; the Shop tab shows the plain-word message | "CC 0" is a real value, not empty |
-| Profile chip | Name and record: "Kai 5-1-0" and a menu arrow. | std. Opens a menu (Edit name, Career, Controls, Arena tour); arrows move, Escape closes, focus returns to the chip. | `aria-disabled` while a fight is loading | record shows "--" until `records.get` answers | record could not be read: name only, and Career says "Your record could not be read from this browser." (from `records.reason`) | no name yet: "Set name" (the existing home wording) |
+| Wallet | "Cage Cash 1,250" ("CC 1,250" at 844 wide), tabular figures in a box sized for 9 characters, `aria-label` "Cage Cash 1,250. Open the shop." | std. Click opens Shop. | n/a (absent when `capabilities.wallet` is false) | skeleton "CC ----", never "0" | "CC ?" and `aria-label` "Cage Cash could not be loaded. Open the shop for details."; the Shop tab shows the plain-word message | "CC 0" is a real value, not empty |
+| Profile chip | Name and record: "Kai 5-1-0" and a menu arrow. The name is cut with an ellipsis at 12 characters (the full name is in the `aria-label`) and the record has a fixed box, so a new name or record never moves the bar. | std. Opens a menu (Edit name, Career, Controls, Arena tour); arrows move, Escape closes, focus returns to the chip. | `aria-disabled` while a fight is loading | record shows "--" until `records.get` answers | record could not be read: name only, and Career says "Your record could not be read from this browser." (from `records.reason`) | no name yet: "Set name" (the existing home wording) |
 | Gear (Settings) | Gear icon with the text label "Settings" at 1366 px and up; icon only below, with `aria-label`. | std | `aria-disabled` while a fight is loading | n/a | The dialog reports a save problem itself ("Applied for now. This browser does not allow saving settings.") | n/a |
 | Connection status | Dot plus word. `role="status"`. Dot colour follows the kind, and the word is always shown (never colour alone). | Not interactive. No hover or focus state. | n/a | "Connecting" | "Not connected" (kind `error`) or "Offline" | n/a (the service always has a kind) |
 
@@ -960,10 +1035,9 @@ Every control uses these unless its row says otherwise. They are what `.cr-btn` 
 | Element | default | hover / focus / pressed | disabled | loading | error | empty |
 |---|---|---|---|---|---|---|
 | FIGHT | Gold primary, label FIGHT, 280 px wide. Focused on cold start. A line above it states the consequence: "Practice: you vs CPU", "Private Room: make or join a room", "In room ABC234". | std. Enter or Space activates; the gamepad Start button activates it from anywhere in the gym. | Only while a fight is loading: `aria-disabled`, label "Loading...". It is never disabled by data. | `aria-busy`, label "Loading..." (the existing busy text from `setBusy`), width fixed with `min-width` | The existing error box under it: the failed-load message and a Try again button; focus moves to Try again | n/a |
-| Mode selector (Gym tab) | Radio group, two or three rows; the selected row has a filled marker and `aria-checked="true"`. | std per row. Roving focus; Up and Down move, Space or Enter selects. | A mode whose capability is off is absent, not disabled. While a fight loads, every row is `aria-disabled`. | The Private Room row shows a spinner while a create or join request is in flight | Room errors appear in the Online hub as today | n/a (Practice is always present) |
-| Mode selector (other tabs) | One compact button "Mode: Practice v" that opens the same list as a menu. | std | as above | as above | as above | n/a |
-| Match options | Quiet button under the mode selector, Practice only. Opens SETUP. | std | `aria-disabled` while loading | n/a | n/a | n/a |
-| Room chip | "Room ABC234 (return)" above the mode selector while in a room. | std. Opens the lobby. | n/a | n/a | n/a | absent when not in a room |
+| Mode selector (every tab) | Radio group, two or three rows from 1366 wide; at 844 wide a segmented control with the same radio semantics (labels Practice, Private, Quick; the full names are the `aria-label`s), or the radio list when the labels do not fit at the chosen text size. The selected row has a filled marker and `aria-checked="true"`. | std per row. Roving focus; Up and Down (Left and Right in the segmented control) move, Space or Enter selects. | A mode whose capability is off is absent, not disabled. While a fight loads, every row is `aria-disabled`. | The Private Room row shows a spinner while a create or join request is in flight | Room errors appear in the Online hub as today | n/a (Practice is always present) |
+| Match options | Quiet button in the reserved row under the mode selector, Practice mode only, on every tab. Opens SETUP. | std | `aria-disabled` while loading | n/a | n/a | The row stays, empty, in other modes (no shift) |
+| Room chip | "Room ABC234 (return)" in the reserved row, in place of Match options, while in a room. | std. Opens the lobby. | n/a | n/a | n/a | absent when not in a room |
 
 ### 4.4 Friends and party
 
@@ -977,8 +1051,14 @@ Every control uses these unless its row says otherwise. They are what `.cr-btn` 
 | Add friend field | Labelled "Friend's name". Hint: "3 to 16 letters, numbers, spaces, - or _." | std on the input (gold focus ring) and on the Add button. Enter submits. | Add is `aria-disabled` only while sending | Input read-only, Add `aria-busy` "Sending..." | `aria-invalid` and a message under the field: `INVALID_NAME`, `USER_NOT_FOUND`, `SELF_TARGET`, `ALREADY_FRIENDS`, `REQUEST_PENDING`, `USER_UNAVAILABLE`, `FRIEND_LIMIT`, `TIMEOUT`. The name checks run on the screen first with `checkDisplayName`, so a typo never reaches the service. | Placeholder "Add by name" |
 | Request inbox | Disclosure button "Requests (2)". Open: one row per request with Accept and Decline (and Block). | std | none | Skeleton rows until the first snapshot | `REQUEST_NOT_FOUND`: inline "That request is gone. Refresh the list." | Gym panel: the whole section is absent at 0. Social tab: "No requests right now." |
 | Party slot 1 (you) | Your name, "Ready" or "Not ready" as words, a Ready toggle. | std; the toggle uses `aria-pressed` | Ready toggle `aria-disabled` while a room request is in flight | `aria-busy` on the toggle | `TIMEOUT` message | n/a |
-| Party slot 2 | Empty: "[+ Invite]" opens a menu of friends who can be invited. Filled: friend's name, presence, Ready word, and (host only) Kick. | std | The empty slot's button is `aria-disabled` with "No friends are online." when nobody can be invited | An invited friend: "Invited Rook, waiting..." with a Cancel button, up to 60 seconds | An expired invite: "Rook did not answer. Invite again." | "[+ Invite]" |
+| Party slot 2 | Empty: "[+ Invite]" opens a menu of friends who can be invited. Filled: friend's name, presence, Ready word, and (host only) Kick. | std | None: the button is never dead. With nobody to invite it opens the menu, which says "Nobody is online. Friends appear here when they come online." With no friends at all it reads "[+ Add a friend]" and opens the friends panel (the Social tab at 844 wide) with the Add field focused | An invited friend: "Invited Rook, waiting..." with a Cancel button, up to 60 seconds | An expired invite: "Rook did not answer. Invite again." | "[+ Invite]" or "[+ Add a friend]" |
 | Emote button (party only) | A menu of four presets (Taunt, Fist pump, Chest thump, Battle cry). | std | `aria-disabled` when there is no partner | n/a | n/a | n/a |
+| Friends handle (panel closed) | The words "Friends", "3 online" (or "None online", or "Add a friend" with an empty list) and "2 requests" (absent at 0), 120 x 72 px. Opens the panel and moves focus into it. | std | n/a | Three skeleton lines | n/a | "Add a friend" |
+| Panel close button | The text "Close" beside the arrow at 844 wide, the arrow with an `aria-label` elsewhere. Closes the panel and returns focus to the handle. Escape does the same (3.4). | std | n/a | n/a | n/a | n/a |
+| Friend row "..." menu | A button labelled "More actions for Rook" that opens Remove, Block and Report. | std; arrows move, Escape closes | none | `aria-busy` after Remove | The row's inline error | n/a |
+| Leave party | Under your slot while the party has two members. Leaves at once, with no confirm: nothing is lost by leaving. | std | n/a | `aria-busy` | `NOT_IN_PARTY` shows the empty slot | Absent without a party |
+| Sent request (Social tab) | "Tess, waiting" with Cancel. | std | none | `aria-busy` | `REQUEST_NOT_FOUND` removes the row | The section is absent at 0 |
+| Blocked list (Social tab) | "Vex" with Unblock, under the friends list. | std | none | `aria-busy` | `TIMEOUT` message under the row | The section is absent at 0 |
 
 ### 4.5 Customize, Shop, rewards and the fighter
 
@@ -986,8 +1066,8 @@ Every control uses these unless its row says otherwise. They are what `.cr-btn` 
 |---|---|---|---|---|---|---|
 | Category list | Vertical list: Body, Skin, Shorts, Gloves. The active one has a marker and `aria-selected="true"`. | std. Roving focus, Up and Down. Selecting a category moves the camera (6.2). | n/a (a category with no items is not listed) | Skeleton rows | n/a | n/a |
 | Item card, Equipped | Swatch, name, the word "Equipped" with a check mark, `aria-pressed="true"`. | std. Focus or hover previews the item on the fighter, 80 ms after the pointer settles. | n/a | n/a | n/a | n/a |
-| Item card, Owned | Swatch, name, the word "Owned". | std. Hover or focus previews, then Click, Enter or Space equips. A tag "Previewing" (text) shows while previewing. | n/a | `aria-busy` while the equip request is in flight; the card already shows Equipped (optimistic) | The card goes back to its old state and a line under the grid says the plain-word message (`ITEM_NOT_OWNED`, `STORAGE_UNAVAILABLE`, `TIMEOUT`) | n/a |
-| Item card, Locked | Swatch, name, a lock mark and the price in words: "Costs 300 Cage Cash." If the player cannot afford it: "Costs 300 Cage Cash. You need 120 more." | std. Hover or focus previews it. Click or Enter opens the buy confirm (it does not buy). | n/a: a locked item is not disabled, it is a purchase | n/a | n/a | n/a |
+| Item card, Owned | Swatch, name, the word "Owned". | std. Hover or focus previews, then Click, Enter or Space equips. A tag "Previewing" (text) shows while previewing. On touch the first tap previews and the card shows its action ("Equip"); that button is the second tap (D24). | n/a | `aria-busy` while the equip request is in flight; the card already shows Equipped (optimistic) | The card goes back to its old state and a line under the grid says the plain-word message (`ITEM_NOT_OWNED`, `STORAGE_UNAVAILABLE`, `TIMEOUT`) | n/a |
+| Item card, Locked | Swatch, name, a lock mark and the price in words: "Costs 300 Cage Cash." If the player cannot afford it: "Costs 300 Cage Cash. You need 120 more." | std. Hover or focus previews it. Click or Enter opens the buy confirm (it does not buy). On touch the first tap previews and the card shows "Buy, 300 Cage Cash"; that button opens the confirm. | n/a: a locked item is not disabled, it is a purchase | n/a | n/a | n/a |
 | Item grid | Cards in a grid; Arrow keys move in two dimensions. | std | n/a | Skeleton cards | A line above the grid with the message and Try again if the catalog failed to load | "Nothing here yet." only when a category is empty, which the category list prevents |
 | Buy confirm dialog | Title "Buy Gold shorts?". Three rows: Price, Balance now, Balance after. Cancel (focus starts here) and Buy. | std. Escape closes. | Buy is `aria-disabled` with the visible reason "Not enough Cage Cash. You need 120 more." when the balance is too low. Cancel and Escape are ignored while the purchase is in flight. | Buy `aria-busy` "Buying..." | The message under the rows (`INSUFFICIENT_FUNDS`, `STORAGE_UNAVAILABLE`, `TIMEOUT`, `ITEM_NOT_FOUND`) and Buy becomes "Try again" using the same request id (5.5). `ALREADY_OWNED` is treated as success. | n/a |
 | Shop card | Same three states as the Customize cards, plus the price on Locked cards; clicking Owned or Equipped does nothing but preview, and says "You own this. Equip it in Customize." | std | n/a | Skeleton | as the item grid | "You own everything in the shop." |
@@ -1006,8 +1086,11 @@ Summary:
 | Fight now from any tab | 1 |
 | Post-fight, fight again | 1 (Rematch on the result screen) |
 | Post-fight, back to the gym, fight | 2 (Back to Gym, FIGHT), or Escape then Enter |
-| Private room with a party already formed | 2 (FIGHT, then Start in the lobby) |
-| Private room with no party | 3 to 4 (FIGHT opens the hub, Create room, share code, friend joins, Ready, Start) |
+| Private room with a party already formed | Host 2 (FIGHT, then Start in the lobby); guest 0 when on a landing (moved into the lobby), 1 (Join) when busy. The guest pressed Ready in the party slot beforehand. |
+| Private room with no party | 2 to make the room and see its code (FIGHT, then Enter on Create room, which the hub already focuses); the match then waits for a person, so Ready and Start follow when they arrive |
+| Practice after choosing Private Room | 2 from any tab (the mode, then FIGHT) |
+
+The two-click rule is met by Practice from every tab (1, or 2 after a mode change) and by a formed party. A private room with nobody in it is limited by the other person arriving, not by the interface.
 
 ### 5.1 Boot (cold start)
 
@@ -1019,9 +1102,10 @@ Summary:
 6. If WebGL is slow: the page is already usable at step 3. The governor lowers the drawing resolution as it does today (`createGovernor`, 12 slow frames to step down). If the fighter is not ready after 6 seconds the silhouette stays and a status line says "Your fighter is still loading." FIGHT works regardless, because the fight loads its own fighters.
 7. If the fighter fails to load (network, a missing file, an exception): the silhouette stays, the line says "Your fighter could not be shown. You can still fight." with a Retry button, and the console gets the error.
 8. If the graphics context is lost later (`webglcontextlost`): the veil returns with "Graphics paused. Waiting to restore." and the page restores itself on `webglcontextrestored`.
+9. If `main.js` never gets as far as step 3 (a script fails to load, an import throws): a small inline script in `index.html` (about 6 lines, cleared when `main.js` sets `dataset.ready`) waits 10 seconds, then replaces the skeleton text with "The game did not start. Check your connection and reload the page." and a Reload button. Without it the skeleton, which has no buttons, would sit there forever.
 
 Clicks: 0 to see the gym, 1 to start a fight (Enter on the focused FIGHT).
-Failure of each step: 2 shows the static message (D20), 4 shows skeletons then the contract's plain-word error in the affected area, 5 to 8 are above.
+Failure of each step: 2 shows the static message (D20), a script that never loads shows the message from step 9, 4 shows skeletons then the contract's plain-word error in the affected area, 5 to 8 are above.
 
 ### 5.2 Fight now
 
@@ -1090,7 +1174,7 @@ Key: `cage-rivals.fighters.v1`, unchanged. Before: `{ "red": shape, "blue": shap
 1. The player presses the Shop tab (or a Locked card in Customize, or the wallet). The catalog loads (skeleton cards first).
 2. The player clicks a Locked card. A dialog opens with the item, the price, "Balance now", and "Balance after". Focus starts on Cancel. A fresh request id is made when the dialog opens and is kept until it closes.
 3. The player clicks Buy. The button shows Buying... and Cancel and Escape are ignored. `service.inventory.purchase({ requestId, itemId })` runs.
-4. On success the dialog closes and focus returns to the card. The card now says Owned. The wallet figure changes to the balance after, with the same count-down as the count-up. A line says "Bought Gold shorts. Equip them in Customize." with an Equip button that does it in one click. Nothing is equipped automatically.
+4. On success the dialog closes and focus returns to the card. The card now says Owned. The wallet figure changes to the balance after, with the same count-down as the count-up. A line says "Bought Gold shorts. Equip them in Customize." with an Equip button that does it in one click. The line stays until the next action or Escape, and nothing is equipped automatically.
 5. If the player cannot afford it, Buy is `aria-disabled` with "Not enough Cage Cash. You need 120 more." and the dialog's other button is Close.
 
 Clicks: tab 1, card 2, Buy 3.
@@ -1116,17 +1200,18 @@ Clicks: type, then 1 (Enter or Add). In local mode only another tab of this brow
 1. In the friends panel a friend shows Invite (Online, In lobby or Away) or the reason they cannot be invited. The player clicks Invite on Mara. Party slot 2 reads "Invited Mara, waiting..." with Cancel. The invite lasts 60 seconds.
 2. Mara's tab shows an invite row ("Kai invited you") with Join and Decline, and the Social badge counts it. She clicks Join. `service.party.accept(inviteId)` joins her to Kai's party.
 3. Slot 2 fills with Mara's name and presence. In the scene, `gymStage` loads a second fighter from `party.members[1].fighter` and stands it beside the player's. Each player's `party.setFighter` publishes their own look; a missing look shows the slot but no second fighter ("Mara (look not loaded)").
-4. Both press Ready (slot toggle). The host chooses Private Room mode and presses FIGHT. The host's page calls `service.rooms.create()` (not the Online hub's `createRoom`, which shows hub busy states) and `openRequestedRoom` opens the lobby (3.8). The party carries the room code, and Mara's page joins that room by itself with `service.rooms.join(code)` called directly, never through `joinRoom`: `joinRoom` ends in `openRequestedRoom`, and a guest is not on the Online hub. The room subscription rule in 3.8 takes her to the lobby. Her party Ready flag is applied as the room's ready flag. She joins only while her page is on a landing (`flow.screen === 'menu'`); a guest who is in a fight, a walkout or the tour does not get pulled out of it, and the host is told "Mara is busy" through the party state.
+4. Both press Ready (slot toggle). The host chooses Private Room mode and presses FIGHT. The host's page calls `service.rooms.create()` (not the Online hub's `createRoom`, which shows hub busy states) and `openRequestedRoom` opens the lobby (3.8). The party carries the room code, and Mara's page joins that room by itself with `service.rooms.join(code)` called directly, never through `joinRoom`: `joinRoom` ends in `openRequestedRoom`, and a guest is not on the Online hub. The room subscription rule in 3.8 takes her to the lobby. Her party Ready flag is applied as the room's ready flag. She joins by itself only while her page is on a landing (`flow.screen === 'menu'`) with no dialog open (D25); a guest who is in a fight, a walkout, the tour or a dialog is not pulled out of it. The host is told "Mara is busy" through the party state, and her slot shows "Kai started a room" with a Join button that works as soon as she is free.
 5. The host presses Start in the lobby (existing). The match begins with the existing room flow, loading, `reportLoaded` and the shared start time.
 
-Clicks to a match after the party exists: 2 (FIGHT, Start). Forming the party: Invite 1, Join 1.
-Failures: `FRIEND_OFFLINE` (the friend went away), `PARTY_FULL`, `ALREADY_IN_PARTY`, `INVITE_EXPIRED`, `NOT_PARTY_HOST` (a guest pressing FIGHT in Private Room mode sees "Only the host can do that." and FIGHT stays), `ROOM_FULL`, `ALREADY_IN_ROOM` (the guest is already in another room: the party shows "Mara is in another room."), `VERSION_MISMATCH`, `TIMEOUT`. If the guest leaves the party while the host is creating the room, the room is created and the host is told "Mara left the party."; the existing lobby then waits for an opponent. If the host leaves the party, the guest becomes host of an empty party.
+Clicks to a match after the party exists: host 2 (FIGHT, Start), guest 0 when she is on a landing (she is moved into the lobby), 1 (Join) otherwise. Forming the party: Invite 1, Join 1.
+Failures: `FRIEND_OFFLINE` (the friend went away), `PARTY_FULL`, `ALREADY_IN_PARTY`, `INVITE_EXPIRED`, `NOT_PARTY_HOST` (a guest pressing FIGHT in Private Room mode sees "Only the host can do that." and FIGHT stays), `ROOM_FULL`, `ALREADY_IN_ROOM` (the guest is already in another room: the party shows "Mara is in another room."), `VERSION_MISMATCH`, `TIMEOUT`. A failed join (`ROOM_FULL`, `ROOM_EXPIRED`, `VERSION_MISMATCH`, `TIMEOUT`) shows its message in the guest's slot, and the Join button stays so she can try again; the host sees nothing. A guest who is in a fight, a purchase or a dialog sees nothing change: the Join button waits in her slot for as long as the room lives. If the guest leaves the party while the host is creating the room, the room is created and the host is told "Mara left the party."; the existing lobby then waits for an opponent. If the host leaves the party, the guest becomes host of an empty party.
 
 ### 5.8 Failure summary
 
 | Flow | Failure | What the player sees | Next action named |
 |---|---|---|---|
 | Boot | No WebGL | A plain message | Reload; turn on hardware acceleration |
+| Boot | The script never loads | After 10 seconds the skeleton text becomes a message and a Reload button | Reload |
 | Boot | Fighter does not load | Silhouette plus "Your fighter could not be shown. You can still fight." | Retry; or just FIGHT |
 | Fight now | Fight load fails | Message under FIGHT | Try again |
 | Post-fight | Earn fails | Status line, wallet unchanged | None needed |
@@ -1134,6 +1219,7 @@ Failures: `FRIEND_OFFLINE` (the friend went away), `PARTY_FULL`, `ALREADY_IN_PAR
 | Buy | Any `Result` error | Message in the dialog | Try again, or Cancel |
 | Add friend | Any `Result` error | Message under the field | Fix the name, or wait |
 | Invite | Any `Result` error | Message under the row or slot | Invite again |
+| Join the host's room | `ROOM_FULL`, `ROOM_EXPIRED`, `VERSION_MISMATCH`, `TIMEOUT` | Message in the guest's slot, Join stays | Try again, or ask for a new room |
 
 ## 6. The 3D gym
 
@@ -1195,11 +1281,13 @@ Camera poses (a pure function `placeGymCamera(camera, pose, seconds)` in `src/ar
 |---|---|---|---|
 | Gym, Social | 5.0 m | 1.0 m | full body; drift: yaw plus or minus 6 degrees, one cycle in 24 s |
 | Career | 5.6 m | 1.0 m | fighter small at the left via the view offset |
-| Shop | 4.2 m | 1.0 m | fighter at the left third |
-| Customize, Body | 3.6 m | 1.0 m | full body |
+| Shop | 4.2 m | 1.0 m | fighter at the left third (80 percent of the view height) |
+| Customize, Body | 4.2 m | 1.0 m | full body. At 3.6 m the half height of the view is 0.96 m and the feet sit 1.0 m below the target, so they would be cut off; at 4.2 m it is 1.13 m. |
 | Customize, Skin | 2.2 m | 1.45 m | head and shoulders |
 | Customize, Shorts | 2.6 m | 0.95 m | hips and legs |
 | Customize, Gloves | 2.2 m | 1.25 m | chest and hands |
+
+Fit rule, tested in `gym-camera.test.mjs` from step 3: for every full-body pose (Gym, Social, Career, Shop, Body) the head and the feet project inside the free rectangle (the view minus the top bar) at 1920x1080, 1366x768 and 844x390. At 844x390 the Body pose puts the head 12 px under the bar and the feet 22 px above the bottom edge, which is the tightest case.
 
 The view offset (`camera.setViewOffset`) moves the fighter into the free middle of the screen when the friends panel or the item grid takes a side, so the fighter is not hidden behind a panel and no DOM layout depends on the canvas. Moves between poses tween over 650 ms with the existing `easeInOut` from `walkout-camera.js`. With reduced motion the drift is off and the moves are cuts.
 
@@ -1368,6 +1456,7 @@ Today `main.js` line 98 creates the renderer with no guard, so without WebGL the
 - Cards and swatches have fixed aspect boxes. Images are not used; swatches are coloured boxes.
 - The friends drawer and the dialogs overlay the canvas; they never push the top bar or the rail.
 - The count-up changes digits inside a fixed-width box, and the "+100" chip lives in space reserved next to the wallet.
+- The left rail is a fixed bottom-anchored stack with a reserved row (D23), so FIGHT does not move between tabs or modes, and neither does the mode selector when Match options or the Room chip comes and goes. The friends handle, the party chips and the caption under the fighter are overlays at fixed positions.
 - Text size changes (7.7) happen from the settings dialog, never while the player is looking at the gym.
 - The frame counter (`#hint.is-counter`, `base.css`) sits top right at 124 px with z-index 30, which is the friends panel and the wallet area. `gym.css` moves it to the bottom centre while the gym shows, the way `base.css` already hides it behind the lobby.
 
@@ -1421,6 +1510,16 @@ Computed with the WCAG relative luminance formula. Text needs 4.5:1, large text 
 | `--cr-red` #d63a44 | 4.34 | 4.02 | 3.73 | not for text |
 | `--cr-blue` #3b6fe0 | 4.33 | 4.01 | 3.72 | not for text |
 
+Pairs the table does not cover, measured the same way:
+
+| Pair | Ratio | What follows |
+|---|---|---|
+| `#111` on `--cr-gold` | 9.77 | Primary buttons, and the count badges (gold fill, `#111` number). |
+| `--cr-text` on `--cr-red` | 3.98 | Fails 4.5:1: no badge, chip or button has a red fill with text on it. |
+| `--cr-line-strong` (the button border) on `--cr-surface-2` | 2.62 | Below 3:1, so no state rests on a border alone: Equipped, selected and active are words, a check mark or a gold marker. |
+| `--cr-text` at 0.45 opacity (disabled) on `--cr-surface-2` | 4.01 | Disabled controls are exempt, and the reason beside one is full-contrast text. A loading button is not dimmed (`aria-busy` is not `aria-disabled`). |
+| `--cr-gold` focus ring on a mid-tone warm backdrop (200, 160, 100) | 1.25 | A ring drawn straight on the gym would be invisible; see rule 7. |
+
 Rules that follow:
 
 1. `--cr-red` and `--cr-blue` are never used as text (they fail 4.5:1). They are corner accents only, always with the word Red or Blue beside them, and they pass 3:1 as interface parts on the bg and surface.
@@ -1429,19 +1528,34 @@ Rules that follow:
 4. Error text (`--cr-danger`) sits on `--cr-surface` or `--cr-surface-2` only (4.94 and 4.58). On a scrim over a bright backdrop it would be 4.13:1, which fails, so it never sits directly on the scene.
 5. Disabled controls are exempt from contrast rules, but the reason beside them is normal text.
 6. A contrast test (`tools/tests/gym-contrast.test.mjs`) parses the tokens from `base.css` and asserts these ratios, so a token change that breaks them fails the build.
+7. Everything that sits over the 3D view has a backing: the rail (mode selector, reserved row, line and FIGHT), the party chips, the friends handle, the caption under the fighter ("Kai", "Previewing: Gold shorts"), and the status lines. The backing is the solid `--cr-surface` or the 0.88 scrim and extends at least 6 px beyond each control, so the 2 px gold ring and its 2 px offset lie on it and the text has the ratios above. The top bar is solid.
+8. Presence is a word plus a dot, and the dot differs in shape as well as colour:
+
+| Word | Dot | Colour token (on `--cr-surface`) |
+|---|---|---|
+| Online | filled circle | `--cr-good` (7.20) |
+| In lobby | filled square | `--cr-gold` (9.61) |
+| In match | filled diamond | `--cr-gold` (9.61) |
+| Away | ring | `--cr-dim` (7.90) |
+| Offline | short dash | `--cr-dim` (7.90) |
+
+In the wireframes `*` is a filled dot and `o` a ring.
 
 #### Focus and navigation
 
 - The focus ring is the existing 2 px gold outline (`.cr-btn:focus-visible`); new controls use the same rule. It is never removed.
-- DOM order is reading order: top bar (tabs, wallet, profile chip, gear), then the tab's content (Gym: Taunt, party slots, friends panel), then the left rail last (room chip, mode selector, Match options, FIGHT). FIGHT is focused at cold start, so Enter is enough; Shift+Tab walks back up.
+- DOM order is reading order: top bar (tabs, wallet, profile chip, gear), then the tab's content (Gym: Taunt, party slots, friends panel), then the left rail last, top to bottom as it is drawn (mode selector, Match options or the room chip, FIGHT). FIGHT is focused at cold start, so Enter is enough; Shift+Tab walks back up.
 - Roving focus (one Tab stop, arrows inside): the tab strip, the mode radio list, the category list, the item grid (Left, Right, Up, Down; Home and End), the friend list (Up and Down between rows, Left and Right between a row's actions).
-- Menus and dialogs trap focus through the existing `overlay.js`; the profile menu and the mode menu use the same stack so Escape closes the newest.
+- Menus and dialogs trap focus through the existing `overlay.js`; the profile menu and a friend's "..." menu use the same stack so Escape closes the newest.
 - Keys the page owns do not clash: letters are not used as gym shortcuts, because `G`, `P` and the tour keys already exist in `screen-flow.js`; inside a text field the keydown stops at the field as the name dialog already does.
-- Gamepad (step 8, new module `src/ui/gamepad-nav.js`): the standard mapping. D-pad or left stick moves focus to the nearest control in that direction (a pure function over element rectangles); A (button 0) clicks; B (1) sends Escape; Start (9) presses FIGHT; LB and RB (4 and 5) switch tabs; Y (3) taunts. The mapper is a pure function over gamepad snapshots, tested in Node. Real devices cannot be tried here (1.4). The fight itself is not gamepad playable (F3, Q6).
+- Gamepad (step 8, new module `src/ui/gamepad-nav.js`): the standard mapping. D-pad or left stick moves focus to the nearest control in that direction (a pure function over element rectangles); A (button 0) clicks; B (1) sends Escape; Start (9) presses FIGHT; LB and RB (4 and 5) switch tabs; Y (3) taunts. The mapper is a pure function over gamepad snapshots, tested in Node. Real devices cannot be tried here (1.4).
+- Focus moved by script after a mouse click does not match `:focus-visible`, so the ring would not show for a gamepad. The mapper sets `data-input="pad"` on `<html>` at the first gamepad press and `data-input="pointer"` at the next mouse move, and the stylesheet draws the gold ring on `:focus` under `[data-input="pad"]`.
+- Start presses FIGHT only when no dialog or menu is open and focus is not in a text field, so it can never press FIGHT behind the buy confirm.
+- A on a text field focuses it, so the system on-screen keyboard opens where the device has one; B leaves it. Where none exists the friend-name and room-code fields cannot be typed into with a pad: adding a friend by name needs a keyboard or touch, while accepting a request, inviting and joining need neither. The fight itself is not gamepad playable (F3, Q6).
 
 #### Touch
 
-Minimum target 44 px (`.cr-btn` already sets `min-height: 44px`). Hover-only reveals do not exist (4.1). The friends panel is a drawer on narrow screens. FIGHT is at least 52 px tall at 844x390. Safe-area insets are used as in `home.css` (`env(safe-area-inset-*)`). The page never scrolls horizontally: `html` and `body` already have `overflow: hidden` (`base.css`); regions that need to scroll do it inside themselves.
+Minimum target 44 px (`.cr-btn` already sets `min-height: 44px`), including the party chips, the tab strip, the segmented mode control and every "..." button, with at least 8 px between neighbouring targets. On touch the first tap on an item card previews it and shows its action (D24). Hover-only reveals do not exist (4.1). The friends panel is a drawer on narrow screens. FIGHT is at least 52 px tall at 844x390. Safe-area insets are used as in `home.css` (`env(safe-area-inset-*)`). The page never scrolls horizontally: `html` and `body` already have `overflow: hidden` (`base.css`); regions that need to scroll do it inside themselves.
 
 #### Reduced motion
 
@@ -1459,13 +1573,14 @@ A new preference `textSize` with the values `normal` (1), `large` (1.2) and `lar
 | `src/ui/settings.js` | A `textSize` segment in `SEGMENTS` (next to `hudSize`, line 49) and a row in the interface section (line 210). |
 | `src/main.js` | An `applyTextSize(prefs)` beside `applyHudSize` (line 267): sets `--cr-text-scale` on the root, called from `applyPreferences` (line 277) and at startup. About 6 lines. |
 | `src/ui/base.css` | The `--cr-step--1`, `--cr-step-0`, `--cr-step-1` and `--cr-step-2` tokens become `calc(Npx * var(--cr-text-scale, 1))`. The `clamp()` tokens for display sizes are untouched. |
+| Top bar and rail | The top bar's right cluster (wallet, profile chip, Settings, status) never shrinks or scrolls; the tab strip takes the rest and scrolls inside itself (2.4). The reserved row and the line above FIGHT use `min-height` for two lines, and at 844 wide the segmented mode control becomes a radio list when its labels would not fit. |
 | Layout | Components use `min-height`, never a fixed height, so text can grow; regions scroll inside themselves. Step 8 takes screenshots at 1.4 at 1366x768 and 844x390 to check that nothing overlaps. |
 
 ### 7.8 Safety
 
 - Friend names are user content. They are set with `textContent` only. `kit.js` `el()` does this by construction, and the source scan test (`tools/tests/gym-safety.test.mjs`) fails if any file named `gym*.js` or `name-dialog.js` under `src/ui` contains `innerHTML`, `insertAdjacentHTML` or `outerHTML`. (Today no file under `src` outside the vendored three.js uses them.)
 - A party member's look (`party.members[i].fighter`) comes from another player's page and is validated with `checkFighter` and the shape check before the gym builds a body from it (6.3).
-- Names are checked by the service with `checkDisplayName` (3 to 16 characters, letters, numbers, spaces, `-` and `_`; `contract.js`), so a name cannot carry markup, line breaks or direction-control characters (those are not letters). The screen also checks before sending. CSS uses `overflow-wrap: anywhere` and an ellipsis so a long unbroken name cannot widen a row, and the full name is in the `aria-label`.
+- Names are checked by the service with `checkDisplayName` (3 to 16 characters, letters, numbers, spaces, `-` and `_`; `contract.js`), so a name cannot carry markup, line breaks, combining marks or direction-control characters (those are not letters or digits). `\p{L}` does still allow letters from any script, including right-to-left ones, which can reorder the text next to a name, and look-alike letters from another script (a Cyrillic "o" in "Rook"). A name is therefore always drawn as its own isolated run (`unicode-bidi: isolate` with `dir="auto"`), never joined into a sentence with other text on one line, and look-alike names are handled by Block and by the "Offensive name" report reason; a confusables check is Q18. The screen also checks before sending. CSS uses `overflow-wrap: anywhere` and an ellipsis so a long unbroken name cannot widen a row, and the full name is in the `aria-label`.
 - The only messages one player can send another are the four emote presets. The only text fields in the gym are the friend-name field and the room code field. There is no chat, no free-text report note, no free-text status.
 - Every friend entry, request row and party member has Block, and every friend entry and party member has Report. A blocked person cannot send requests or invites, does not appear in the friends list, and cannot detect the block (`USER_UNAVAILABLE` is one message for every cause).
 - Report reasons are a fixed list (section 8). In local mode a report is stored on this device and the dialog says so, so no one is told a moderator received it.
@@ -1532,7 +1647,7 @@ Presence words, in this order: `online` shows "Online", `lobby` "In lobby", `mat
 | `setFighter(choice)` | none | `NOT_IN_PARTY`, `INVALID_FIGHTER` |
 | `emote(emoteId)` | none | `NOT_IN_PARTY`, `RATE_LIMITED` |
 
-A party has two slots (`PARTY_SIZE` 2): the host in slot 0 and one friend in slot 1. An invite lasts `PARTY_INVITE_TTL_SECONDS` (60). `Party.roomCode` is set when the host makes a private room; the other member's page joins it by itself, using the existing `rooms.join`, and the party Ready flag becomes the room Ready flag. That keeps `rooms` as the one place a match is arranged and the party only the way to get two people into the same room.
+A party has two slots (`PARTY_SIZE` 2): the host in slot 0 and one friend in slot 1. An invite lasts `PARTY_INVITE_TTL_SECONDS` (60). `Party.roomCode` is set when the host makes a private room; the other member's page joins it with the existing `rooms.join` (by itself on a landing, with a Join button otherwise, D25), and the party Ready flag becomes the room Ready flag. That keeps `rooms` as the one place a match is arranged and the party only the way to get two people into the same room.
 
 ### 8.4 Wallet and inventory
 
@@ -1647,7 +1762,7 @@ Verification on this machine runs a static server (`python3 -m http.server 9211 
 
 | Step | Files created | Files changed | Tests | Preview scene and links | Acceptance check |
 |---|---|---|---|---|---|
-| **1. Gym stage and FIGHT** | `src/ui/gym.js`, `gym.css`, `name-dialog.js`; `src/shell/gym-shell.js`, `gym-stage.js`; `src/arena/gym/gym-room.js`, `gym-camera.js`, `idle-plan.js`, `gym-fighter.js`, `rig-kit.js`; `tools/preview/scenes/gym.js` | `index.html` (skeleton, `gym.css` link); `src/main.js` (construct `gymShell` instead of home, renderer guard, loop hook, preferences hook, deep link; budget 9.3); `src/shell/online-match.js` (the two `'home'` names become `'gym'`, 3.8); `src/arena/post-fx.js` (`setScene`); `src/quality.js` (`gymFps`); `src/ui/kit.js` (`reducedMotion`, with a case in `kit.test.mjs`); `src/ui/online.js` (remove `LATER`). Removed: `home.js`, `home.css`, `ui-home.test.mjs`, `snapshots/ui-home.txt`, `scenes/home.js`. A temporary "More" button holds Controls, Arena tour and Edit name; the mode selector has Practice and Private Room. | `ui-gym.test.mjs` with `snapshots/ui-gym.txt` (default, busy, error with retry, no name, room chip, status kinds, focus on FIGHT, Escape does nothing); `gym-camera.test.mjs`; `idle-plan.test.mjs`; `gym-hair-parity.test.mjs` (gym hair equals `DEFAULT_FIGHTERS[0]`); `gym-rig-parity.test.mjs` (Plan B copy against `fight.js`, 6.3); a test that no text says "Coming later" | Preview: `/tools/preview/?scene=gym` with `&show=default\|busy\|error\|loading\|nowebgl`. Real: `/` and `/?screen=gym`. | Cold start lands in the gym. FIGHT, fight, result, Escape, gym works with the keyboard only. The fighter shows, idles and taunts on click (or the Taunt button). `gymMemory()` returns to the first-leave counts after 10 enter and leave loops. Draw calls and triangles logged per tier against 6.5. No WebGL shows the message. |
+| **1. Gym stage and FIGHT** | `src/ui/gym.js`, `gym.css`, `name-dialog.js`; `src/shell/gym-shell.js`, `gym-stage.js`; `src/arena/gym/gym-room.js`, `gym-camera.js`, `idle-plan.js`, `gym-fighter.js`, `rig-kit.js`; `tools/preview/scenes/gym.js` | `index.html` (skeleton, `gym.css` link); `src/main.js` (construct `gymShell` instead of home, renderer guard, loop hook, preferences hook, deep link; budget 9.3); `src/shell/online-match.js` (the two `'home'` names become `'gym'`, 3.8); `src/arena/post-fx.js` (`setScene`); `src/quality.js` (`gymFps`); `src/ui/kit.js` (`reducedMotion`, with a case in `kit.test.mjs`); `src/ui/online.js` (remove `LATER`). Removed: `home.js`, `home.css`, `ui-home.test.mjs`, `snapshots/ui-home.txt`, `scenes/home.js`. A temporary "More" button holds Controls, Arena tour and Edit name; the mode selector has Practice and Private Room. | `ui-gym.test.mjs` with `snapshots/ui-gym.txt` (default, busy, error with retry, no name, room chip, status kinds, focus on FIGHT, Escape does nothing); `gym-camera.test.mjs` (poses, and from step 3 the fit rule of 6.2); `idle-plan.test.mjs`; `gym-hair-parity.test.mjs` (gym hair equals `DEFAULT_FIGHTERS[0]`); `gym-rig-parity.test.mjs` (Plan B copy against `fight.js`, 6.3); a test that no text says "Coming later" | Preview: `/tools/preview/?scene=gym` with `&show=default\|busy\|error\|loading\|nowebgl`. Real: `/` and `/?screen=gym`. | Cold start lands in the gym. FIGHT, fight, result, Escape, gym works with the keyboard only. The fighter shows, idles and taunts on click (or the Taunt button). `gymMemory()` returns to the first-leave counts after 10 enter and leave loops. Draw calls and triangles logged per tier against 6.5. No WebGL shows the message. |
 | **2. Top bar and tabs** | `src/ui/gym-topbar.js`, `focus-nav.js`; `src/shell/landing.js` | `src/main.js` (landing state and Escape routing move out: net negative); `src/ui/preferences.js`, `settings.js`, `base.css` (text size, version in Settings); `gym.js` (More menu replaced by the profile chip menu) | `landing.test.mjs` (names, alias, deep links, the Escape table in 3.4); `focus-nav.test.mjs`; `ui-gym-topbar.test.mjs`; `preferences.test.mjs` additions for `textSize`; `gym-contrast.test.mjs` | Preview: `&show=topbar\|profile-menu\|status-kinds\|text-large`. Real: `/?screen=gym` | Edit name, Controls and Arena tour are two clicks. Settings is one. The tab strip is not drawn while there is one tab. Text size 1.4 shows no overlap at 1366x768 and 844x390. Contrast test green. |
 | **3. Customize** | `src/services/catalog.js`; `src/services/fake/inventory.js`; `src/ui/gym-customize.js`, `gym-customize.css`, `customize-model.js`, `look.js` | `src/ui/fighter-store.js` (slots and `migrateFighters`, 5.4); `index.html` (`gym-customize.css` link); `menu.js` (red corner points to Customize); `lobby.js` (`online` to `main`, two lines); `src/main.js` (`ensureFighter`, `savedFighters`, offline choices from the look; budget); `fake-service.js` (inventory namespace and capability); `gym-fighter.js` (`setLook`, `preview`); `gym-stage.js` (category poses) | `fighter-store.test.mjs` (the M9 cases); `shape.test.mjs` (its `online` cases and the "nothing left, nothing stored" case are rewritten for `main`, M4 and M10); `look.test.mjs`; `catalog.test.mjs` (ids unique, values on the roster, free set present); `inventory.test.mjs`; `customize-model.test.mjs`; `ui-customize.test.mjs` | Preview: `&show=customize\|customize-skin\|customize-gloves\|customize-error`. Real: `/?screen=gym&tab=customize` | An equip survives a reload. The fight shows the same look (skin, shorts, gloves, shape). A hover preview does not survive a reload. A saved `online` or `red` shape appears as `main` after the first boot. Customize to FIGHT is one click. |
 | **4. Social and party** | `src/services/fake/social.js`, `party.js`, `presence.js`; `src/ui/gym-social.js`, `gym-social.css` | `fake-service.js`, `fake/store.js` (keys), `config.js` (`FRIENDS_MAX`, `PARTY_SIZE`, `PARTY_INVITE_TTL_SECONDS`); `gym.js` (panel, party slots); `index.html` (`gym-social.css` link); `gym-stage.js` (party fighters); `src/main.js` (wiring, party room join; budget) | `social.test.mjs`; `party.test.mjs`; `presence.test.mjs`; `ui-social.test.mjs`; `gym-safety.test.mjs` (source scan, name cases) | Preview: `&show=friends\|friends-open\|requests\|friends-empty\|friends-error\|party-invited\|party-full\|report`. Real: `/?screen=gym&friends=open`, `&tab=social` | With two tabs in one browser context: add by name, accept, invite, join, the partner fighter is added to the gym scene (read through a hook, since frames are slow here), block hides them, report shows the local-mode line. Escape closes the drawer first. |
@@ -1701,6 +1816,9 @@ These are the decisions the operator may want to overturn or that need the other
 | Q12 | The offline result panel's "Change fighters" button opens SETUP (CPU opponent and rounds). | Rename it "Match options" in step 7 to agree with the gym. | Operator |
 | Q13 | `GameService.capabilities` is typed `{ practiceGuest: boolean }` and the typedef line cannot change in this phase (only additions are allowed). `GameCapabilities` documents the full shape. | After issue 21 merges, update that one line. | Both |
 | Q14 | Frame rates, response times and gamepad behaviour cannot be measured on this machine. | A short real-hardware pass by the operator at the end, using `?fps=1` at each tier. | Operator |
+| Q16 | The mode is not remembered (D22), so a player who always plays Private Room selects it every visit. | Accept: the cold-start Enter is always a fight, and Private Room is then 2 clicks. | Operator |
+| Q17 | A party guest is moved into the host's room by itself only when idle on a landing (D25). | Accept; the Join button covers every other case. | Operator |
+| Q18 | `checkDisplayName` allows letters of any script, so look-alike names exist (7.8). | Accept for the local fake. A real backend should add a confusables check and unique names, which is a contract change for the netplay owner. | Both, later backend |
 | Q15 | Match options keeps the SETUP view for the CPU opponent and rounds. Should the CPU opponent and rounds move into the Practice mode row itself? | Not now: it is a second picker set and is out of scope. | Operator |
 | Q16 | `social.add(name)` needs unique display names. The local fake has no name registry (two tabs may pick the same name) and uses the lower-cased name as the person id. | Accept for the fake. A relay needs account ids and unique handles or friend codes before Add by name can be trusted. | Operator, later backend (issue 21) |
 | Q17 | Cosmetic ownership is not enforced online: `rooms.setFighter` accepts any roster colour. | Accept for the fake. A relay checks `inventory.equipped` in `setFighter`. | Operator, later backend (issue 21) |
