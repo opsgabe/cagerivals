@@ -383,7 +383,8 @@
   }
 }
 
-/* 844 x 390 and the like: a shorter name box, so five tabs and the whole right cluster fit one row at the normal text size. */
+/* 844 x 390 and the like: with a tab strip, a shorter name box, so five tabs and the whole right cluster fit one row at the
+   normal text size. Without a strip (today) the bar has room for the whole 12 letters. */
 @media (max-width: 900px) {
   .cr-gym-bar {
     gap: var(--cr-space-2);
@@ -395,7 +396,7 @@
     padding-right: var(--cr-space-2);
   }
 
-  .cr-gym-profile-name {
+  .cr-gym.has-tabs .cr-gym-profile-name {
     width: 8ch;
   }
 
@@ -453,9 +454,16 @@
     padding-right: var(--cr-space-2);
   }
 
-  .cr-gym-profile-name {
-    width: 5ch;
+  .cr-gym-profile-name,
+  .cr-gym.has-tabs .cr-gym-profile-name {
+    width: 8ch;
     font-size: var(--cr-step-0);
+  }
+
+  /* Larger text takes the room the other 3 letters would need (the full name is under the fighter). */
+  :root[data-text-size="larger"] .cr-gym-profile-name,
+  :root[data-text-size="larger"] .cr-gym.has-tabs .cr-gym-profile-name {
+    width: 5ch;
   }
 
   .cr-gym-profile-record {
