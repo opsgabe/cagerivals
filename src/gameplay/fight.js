@@ -1464,7 +1464,7 @@ function standFrom(f, next, backOff = 0) {
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
-const CONTACT = { stop: true, limbs: true, cage: true, self: true };
+const CONTACT = { stop: true, limbs: true, cage: true, self: true, pops: true };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -1523,6 +1523,31 @@ function pushFence(f) {
     moved = true;
   }
   if (moved) retarget(f.retargeter);
+}
+// Pose pops: a joint that turns far more in one frame than it did the frame before is held to a turn that grows from a floor by
+// POP.grow each frame, so it catches up in a few frames instead of snapping. The floor is POP.hard: an IK arm swinging round to a
+// target behind it or a bad clip switch, which no real motion does (a punch turns at most about 46 degrees a frame). With POP.tight
+// on, the first POP.frames frames after a clip switch that is not a strike use POP.deg instead. Smooth fast motion (each frame close
+// to the last) is never held. Fingers and toes are left alone. Strike results move a little with it (docs/clip-harness.md).
+const POP = { deg: (25 * Math.PI) / 180, hard: (32 * Math.PI) / 180, grow: 1.2, frames: 3, tight: false };
+const POP_SKIP = /Hand(Thumb|Index|Middle|Ring|Pinky)|Toe|Eye|Jaw/, _popTo = new THREE.Quaternion();
+function limitPops(f) {
+  if (!CONTACT.pops || f.ragdoll || f.intro || (f.ko && f.koFall)) { f.popPrev = null; return; }
+  const prev = f.popPrev, key = `${f.current}|${f.moveId}`;
+  f.popAge = prev && f.popKey === key ? f.popAge + 1 : 0; f.popKey = key;
+  const floor = POP.tight && f.popAge < POP.frames && !f.move?.limb ? POP.deg : POP.hard;
+  const next = new Map();
+  for (const [name, bone] of Object.entries(f.bones)) {
+    if (POP_SKIP.test(name)) continue;
+    const q = bone.quaternion, was = prev?.get(name);
+    if (was) {
+      const angle = was.q.angleTo(q), allowed = Math.max(floor, was.step * POP.grow);
+      if (angle > allowed) { _popTo.copy(q); q.copy(was.q).slerp(_popTo, allowed / angle); bone.updateMatrix(); }
+    }
+    next.set(name, { q: q.clone(), step: was ? was.q.angleTo(q) : 0 });
+  }
+  f.popPrev = next;
+  f.bones.Hips.updateMatrixWorld(true);
 }
 // Self-collision: a glove the clip or the guard leaves inside the fighter's own chest, belly, head or neck (a lead hook's forearm
 // across the chest, an uppercut's hand through the ribs) is brought out to the skin by the hand's IK chain, with the radii scaled
@@ -2797,6 +2822,7 @@ function simulate(dt) {
     applyLimbs(cpu, you, dt);
     if (!walking) applyLimbs(you, cpu, dt);
     makeFists(you); makeFists(cpu);
+    limitPops(you); limitPops(cpu);
     poseBody(you);
     poseBody(cpu);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
