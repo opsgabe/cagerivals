@@ -185,6 +185,7 @@ const TD_SPEED = 1.5, TD_RANGE = 1.35, CPU_TD_RANGE = 1.15, TD_DAMAGE = 11;
 // A takedown costs COST.takedown (about a third of the bar; more than that must be left, so the shot never empties it) and cannot be
 // tried again for COOLDOWN.takedown. A stuffed shot costs the attacker TD_STUFFED more on top, taken when the defender shoves him off.
 const TD_STUFFED = 15;
+const TD_SLAM_COST = 16; // the old takedown cost; slam damage still reads stamina after this much, so the cost rise does not change it
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 // Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
@@ -1313,7 +1314,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
   if (range > TD_RANGE) { if (att === fighters[0]) flash('TOO FAR'); return; }
   if (!ready(att, 'takedown') || att.exhausted || att.stamina <= COST.takedown) return denied(att, 'takedown'); // COOLDOWN or LOW STAMINA on screen
   const finishes = Math.random() < takedownChance(att, def);
-  const slamDmg = TD_DAMAGE * massFactor(att, def) * fatigue(att); // read before the cost is paid, as it was before it cost a third of the bar
+  const slamDmg = TD_DAMAGE * massFactor(att, def) * (0.6 + 0.4 * Math.min(1, Math.max(0, att.stamina - TD_SLAM_COST) / 100)); // tiredness as it was read when the shot cost 16, so the slam hits exactly as hard as before the cost rise
   if (!spend(att, COST.takedown)) return denied(att, 'takedown');
   useCooldown(att, 'takedown');
   // The shot starts where the clip's hips separation matches the real range, so the pair only closes what is left.

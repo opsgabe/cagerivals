@@ -96,7 +96,7 @@ test('a takedown costs a third of the bar and cools down for 8 s; a refused C sa
     return cpu.move.dmg;
   };
   const [full, tired] = [slam(100), slam(40)];
-  assert.ok(Math.abs(full / tired - 1 / 0.76) < 0.01, `slam damage follows the stamina the shot started with (${full / tired}, want ${1 / 0.76})`);
+  assert.ok(Math.abs(full - 10.296) < 0.001 && Math.abs(tired - 7.656) < 0.001, `slam damage is unchanged from before the cost rise: ${full}, ${tired}, want 10.296, 7.656`);
 
   // too tired: the whole cost is needed, and more than the cost, so the shot never empties the bar
   setUp(ctx, { x: 0, z: 0 }, { x: 0, z: 1 }, { defStamina: 100 });
