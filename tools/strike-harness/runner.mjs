@@ -185,7 +185,9 @@ export async function createRunner({ fps: fps0 = 60, rules = null, arena = null,
     };
 
     let cpuFirst = null, cpuMove0 = null; // the opponent's first strike of its own after the first press
+    let release = null; // spec.holdPost: the chord's modifier keys stay down until this frame (a player holding S through a body shot)
     const step = () => {
+      if (release && frameNo >= release.at) { for (const m of release.mods) send('keyup', m); release = null; }
       const prevT = you.t, prevMove = you.move;
       fight.update(dt); frameNo++;
       if (presses.length && cpuMove0 !== null && !cpuFirst && cpu.moveId !== cpuMove0 && cpu.move?.limb) cpuFirst = { anim: cpu.move.anim, at: (frameNo - 1) * dt };
@@ -213,7 +215,7 @@ export async function createRunner({ fps: fps0 = 60, rules = null, arena = null,
     run(frames(SETTLE * 0.6));
     unplant();
     run(frames(SETTLE * 0.4));
-    if (spec.behaviour === 'walking_back') { hooks.setPractice('retreat'); run(frames(0.4)); }
+    if (spec.behaviour === 'walking_back') { hooks.setPractice('retreat'); run(frames(spec.retreatRun ?? 0.4)); }
     let riseAt = null; // 'down': the meter fills this many frames after the first press
     if (spec.behaviour === 'getting_up') {
       hooks.knockDown(cpu, you);
@@ -243,10 +245,15 @@ export async function createRunner({ fps: fps0 = 60, rules = null, arena = null,
         stamina: you.stamina, exhausted: you.exhausted, rangeAtPress: dist(),
         cpu: cpu.down ? 'down' : cpu.move?.immune ? 'immune' : cpu.move ? cpu.move.anim : cpu.dodge ? 'dodge' : cpu.blocking ? 'guard' : cpu.locomotion ? 'walking' : 'idle',
       };
+      // spec.holdPre / spec.holdPost (seconds, first press only): the modifier keys go down that long before the key and stay down that
+      // long after it, as a player holding S for a body shot does. The default is the harness's: the chord on a single frame.
+      const hold = n === 1 && (spec.holdPre || spec.holdPost);
       for (const m of chord.mods) send('keydown', m);
+      if (hold && spec.holdPre) { run(frames(spec.holdPre)); p.frameAt = frameNo; if (n === 1) cpuMove0 = cpu.moveId; }
       send('keydown', chord.key);
       step();
-      for (const m of chord.mods) send('keyup', m);
+      if (hold && spec.holdPost) release = { at: frameNo + frames(spec.holdPost), mods: chord.mods };
+      else for (const m of chord.mods) send('keyup', m);
       send('keyup', chord.key);
       cur = null;
     };
