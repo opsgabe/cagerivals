@@ -182,7 +182,7 @@ const DODGE = { dur: 0.4, peak: 0.35, head: 0.2, lean: 0.4, twist: 0.25, drop: 0
 // TD_RANGE: how far apart (root to root) a takedown can start; the shot closes the rest. The CPU still shoots only
 // from CPU_TD_RANGE, as before.
 const TD_SPEED = 1.5, TD_RANGE = 1.35, CPU_TD_RANGE = 1.15, TD_DAMAGE = 11;
-// A takedown costs COST.takedown (about a third of the bar, needed in full: the shot is not worth starting half spent) and cannot be
+// A takedown costs COST.takedown (about a third of the bar; more than that must be left, so the shot never empties it) and cannot be
 // tried again for COOLDOWN.takedown. A stuffed shot costs the attacker TD_STUFFED more on top, taken when the defender shoves him off.
 const TD_STUFFED = 15;
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
@@ -1311,8 +1311,9 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
   const range = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
   if (range > TD_RANGE) { if (att === fighters[0]) flash('TOO FAR'); return; }
-  if (!ready(att, 'takedown') || att.exhausted || att.stamina < COST.takedown) return denied(att, 'takedown'); // COOLDOWN or LOW STAMINA on screen
+  if (!ready(att, 'takedown') || att.exhausted || att.stamina <= COST.takedown) return denied(att, 'takedown'); // COOLDOWN or LOW STAMINA on screen
   const finishes = Math.random() < takedownChance(att, def);
+  const slamDmg = TD_DAMAGE * massFactor(att, def) * fatigue(att); // read before the cost is paid, as it was before it cost a third of the bar
   if (!spend(att, COST.takedown)) return denied(att, 'takedown');
   useCooldown(att, 'takedown');
   // The shot starts where the clip's hips separation matches the real range, so the pair only closes what is left.
@@ -1342,7 +1343,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
     });
     setMove(def, {
       anim: pair.vic, speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: impact, paired: true,
-      dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
+      dmg: slamDmg, attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
     tally('takedowns', att);
   } else {
@@ -1518,7 +1519,7 @@ function cpuThink(cpu, you, dt) {
   }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
   // (Only when it can pay and is off cooldown: otherwise it gets on with striking instead of wasting the think.)
-  if (d < CPU_TD_RANGE && ready(cpu, 'takedown') && !cpu.exhausted && cpu.stamina >= COST.takedown && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
+  if (d < CPU_TD_RANGE && ready(cpu, 'takedown') && !cpu.exhausted && cpu.stamina > COST.takedown && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
   // occasional big kick. Elbows, knees and the short punches only during a clinch.
   const options = clinching ? CPU_CLINCH_MOVES : CPU_OPEN_MOVES;

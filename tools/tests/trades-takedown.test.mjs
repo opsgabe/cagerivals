@@ -37,6 +37,16 @@ test('two strikes in flight at the same time both land, and each fighter reacts 
   runner.dispose();
 });
 
+test('a strike that took a hit in the trade window and then misses still plays the reaction to that hit', async () => {
+  const runner = await createRunner();
+  const t = trade(runner, 'headKick', 'cross', 0, 1.2); // the kick lands on the CPU, whose cross is already in its window and falls short
+  assert.equal(t.results[0], 'LANDED');
+  assert.equal(t.w.recs.find(r => r.slot === 1).result, 'WHIFF', 'the cross misses');
+  assert.ok(t.w.recs.find(r => r.slot === 1).traded, 'after taking the kick');
+  assert.ok(t.anims.cpu.some(x => REACTIONS.includes(x)), `the CPU still flinches from the kick (${t.anims.cpu})`);
+  runner.dispose();
+});
+
 test('a strike still in its early wind-up is stopped by a hit; the hit lands', async () => {
   const runner = await createRunner();
   const t = trade(runner, 'headKick', 'jab', 0, 1.0); // the jab lands at 0.15 s, the kick has 0.2 s before it can touch
@@ -78,13 +88,27 @@ test('a takedown costs a third of the bar and cools down for 8 s; a refused C sa
   forced(true, press);
   assert.ok(isTd(), 'ready again at 8.2 s');
 
-  // too tired: the whole cost is needed
+  // the slam hits as hard as it did before the shot cost anything: tiredness is read before the cost is paid
+  const slam = start => {
+    setUp(ctx, { x: 0, z: 0 }, { x: 0, z: 1 }, { defStamina: 100 });
+    you.stamina = start;
+    forced(true, () => hooks.attemptTakedown(you, cpu));
+    return cpu.move.dmg;
+  };
+  const [full, tired] = [slam(100), slam(40)];
+  assert.ok(Math.abs(full / tired - 1 / 0.76) < 0.01, `slam damage follows the stamina the shot started with (${full / tired}, want ${1 / 0.76})`);
+
+  // too tired: the whole cost is needed, and more than the cost, so the shot never empties the bar
   setUp(ctx, { x: 0, z: 0 }, { x: 0, z: 1 }, { defStamina: 100 });
   you.stamina = 29; seen.length = 0;
   await flush();
   press();
   assert.ok(!isTd() && seen.includes('LOW STAMINA'), `C at 29 stamina says LOW STAMINA (${seen})`);
   assert.ok(Math.abs(you.stamina - 29) < 1, 'and costs nothing');
+  you.stamina = 30; seen.length = 0;
+  await flush();
+  press();
+  assert.ok(!isTd() && !you.exhausted, 'with exactly the cost left the shot is refused, not started into exhaustion');
 
   // the CPU pays the same and waits the same
   setUp(ctx, { x: 0, z: 0 }, { x: 0, z: 1 }, { defStamina: 100 });
