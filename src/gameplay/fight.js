@@ -105,14 +105,17 @@ const tradeFrom = mv => mv.hit - (mv.activeBefore ?? ACTIVE_BEFORE) - TRADE_WIND
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
-// stepIn: a knee or an elbow reaches 0.2 to 0.4 m less than a punch does, so it brings the fighter forward by the
-// distance it falls short of the target, up to this many metres (startMove), as a real one is thrown with a step.
+// stepIn: the most a strike steps in behind itself, in metres (startMove). A knee or an elbow reaches 0.2 to 0.4 m less than a
+// punch does, so it brings the fighter forward by the distance it falls short of the target, as a real one is thrown with a step.
 const STEP_IN = 0.3;
-// Punches and kicks reach about 0.9 m and 1.1 m clean, which is where the spacing barrier holds the fighters, so a target
-// a little farther out (or backing away) would be missed by centimetres. Like any fighter, a punch or a kick carries a
-// small step with it, only when the target is out of reach (see startMove).
-const STEP_PUNCH = 0.22, STEP_KICK = 0.25;
-const STEP_DEAD = 0.1;  // metres past a punch's or kick's reach before it steps at all
+// A punch steps the same way, by the distance its fist would fall short of where it is aimed (wherever the target stands, however
+// tall, and backing away at its own pace), up to STEP_PUNCH. A kick carries a smaller step, and only when the target is out of reach.
+// (STEP_PUNCH stays under STEP_IN: a step of STEP_IN or more is clinch work and lowers the spacing barrier, see closeWork.)
+const STEP_PUNCH = 0.28, STEP_KICK = 0.25;
+const STEP_DEAD = 0.1;  // metres past a kick's reach before it steps at all
+const LUNGE_MARGIN = 0.03; // a lunging fist or elbow is taken this far past where the arm is estimated to give out (the estimate is the clip's pose; the real arm sits a little back)
+const LEAD_SAFETY = 1.25;  // a lunge leads a backing-off target by a quarter more than its average pace: a stride is not even
+const VEL_AVG = 0.25;      // seconds the opponent's pace is averaged over (backingAway)
 // limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
 // target: the hurtbox zone it's thrown at; aim: a finer IK target on the legs (thigh/calf).
 // heavy: snaps the head harder on a clean head hit.
@@ -523,6 +526,17 @@ function measure(f, hipsName) {
       const reach = bones[mv.limb].getWorldPosition(p).z;
       if (reach > best.reach) best = { t, reach };
     });
+    // The arm that throws it at that peak: where its root joint is, and how far the striking point (the knuckles, not the
+    // wrist) can get from there at full stretch. The lunge in startMove works from these.
+    const chain = HAND_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb];
+    if (chain) {
+      const a = actions[mv.anim];
+      mixer.stopAllAction(); a.reset().play(); a.time = best.t; mixer.update(0); root.updateMatrixWorld(true);
+      const pts = chain.map(n => bones[n].getWorldPosition(V()));
+      if (HAND_CHAINS[mv.limb]) pts.push(strikerPosition(f, mv.limb, V()));
+      best.pivot = pts[0];
+      best.arm = pts.slice(1).reduce((len, pt, i) => len + pt.distanceTo(pts[i]), 0);
+    }
     f.peaks[mv.anim] = best;
   }
   let ground = Infinity, hipYaw = 0;
@@ -623,7 +637,7 @@ function flash(text, callout = false) {
 }
 
 // Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
-const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), velAvg: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
   sprinting: false, down: null, ground: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
 const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
 function toSpawn(f, i) {
@@ -731,7 +745,7 @@ const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and ta
 function setMove(f, move, fade = 0.12) {
   if (tracer && f.move?.limb && !f.hitDone && f.move !== move) trace('replaced', { fighter: slot(f), moveId: f.moveId, by: move.anim, at: f.t });
   f.pendingHit = null;
-  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
+  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.lunging = false; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -757,6 +771,12 @@ function strikePoint(mv, opp) {
   }
   return B.Spine1.getWorldPosition(V());
 }
+// How fast the opponent has been moving straight away from f lately (m/s, 0 when it is not backing off). Steps speed it up and
+// slow it down within a stride, so the average over the last quarter second is what a strike leads it by.
+function backingAway(f, opp) {
+  const line = V().subVectors(opp.root.position, f.root.position).setY(0).normalize();
+  return Math.max(0, opp.velAvg.dot(line));
+}
 const busy = f => f.ko || f.move || f.dodge || f.check || over;
 const massFactor = (att, def) => (att.mass / def.mass) ** 0.35;
 function startMove(f, name) {
@@ -767,10 +787,24 @@ function startMove(f, name) {
   if (mv.stepIn) { // short of the target: step in behind the strike (a lunge that dies away, like the counter's)
     const opp = opponentOf(f), toward = V().subVectors(opp.root.position, f.root.position).setY(0), dist = toward.length();
     toward.normalize();
-    // A target backing away keeps going while a punch or kick is on its way: lead it by how far it will get by the hit.
+    if (HAND_CHAINS[mv.limb] || ELBOW_CHAINS[mv.limb]) {
+      // A fist or an elbow goes to the point it is aimed at (applyLimbs) as far as the arm lets it. The step is how far that
+      // point, as it will be when the strike lands, lies past the arm's reach at the peak of the clip (the shoulder, and how
+      // far the arm stretches from it at that height and side), whatever the target's size. It is delivered by the hit (the
+      // lunge dies away at KNOCK_DECAY) and capped. A target backing away keeps going meanwhile: it is led by its average pace.
+      const { pivot, arm } = f.peaks[mv.anim];
+      const at = strikePoint(mv, opp).addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), AIM.punch)
+        .sub(f.root.position).applyAxisAngle(UP, -f.root.rotation.y); // in the fighter's own frame, +z ahead
+      const ahead = pivot.z + Math.sqrt(Math.max(0, arm * arm - (at.x - pivot.x) ** 2 - (at.y - pivot.y) ** 2));
+      const reach = at.z + backingAway(f, opp) * mv.hit * LEAD_SAFETY - ahead + LUNGE_MARGIN;
+      f.lunging = reach > 0; // the spacing barrier gives way for the strike (closeWork): a short fighter's jab at a tall one has to close in past it
+      if (reach > 0) (f.knock ??= V()).addScaledVector(toward, (Math.min(reach, mv.stepIn) / (1 - Math.exp(-KNOCK_DECAY * mv.hit))) * KNOCK_DECAY);
+      return true;
+    }
+    // A target backing away keeps going while a kick is on its way: lead it by how far it will get by the hit.
     const lead = mv.stepIn < STEP_IN ? Math.max(0, opp.vel.dot(toward)) * mv.hit : 0;
     const short = dist + lead - (reachOf(f, mv) - 0.08);
-    // The small step of a punch or a kick has a dead zone: a target already in reach is not stepped into (that overshoots
+    // The small step of a kick has a dead zone: a target already in reach is not stepped into (that overshoots
     // and grazes); one clearly out of reach is.
     const need = mv.stepIn < STEP_IN ? short - STEP_DEAD : short;
     if (need > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(need + 0.04, mv.stepIn) * KNOCK_DECAY);
@@ -1677,6 +1711,7 @@ function updateFighter(f, opp, dt, input) {
   const carry = f.koFall?.carry; // the knockout shot drags the body on; whatever speed is left goes to the ragdoll
   if (carry) { f.root.position.addScaledVector(carry, (1 - Math.exp(-KO_FALL.carry * dt)) / KO_FALL.carry); carry.multiplyScalar(Math.exp(-KO_FALL.carry * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
+  f.velAvg.lerp(f.vel, 1 - Math.exp(-dt / VEL_AVG));
   keepInside(f.root.position, FENCE, ROOT_MARGIN);
   // The feet reach past the root (a back step plants ~0.4 m behind) and the head leans: push the whole fighter
   // along the flat if a foot crosses, or the head goes more than HEAD_LEAN past the fence.
@@ -2117,7 +2152,14 @@ function applyLimbs(f, opp, dt) {
       if (punch && mv.target === 'head') target.y += AIM.up;
       // Leg kicks keep tracking: the target leg barely moves unless it's lifted to check, and then
       // the kick should land on that shin rather than whiff.
-      if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') f.aimPoint = target;
+      if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') { f.aimPoint = target; f.aimRoot = opp.root.position.clone(); }
+    } else if (punch && f.aimRoot) {
+      // The aim is where the head was when it committed, but a target that has walked backward since (its feet, not a slip or a
+      // lean of the body) is followed: the punch goes to where the head has got to along the line, so a retreating step does not
+      // make it miss. A slip, a duck or a pull back moves the bones, not the root, and still beats it.
+      const line = V().subVectors(opp.root.position, f.root.position).setY(0).normalize();
+      const back = V().subVectors(opp.root.position, f.aimRoot).setY(0).dot(line);
+      if (back > 0) target = target.clone().addScaledVector(line, back);
     }
     const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb]; // knees: the clip drives them
     if (fist) fistIK(f, mv.limb, chain.map(n => B[n]), target, w);
@@ -2646,7 +2688,7 @@ function walkInCamera(f, dt) {
 // ends the CPU backs off and the barrier eases the bodies apart.
 // A knee, an elbow or an uppercut is close work (it steps in): while one is being thrown the barrier gives the clinch
 // gap, so it does not push back against the step-in lunge.
-const closeWork = f => (f.move?.stepIn ?? 0) >= STEP_IN; // the long step of knees, elbows and uppercuts, not the small one of a punch or kick
+const closeWork = f => (f.move?.stepIn ?? 0) >= STEP_IN || (!!f.move && f.lunging); // the long step of knees, elbows and uppercuts, or a punch that has to step in to reach
 function updateClinch(you, cpu, dt) {
   const was = simTime < clinchUntil;
   const d = you.root.position.distanceTo(cpu.root.position);

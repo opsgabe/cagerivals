@@ -164,3 +164,31 @@ changed, and the fight contract is untouched. The window is measured from where 
 A takedown costs 30 stamina (`COST.takedown`, the whole amount must be there: below it the press says LOW STAMINA) and has an 8 s
 cooldown from the start of the shot (`COOLDOWN.takedown`; C in the cooldown says COOLDOWN). A stuffed shot costs the attacker 15 more
 when the defender shoves him off (`TD_STUFFED`). The CPU pays and waits the same, and only shoots when it can.
+
+## Reach probe
+
+`tools/strike-harness/reach-probe.mjs` counts how a strike scores (clean, graze, miss) over many presses at the spacing the live game keeps.
+
+```
+node tools/strike-harness/reach-probe.mjs grid out.jsonl [--n 20] [--strikes a,b] [--ranges 0.9,1.0] [--behaviours idle,walking_back] [--hold 0.15,0.6] [--fps 60] [--player Female:Lightweight:1.72] [--cpu Male:Heavyweight:1.90]
+node tools/strike-harness/reach-probe.mjs table out.jsonl ...     the counts per strike, behaviour and range
+node tools/strike-harness/reach-probe.mjs cpu out.json            the CPU's own strikes against a player who stands still
+```
+
+`grid` presses each strike N times per behaviour (`idle` is the still practice dummy, `walking_back` the retreating one) and range, each press with its
+own jitter: the range moves up to 3 cm either way, and a retreating opponent has been walking 0.3 to 0.7 s, so the press lands at a different point of its
+stride. The player faces the opponent squarely, as the game keeps him. `--hold` keeps the chord's modifier keys down that many seconds before the key
+and after it, the way a player holds S for a body shot (S also walks the player back, which is why a body punch thrown that way is further from its target
+than the range at the key press). `--player` and `--cpu` pick another body as `Body:Weight class:Height`. The runner accepts `holdPre`, `holdPost` and
+`retreatRun` on a trial for these (all off by default).
+
+## Strike reach
+
+A punch or an elbow is pulled onto its aim point by IK (`applyLimbs`), so it connects only if the arm can get there. `startMove` brings the fighter forward
+behind the strike by the distance the aim point lies past the arm's reach (`measure` records, per strike, where the arm's root joint is at the peak of
+the clip and how far it stretches from there, so the step follows the target's height and size and not a fixed 0.9 m), up to `STEP_PUNCH` (0.28 m; 0.3 m
+for the uppercut and the elbows). The lunge is delivered by the moment of impact, and a target backing away is led by its average pace over the last
+quarter second (`backingAway`), not by one step of its stride. The aim point itself is committed `AIM_COMMIT` before impact as before, but a target that has
+walked backward since (its root, not a slip, a duck or a pull back, which move the bones) is followed along the line. A hit on the aimed zone anywhere along
+the fist's path of the frame is scored on that zone: a fist that climbs past the chest or shoulder into the face (a short fighter's jab at a tall one) used to
+be scored on whatever it brushed first, a graze on the body. Damage, timings and the spacing barrier are unchanged. Kicks and knees keep their old step.
