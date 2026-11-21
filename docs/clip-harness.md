@@ -111,3 +111,51 @@ Where it comes from (variety off):
 Pictures of the three worst moments, from `--render` (blue is the player, red the CPU; dots are the sampled skin, the soft shapes the
 fitted capsules, the black ring the deepest point, the red ring a bone past the fence):
 `docs/clip-harness/baseline-limb-into-body.svg`, `baseline-pose-pop.svg`, `baseline-fence.svg`.
+
+## After the contact fixes
+
+Four passes in `src/gameplay/fight.js`, each behind a switch in `CONTACT` (all on; `window.cageRivals.contact`, and
+`--contact off` in the harness gives the old fight). They run after the strikes are checked, so they never change what landed:
+
+| Pass (switch) | What it does |
+|---|---|
+| `stopLimb` (`stop`) | once a hit is decided, the striking glove, foot or elbow comes back out to the target's skin (hurtbox radius plus the measured skin offset, `SKIN`) for as long as the clip holds it inside; knees are left to the clip |
+| `pushLimbs` (`limbs`) | in every state, a hand or foot inside the other fighter's head, neck, chest, abdomen or shoulders is brought out to the skin with the same IK chains, each frame from the clip's own pose |
+| `pushFence` (`cage`) | a hand or foot carried past the fence is bent back inside with IK, not by sliding the root |
+| `pushSelf` (`self`) | a glove left inside the fighter's own chest, belly, head or neck is brought out, radii scaled by bulk |
+
+Reduced set with `--bodies`, contact off against on (max / 95th percentile / frames over the line):
+
+| Metric | Limit | Variety off: before | Variety off: after | Variety on: before | Variety on: after |
+|---|---|---|---|---|---|
+| limb into the other fighter (cm) | 2 | 12.2 / 8.0 / 7 143 | 10.2 / 5.5 / 5 462 | 11.4 / 7.8 / 7 042 | 10.7 / 5.1 / 5 321 |
+| body into the other fighter (cm) | 2 | 5.2 / 0.0 / 14 | 5.2 / 0.0 / 14 | 5.2 / 0.0 / 14 | 5.2 / 0.0 / 14 |
+| arm into own body (cm) | 2 | 11.8 / 1.9 / 1 631 | 11.8 / 1.8 / 1 146 | 11.5 / 1.8 / 1 260 | 11.5 / 1.7 / 927 |
+| bone past the fence (cm) | 0.5 | 26.2 / 0.0 / 5 | 7.2 / 0.0 / 5 | 9.1 / 0.0 / 6 | 2.5 / 0.0 / 6 |
+| pose pop (degrees) | 25 | 180 / 20.5 / 1 643 | 180 / 21.4 / 1 844 | 180 / 19.9 / 1 573 | 180 / 21.4 / 1 809 |
+| hip jump (cm) | 3 | 265 / 2.1 / 1 247 | 265 / 2.1 / 1 247 | 265 / 2.1 / 1 244 | 265 / 2.1 / 1 244 |
+| planted foot slide (cm) | 1 | 2.8 / 0.0 / 63 | 2.8 / 0.0 / 63 | 3.9 / 0.0 / 113 | 3.9 / 0.0 / 113 |
+
+(The baseline table above was measured with a round chest; these numbers use the torso ellipse oriented with the body, so a lying or
+leaning body is judged right. The "contact off" columns are the old fight under the new measurement.)
+
+Strike harness (`node tools/strike-harness.mjs --reduced`, 600 presses) before and after every pass: byte-identical results, so
+landed, whiff and graze are unchanged. Frame time of `fight.update`, headless, contact off against on: median 2.05 to 2.30 ms,
+95th percentile 2.5 to 2.85 ms (about 0.25 to 0.35 ms for the four passes, under the 1 ms budget).
+
+Pictures of the same three moments after the fixes: `docs/clip-harness/after-limb-into-body.svg` (the foot into the chest: 11.1
+to 4.4 cm), `after-fence.svg` (the foot past the fence: 26.4 to 7.3 cm) and `after-pose-pop.svg`.
+
+### Not done, and why
+
+- **Pose pops.** The 180 degree flips are the lead arm inside strikes (an aim that swings the arm round to a target behind it), and
+  the clip-switch pops are in hits and takedowns. A limiter that holds a joint that turns far more than the frame before changed
+  the strike harness: landed strikes fell from 24.0 percent to 4.2, 18.5 and 21.2 percent in three versions, because the arm snap
+  onto the target and the target's reaction poses are part of how strikes land. Limiting only grapples, ground and get-ups kept
+  strikes identical but gave little (ground max 178 to 102 degrees) and worsened fence breaks (26 to 53 cm) and foot slide, so it
+  was reverted. Fixing strike pops needs a decision to accept some change in strike results.
+- **Hip jumps.** Nearly all are the takedown clips' own travel (the pair is lined up by `TD_PAIRS`); not touched.
+- **Ground game and takedown overlap.** Most of the remaining limb-into-body frames are the top fighter's thigh and forearm inside the
+  bottom fighter's belly in held positions. Moving them needs the hips or the pair moved, which the ground code owns.
+- **Weight (foot-driven step-in, planted feet during strikes).** Not started: it changes how far a strike reaches.
+- **Knees** are not pushed out by `stopLimb`, and elbows and knees are not pushed out by `pushFence`.

@@ -109,7 +109,7 @@ async function main() {
     return;
   }
   if (o.frametime) {
-    const lab = await openLab({ variety: o.variety ?? 'off' });
+    const lab = await openLab({ variety: o.variety ?? 'off', contact: o.contact ?? 'on' });
     console.log(frametime(await measureFrameTime(lab, o)).join('\n'));
     lab.runner.dispose();
     return;
