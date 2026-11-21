@@ -96,6 +96,12 @@ const BODY_SKIN = 0.01;
 // A strike can land from ACTIVE_BEFORE before its peak until ACTIVE_AFTER after; the striker sphere is
 // swept along its real path each frame of that window against the opponent's hurtboxes.
 const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
+// A strike that is within this many seconds of its hit window opening (or past it) is not knocked out of the swing by a hit: it
+// lands, and the reaction to the hit it took plays once it has. So two strikes in flight at the same time both land (a trade).
+// Earlier in the wind-up a hit still stops it. (Measured from where a strike can first touch, not its nominal hit time: kicks land up
+// to 0.1 s before it. tools/strike-harness/trade-probe.mjs.)
+const TRADE_WINDOW = 0.1;
+const tradeFrom = mv => mv.hit - (mv.activeBefore ?? ACTIVE_BEFORE) - TRADE_WINDOW;
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
@@ -176,6 +182,10 @@ const DODGE = { dur: 0.4, peak: 0.35, head: 0.2, lean: 0.4, twist: 0.25, drop: 0
 // TD_RANGE: how far apart (root to root) a takedown can start; the shot closes the rest. The CPU still shoots only
 // from CPU_TD_RANGE, as before.
 const TD_SPEED = 1.5, TD_RANGE = 1.35, CPU_TD_RANGE = 1.15, TD_DAMAGE = 11;
+// A takedown costs COST.takedown (about a third of the bar; more than that must be left, so the shot never empties it) and cannot be
+// tried again for COOLDOWN.takedown. A stuffed shot costs the attacker TD_STUFFED more on top, taken when the defender shoves him off.
+const TD_STUFFED = 15;
+const TD_SLAM_COST = 16; // the old takedown cost; slam damage still reads stamina after this much, so the cost rise does not change it
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 // Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
@@ -186,7 +196,7 @@ const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recover: 0.2 };
 // Seconds before the same move can be thrown again, so big committed moves can't be spammed.
 const COOLDOWN = {
-  takedown: 4, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
+  takedown: 8, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
   knee: 1.3, leadKnee: 1.3, leadElbow: 0.8, rearElbow: 0.8, overhand: 1, parry: 0.6, check: 0.8,
 };
 const ready = (f, name) => !(simTime < (f.cooldowns?.[name] ?? 0));
@@ -195,7 +205,7 @@ const COST = {
   jab: 4, bodyJab: 4, cross: 7, bodyCross: 7, hook: 9, rearHook: 9, bodyHook: 8, uppercut: 9, overhand: 10,
   leadElbow: 7, rearElbow: 8, knee: 10, leadKnee: 9,
   bodyKick: 12, headKick: 13, thighKick: 9, calfKick: 8, frontKick: 9, spinKick: 16,
-  takedown: 16, dodge: 6, check: 4, parry: 3,
+  takedown: 30, dodge: 6, check: 4, parry: 3,
 };
 // Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
 // around or under the parrying hand, so they can't be parried, only blocked, slipped or ducked.
@@ -720,6 +730,7 @@ function updateStamina(f, dt) {
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
   if (tracer && f.move?.limb && !f.hitDone && f.move !== move) trace('replaced', { fighter: slot(f), moveId: f.moveId, by: move.anim, at: f.t });
+  f.pendingHit = null;
   f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
@@ -1003,6 +1014,7 @@ function trackFall(f, dt) {
 // crosses its end is swept too, up to the point where the window ends, so a slow frame cannot step over the contact.
 function checkStrike(att, def) {
   const mv = att.move;
+  if (mv?.limb && att.hitDone && att.pendingHit) return setMove(att, att.pendingHit); // the strike has landed: now the hit it took shows
   if (!mv?.limb || att.hitDone) return;
   const now = strikerPosition(att, mv.limb);
   const from = att.strikePrev ?? now;
@@ -1088,8 +1100,8 @@ function resolveHit(att, def, contact) {
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const countered = !!att.counterStrike;
-  // A strike already past its hit time has reached its target: being hit now trades with it instead of cancelling it.
-  const finishing = !!(def.move?.limb && def.move.dmg && !def.hitDone && def.t >= def.move.hit);
+  // A strike this close to landing (or past its hit time) has reached its target: being hit now trades with it instead of cancelling it.
+  const finishing = !!(def.move?.limb && def.move.dmg && !def.hitDone && def.t >= tradeFrom(def.move));
   const graze = !guarded && contact.graze && !countered;
   const clean = !guarded && !graze && contact.zone !== 'arm';
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
@@ -1117,15 +1129,18 @@ function resolveHit(att, def, contact) {
   hitStop = Math.max(hitStop, guarded || contact.zone === 'arm' ? HIT_STOP.guard : !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
-  if (finishing) { trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) }); return; } // it takes the hit and finishes its own
+  // The reaction: none for an unguarded arm hit, which is absorbed without a flinch.
+  const reaction = guarded ? HITS.guard : graze ? GRAZED
+    : contact.zone === 'head' ? (mv.heavy || countered ? HITS.headHeavy : HITS.headLight)
+    : contact.zone === 'body' ? HITS.body : contact.zone === 'leg' ? HITS.leg : null;
+  if (finishing) { // it takes the hit and finishes its own strike first; the reaction plays when that has landed (checkStrike)
+    trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) });
+    def.pendingHit = reaction;
+    return;
+  }
   if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
   def.dodge = null;
-  if (guarded) setMove(def, HITS.guard);
-  else if (graze) setMove(def, GRAZED);
-  else if (contact.zone === 'head') setMove(def, mv.heavy || countered ? HITS.headHeavy : HITS.headLight);
-  else if (contact.zone === 'body') setMove(def, HITS.body);
-  else if (contact.zone === 'leg') setMove(def, HITS.leg);
-  // An unguarded arm hit is absorbed without a flinch.
+  if (reaction) setMove(def, reaction);
 }
 
 // Start the procedural reaction to a landed shot (played by rockMotion). scale: share of the full rock.
@@ -1302,8 +1317,9 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
   const range = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
   if (range > TD_RANGE) { if (att === fighters[0]) flash('TOO FAR'); return; }
-  if (!ready(att, 'takedown')) return denied(att, 'takedown');
+  if (!ready(att, 'takedown') || att.exhausted || att.stamina <= COST.takedown) return denied(att, 'takedown'); // COOLDOWN or LOW STAMINA on screen
   const finishes = Math.random() < takedownChance(att, def);
+  const slamDmg = TD_DAMAGE * massFactor(att, def) * (0.6 + 0.4 * Math.min(1, Math.max(0, att.stamina - TD_SLAM_COST) / 100)); // tiredness as it was read when the shot cost 16, so the slam hits exactly as hard as before the cost rise
   if (!spend(att, COST.takedown)) return denied(att, 'takedown');
   useCooldown(att, 'takedown');
   // The shot starts where the clip's hips separation matches the real range, so the pair only closes what is left.
@@ -1333,7 +1349,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
     });
     setMove(def, {
       anim: pair.vic, speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: impact, paired: true,
-      dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
+      dmg: slamDmg, attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
     tally('takedowns', att);
   } else {
@@ -1371,7 +1387,7 @@ function shovedOff(f, by) {
   f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, 0.45), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.35, release: true };
   setMove(f, STUFFED, 0);
   f.poseBlend = { from, t: 0, dur: POSE_BLEND * 0.6 };
-  f.stamina = Math.max(0, f.stamina - 6);
+  f.stamina = Math.max(0, f.stamina - TD_STUFFED);
 }
 
 // After a root-motion clip, move the fighter's root to where the body ended up, then cut to the next clip.
@@ -1508,7 +1524,8 @@ function cpuThink(cpu, you, dt) {
     return;
   }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
-  if (d < CPU_TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
+  // (Only when it can pay and is off cooldown: otherwise it gets on with striking instead of wasting the think.)
+  if (d < CPU_TD_RANGE && ready(cpu, 'takedown') && !cpu.exhausted && cpu.stamina > COST.takedown && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
   // occasional big kick. Elbows, knees and the short punches only during a clinch.
   const options = clinching ? CPU_CLINCH_MOVES : CPU_OPEN_MOVES;
