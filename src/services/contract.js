@@ -207,6 +207,28 @@ export const ERRORS = {
   TIMEOUT: 'The room did not answer. Check your connection and try again.',
   STORAGE_UNAVAILABLE: 'This browser does not allow saving, so this could not be kept.',
   UNSUPPORTED: 'Not available yet.',
+  // Gym Hub (issue 11): social, party, wallet and inventory. Each message names the next action.
+  USER_NOT_FOUND: 'No fighter has that name. Check the spelling and try again.',
+  SELF_TARGET: 'That is your own name. Type the name of a friend instead.',
+  ALREADY_FRIENDS: 'You are already friends. Find them in your friends list.',
+  REQUEST_PENDING: 'A request is already waiting for that fighter. Give them time to answer.',
+  REQUEST_NOT_FOUND: 'That request is gone. Refresh the list.',
+  FRIEND_NOT_FOUND: 'That fighter is not on your friends list. Refresh the list.',
+  FRIEND_LIMIT: 'Your friends list is full. Remove a friend to add someone new.',
+  USER_UNAVAILABLE: 'That fighter cannot be added right now. Try someone else.',
+  FRIEND_OFFLINE: 'That friend is offline. Invite them when they are online.',
+  INVALID_REASON: 'Choose one of the listed reasons.',
+  RATE_LIMITED: 'Too many requests. Wait a few seconds and try again.',
+  PARTY_FULL: 'That party already has two fighters. Ask for a new invite or start your own party.',
+  NOT_IN_PARTY: 'You are not in a party. Invite a friend to start one.',
+  ALREADY_IN_PARTY: 'Leave your current party first.',
+  NOT_PARTY_HOST: 'Only the party host can do that.',
+  INVITE_NOT_FOUND: 'That invite is gone. Ask your friend to invite you again.',
+  INVITE_EXPIRED: 'That invite has expired. Ask your friend to invite you again.',
+  INSUFFICIENT_FUNDS: 'Not enough Cage Cash. Win a fight to earn more.',
+  ITEM_NOT_FOUND: 'That item is not in the shop. Reload the page and try again.',
+  ITEM_NOT_OWNED: 'You do not own that item yet. Buy it in the shop first.',
+  ALREADY_OWNED: 'You already own that item. Equip it in Customize.',
 };
 
 export const ok = (value) => ({ ok: true, value });
@@ -304,3 +326,265 @@ export function checkFighter(choice, rules, roster, other = null) {
 }
 
 export { GAME_VERSION };
+
+// ============================================================================
+// Gym Hub additions (issue 11): social, party, wallet, inventory.
+//
+// This block is typedefs only: no runtime code. The only other change in this
+// file is the new error codes at the end of ERRORS; nothing existing is edited.
+// It is kept in one place, after everything else in this file, so a merge with
+// the netplay work (issue 21) is two additions to keep, not a conflict to
+// untangle. docs/UI-GYM-HUB.md section 8 explains every name below.
+//
+// The new namespaces are optional. A service that has none of them still
+// works, and the screens then leave the matching parts out (absent, never
+// "coming later"): `GameCapabilities` says what a service has. Every call
+// resolves to a Result and never rejects, like everything else in this file.
+// Names shown to players are already checked with checkDisplayName by the
+// service, and screens still set them as text only. Constants used below
+// (FRIENDS_MAX 50, PARTY_SIZE 2, PARTY_INVITE_TTL_SECONDS 60) are added to
+// config.js by the step that needs them.
+// ============================================================================
+
+/**
+ * What a service supports, so a screen shows a feature only when it exists.
+ * `practiceGuest` is the flag that is already on GameService.capabilities;
+ * a service that adds the rest puts them in the same object (the narrower
+ * type on GameService.capabilities is updated once issue 21 has merged).
+ * The local fake answers: practiceGuest true, quickMatch false, social
+ * 'local', party true, wallet true, inventory true.
+ * @typedef {object} GameCapabilities
+ * @property {boolean} practiceGuest
+ * @property {boolean} [quickMatch]  matchmaking exists: the Quick Match mode is offered only when true
+ * @property {'none'|'local'|'online'} [social]  'local' means people on this device only; the panel says so
+ * @property {boolean} [party]       service.party exists
+ * @property {boolean} [wallet]      service.wallet exists: the wallet and the Shop tab appear
+ * @property {boolean} [inventory]   service.inventory exists: cosmetics, equip and purchase
+ */
+
+/**
+ * @typedef {'online'|'lobby'|'match'|'away'|'offline'} Presence
+ *   The words a screen shows, in this order: Online, In lobby, In match, Away, Offline.
+ */
+
+/**
+ * Another player, as a screen may show them.
+ * @typedef {object} Person
+ * @property {string} id
+ * @property {string} displayName   checked with checkDisplayName; set as text only
+ */
+
+/**
+ * @typedef {object} Friend
+ * @property {string} id
+ * @property {string} displayName
+ * @property {Presence} presence
+ * @property {number|null} lastSeenAt  epoch ms they were last seen, null while online or unknown
+ * @property {{ kind: 'party'|'room', code: string }|null} joinable  where the Join button goes; null hides Join
+ * @property {FighterChoice|null} fighter  the look to draw if they join your party; null when unknown
+ */
+
+/**
+ * A friend request. `direction` is from the point of view of this player.
+ * @typedef {object} FriendRequest
+ * @property {string} id
+ * @property {'in'|'out'} direction
+ * @property {Person} person        who it came from (in) or went to (out)
+ * @property {number} sentAt        epoch ms
+ */
+
+/**
+ * Everything the friends panel and the Social tab show.
+ * `revision` goes up on every change; a snapshot with a lower revision than
+ * one already shown is stale and must be ignored, as with Room.
+ * @typedef {object} SocialState
+ * @property {number} revision
+ * @property {Friend[]} friends
+ * @property {FriendRequest[]} incoming
+ * @property {FriendRequest[]} outgoing
+ * @property {Person[]} blocked
+ */
+
+/**
+ * The fixed reasons for a report. There is no free-text note.
+ * @typedef {'abusive-name'|'harassment'|'cheating'|'spam'|'other'} ReportReason
+ */
+
+/**
+ * @typedef {object} SocialApi
+ * @property {() => SocialState} current
+ * @property {(cb: (state: SocialState) => void) => () => void} subscribe
+ *   Calls cb once with the current state, then on every change; returns the unsubscribe function.
+ * @property {(name: string) => Promise<Result>} add
+ *   Sends a request by display name. value: { request: FriendRequest } or, when they had already
+ *   asked you, { friend: Friend }. Fails with INVALID_NAME, USER_NOT_FOUND, SELF_TARGET,
+ *   ALREADY_FRIENDS, REQUEST_PENDING, USER_UNAVAILABLE (one message for "unknown", "blocked you"
+ *   and "blocked by you", so a block cannot be detected), FRIEND_LIMIT, RATE_LIMITED, TIMEOUT.
+ * @property {(requestId: string) => Promise<Result>} accept  value: { friend: Friend }; REQUEST_NOT_FOUND, FRIEND_LIMIT
+ * @property {(requestId: string) => Promise<Result>} decline  REQUEST_NOT_FOUND. The sender is told nothing.
+ * @property {(requestId: string) => Promise<Result>} cancel   cancels one of your own outgoing requests
+ * @property {(friendId: string) => Promise<Result>} remove    FRIEND_NOT_FOUND
+ * @property {(personId: string) => Promise<Result>} block
+ *   Also removes the friendship, drops requests both ways and ends any party between you.
+ * @property {(personId: string) => Promise<Result>} unblock
+ * @property {(personId: string, reason: ReportReason) => Promise<Result>} report
+ *   INVALID_REASON. A local service keeps the report on this device and says so.
+ */
+
+/**
+ * The four emote presets, the only message one player can send another.
+ * @typedef {'taunt'|'pump'|'thump'|'battlecry'} EmoteId
+ */
+
+/**
+ * @typedef {object} PartyMember
+ * @property {Person} person
+ * @property {0|1} slot              0 is the host
+ * @property {boolean} ready
+ * @property {FighterChoice|null} fighter   their look, drawn beside yours in the gym
+ * @property {Presence} presence
+ * @property {Connection} connection
+ */
+
+/**
+ * An invite to a party, sent or received.
+ * @typedef {object} PartyInvite
+ * @property {string} id
+ * @property {string} partyId
+ * @property {Person} person         who it went to (outgoing) or came from (incoming)
+ * @property {number} expiresAt      epoch ms, PARTY_INVITE_TTL_SECONDS after it was sent
+ */
+
+/**
+ * A party of at most PARTY_SIZE (2): the host and one friend. `revision` rules as for Room.
+ * @typedef {object} Party
+ * @property {string} id
+ * @property {number} revision
+ * @property {string} hostId
+ * @property {PartyMember[]} members  host first
+ * @property {'open'|'room'|'match'} status
+ * @property {string|null} roomCode   set when the host made a private room; members join it by themselves
+ * @property {PartyInvite[]} invites  outgoing invites still waiting (host only)
+ */
+
+/**
+ * @typedef {object} PartyState
+ * @property {Party|null} party
+ * @property {PartyInvite[]} incoming  invites this player has received
+ */
+
+/**
+ * @typedef {object} PartyApi
+ * @property {() => PartyState} current
+ * @property {(cb: (state: PartyState) => void) => () => void} subscribe  as SocialApi.subscribe
+ * @property {(friendId: string) => Promise<Result>} invite
+ *   Starts a party if there is none. FRIEND_OFFLINE, PARTY_FULL, ALREADY_IN_PARTY, NOT_PARTY_HOST, FRIEND_NOT_FOUND.
+ * @property {(inviteId: string) => Promise<Result>} cancelInvite  INVITE_NOT_FOUND
+ * @property {(inviteId: string) => Promise<Result>} accept   joins the inviting party; INVITE_NOT_FOUND, INVITE_EXPIRED, PARTY_FULL, ALREADY_IN_PARTY
+ * @property {(inviteId: string) => Promise<Result>} decline  INVITE_NOT_FOUND
+ * @property {(partyId: string) => Promise<Result>} join
+ *   The Join button on a friend whose `joinable` is { kind: 'party' }. PARTY_FULL, ALREADY_IN_PARTY.
+ * @property {() => Promise<Result>} leave                    NOT_IN_PARTY. If the host leaves, the other member becomes host.
+ * @property {(personId: string) => Promise<Result>} kick     host only; NOT_PARTY_HOST
+ * @property {(ready: boolean) => Promise<Result>} setReady   NOT_IN_PARTY
+ * @property {(choice: FighterChoice) => Promise<Result>} setFighter  publishes this player's own look to the party; INVALID_FIGHTER
+ * @property {(emote: EmoteId) => Promise<Result>} emote      NOT_IN_PARTY, RATE_LIMITED
+ */
+
+/**
+ * One line of the wallet's history.
+ * @typedef {object} WalletEntry
+ * @property {string} id
+ * @property {number} at              epoch ms
+ * @property {number} amount          signed: earnings are positive, purchases negative
+ * @property {'fight-win'|'fight-draw'|'fight-loss'|'purchase'} reason
+ * @property {number} balanceAfter
+ * @property {string} [matchId]       for a fight
+ * @property {'offline'|'private'|'casual'|'ranked'} [mode]
+ * @property {string} [itemId]        for a purchase
+ */
+
+/**
+ * @typedef {object} WalletState
+ * @property {number} revision
+ * @property {number} balance         whole Cage Cash, never negative
+ * @property {'Cage Cash'} currency
+ */
+
+/**
+ * What a screen reports after a fight. The service works out the amount from `reason`
+ * (a screen never sends an amount), so a screen cannot mint cash.
+ * @typedef {object} RewardRequest
+ * @property {string} requestId       the match id for a fight: the same id sent twice grants once
+ * @property {'fight-win'|'fight-draw'|'fight-loss'} reason
+ * @property {string} matchId
+ * @property {'offline'|'private'|'casual'|'ranked'} mode
+ */
+
+/**
+ * @typedef {object} WalletApi
+ * @property {() => WalletState} current
+ * @property {(cb: (state: WalletState) => void) => () => void} subscribe  as SocialApi.subscribe
+ * @property {(request: RewardRequest) => Promise<Result>} earn
+ *   value: { balance: number, entry: WalletEntry, repeated: boolean }. A repeated requestId
+ *   returns the first entry with repeated true and changes nothing. STORAGE_UNAVAILABLE, TIMEOUT.
+ * @property {(limit?: number) => Promise<Result>} history   value: WalletEntry[], newest first
+ */
+
+/**
+ * The slots a player can fill with a bought or free item. Body picks (model, height, weight and
+ * sliders) are not items; they stay with the fighter store on the device.
+ * @typedef {'skin'|'hair'|'shorts'|'gloves'} EquipSlot
+ */
+
+/**
+ * One thing in src/services/catalog.js. `price` 0 is free and owned from the start. `value` is
+ * what the roster takes for that slot (a '#rrggbb' colour for skin, shorts and gloves).
+ * @typedef {object} CatalogItem
+ * @property {string} id
+ * @property {EquipSlot} slot
+ * @property {string} label
+ * @property {number} price           whole Cage Cash, 0 or more
+ * @property {string} value
+ */
+
+/**
+ * @typedef {object} InventoryState
+ * @property {number} revision
+ * @property {string[]} owned                    item ids, free items included
+ * @property {Partial<Record<EquipSlot, string>>} equipped  item id per slot
+ */
+
+/**
+ * @typedef {object} PurchaseRequest
+ * @property {string} requestId       made once per open buy dialog and reused on a retry
+ * @property {string} itemId
+ */
+
+/**
+ * @typedef {object} InventoryApi
+ * @property {() => InventoryState} current
+ * @property {(cb: (state: InventoryState) => void) => () => void} subscribe  as SocialApi.subscribe
+ * @property {() => CatalogItem[]} catalog    the fixed catalog; a real service may return its own list
+ * @property {(slot: EquipSlot, itemId: string) => Promise<Result>} equip
+ *   ITEM_NOT_FOUND, ITEM_NOT_OWNED, WRONG_STATE (the item is not for that slot), STORAGE_UNAVAILABLE
+ * @property {(request: PurchaseRequest) => Promise<Result>} purchase
+ *   value: { item: CatalogItem, balanceAfter: number, repeated: boolean }. INSUFFICIENT_FUNDS,
+ *   ALREADY_OWNED, ITEM_NOT_FOUND, STORAGE_UNAVAILABLE, TIMEOUT. A repeated requestId returns
+ *   the first answer with repeated true and charges nothing more.
+ */
+
+/**
+ * The four optional namespaces, each present only when the matching capability is on.
+ * @typedef {object} GymServiceParts
+ * @property {GameCapabilities} capabilities
+ * @property {SocialApi} [social]
+ * @property {PartyApi} [party]
+ * @property {WalletApi} [wallet]
+ * @property {InventoryApi} [inventory]
+ */
+
+/**
+ * The service as the Gym Hub screens use it: GameService plus the optional parts above.
+ * @typedef {GameService & GymServiceParts} GymGameService
+ */
