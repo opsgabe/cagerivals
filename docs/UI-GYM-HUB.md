@@ -75,6 +75,9 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D23 | The left rail is one bottom-anchored stack: mode selector, one reserved row (the Room chip, else Match options, else empty), the line that says what FIGHT does, FIGHT. The stack is the same on every tab, so FIGHT never moves. | No layout shift when the tab or the mode changes (7.2). |
 | D24 | On a touch screen (no hover) the first tap on an item card previews it and shows the card's action ("Equip" or "Buy, 300 Cage Cash"); the action is the second tap. | The brief asks for hover preview, which touch does not have; without this a player could never see a Locked item on the fighter before paying for it. |
 | D25 | A party guest is moved into the host's room by itself only while the guest's page is on a landing with no dialog open. In a fight, the tour, a purchase or any dialog the guest's slot shows "Kai started a room" with a Join button instead. | A screen that changes by itself can hit a player in the middle of a purchase, a name edit or a fight. |
+| D26 | The gym remembers which of its buttons took the player to another panel (Match options, the room chip, FIGHT in Private Room) and puts focus back on it when the gym shows again; a Practice fight forgets it, so a new visit starts on FIGHT. A fight that failed to load comes back with focus on Try again. | The old `returnTo` pair in `main.js` did this for two buttons and cost lines there; a keyboard player returns to the control they left. Found while building step 1. |
+| D27 | FIGHT reads "Loading..." while a fight loads, whatever longer words the page hands to `setBusy` (those are for the HUD). Its box has a fixed height and does not wrap. | "Loading fighters..." wrapped to two lines in the 280 px button and made the whole rail grow. Found by shooting the busy state. |
+| D28 | Between the gym and the arena the picture always dips for 160 ms, also when FIGHT starts a walkout. | One rule for every way out, and no hard cut from the gym to the walkout. |
 
 ### 1.4 Deviations forced by the environment
 
@@ -1266,8 +1269,8 @@ All geometry is procedural and all textures are drawn on small canvases at load,
 
 | Object | Detail | Lite |
 |---|---|---|
-| Room shell | 10 m wide, 7 m deep, 3.2 m high. Floor: wood boards, one 512 px canvas texture, tiled. Walls: matte, two flat colours. | same |
-| Mirror wall | The back wall carries three 2.4 x 2.0 m mirror panels with thin frames. Each is a baked image of the room (drawn once on a canvas at load, slightly blurred) on a glossy plane, on every tier. There is no live reflection: three.js `Reflector` is not among the vendored addons (`src/vendor/three/addons` has no `objects` folder), and vendoring it is a dependency change this task does not make. | same |
+| Room shell | 6.4 m wide, 7 m deep, 3.2 m high (built in step 1: from 5 m away the camera sees only the back 2 m of a side wall at 6.4 m wide, and none of one at 10 m). Floor: wood boards, one 512 px canvas texture, tiled. Walls: matte, two flat colours. | same |
+| Mirror wall | The back wall carries three 1.8 x 1.9 m mirror panels with thin frames (2.4 m panels do not fit three across a 6.4 m wall). Each is a baked image of the room (drawn once on a canvas at load, slightly blurred) on a glossy plane, on every tier. There is no live reflection: three.js `Reflector` is not among the vendored addons (`src/vendor/three/addons` has no `objects` folder), and vendoring it is a dependency change this task does not make. | same |
 | Lockers | Six lockers (0.4 x 0.5 x 1.9 m) on the left wall: boxes with a canvas-drawn vent grille and a handle. | merged into one box with one texture |
 | Heavy bag | A cylinder (0.17 m radius, 1.15 m tall) on a chain at x = -2.0, leather material. It sways gently while the Punching_Bag clip plays (a sine on rotation, no physics). | static |
 | Ring corner | Right side: a corner post, three ropes and turnbuckle pads on a 0.9 m high apron, about 3 x 3 m. | ropes drawn as one merged mesh |
@@ -1352,7 +1355,7 @@ Idle plan (a pure function in `src/arena/gym/idle-plan.js`, deterministic so a t
 | 4 | `punch/Punching_Bag` | 3.23 s | 2 |
 | back to 1 | | | |
 
-Clips crossfade over 0.25 s. The loop is about 37 s. Loading order: the bounce idle first, the rest after the fighter is on screen. With reduced motion the plan is the bounce idle alone, there are no automatic taunts, and the bag does not sway.
+Clips crossfade over 0.25 s. The loop is about 27.6 s (the four rows add up to 8.91 + 6.30 + 5.94 + 6.46). Loading order: the bounce idle first, the rest after the fighter is on screen. With reduced motion the plan is the bounce idle alone, there are no automatic taunts, and the bag does not sway.
 
 Taunt: a click on the fighter (a raycast against the bounding capsule, not the skinned triangles) or the Taunt button plays one of `stance/Taunt` (2.83 s), `stance/Standing_Taunt_Chest_Thump` (2.83 s), `stance/Standing_Taunt_Battlecry` (2.83 s), `stance/Standing_Fist_Pump` (3.50 s), in rotation, then returns to the idle plan. A second click during a taunt is ignored. The click listener is on `renderer.domElement`, which sits under `#ui`, so the gym's root element has `pointer-events: none` and only its bars, panels and controls take pointer events (the old `.cr-home` was a full-screen scrim and would have swallowed the click). The page's `pointerdown` handler in `main.js` also calls `flow.tap()` for a press on the canvas; that does something only during a walkout, so a taunt click in the gym is harmless. The four match the four `EmoteId` values in the contract, so the party emote uses the same clips.
 
@@ -1822,3 +1825,23 @@ These are the decisions the operator may want to overturn or that need the other
 | Q15 | Match options keeps the SETUP view for the CPU opponent and rounds. Should the CPU opponent and rounds move into the Practice mode row itself? | Not now: it is a second picker set and is out of scope. | Operator |
 | Q19 | `social.add(name)` needs unique display names. The local fake has no name registry (two tabs may pick the same name) and uses the lower-cased name as the person id. | Accept for the fake. A relay needs account ids and unique handles or friend codes before Add by name can be trusted. | Operator, later backend (issue 21) |
 | Q20 | Cosmetic ownership is not enforced online: `rooms.setFighter` accepts any roster colour. | Accept for the fake. A relay checks `inventory.equipped` in `setFighter`. | Operator, later backend (issue 21) |
+
+### 9.5 Step 1 as built
+
+What step 1 made, and where it differs from the text above. Every difference is a small decision made while building, and none changes a decision of 1.3.
+
+| Where | Spec said | Built | Why |
+|---|---|---|---|
+| 6.2 room | 10 m wide, three 2.4 x 2.0 m mirrors | 6.4 m wide, three 1.8 x 1.9 m mirrors, lockers on the left wall at the back, ring corner at the back right | At 5 m the camera sees no side wall of a 10 m room (the left edge of a 16:9 view meets the wall behind the back wall), so the lockers and the ring would never be in the picture. |
+| 6.2 lockers | six boxes, merged on lite only | six boxes with one material, merged into one mesh on every tier (`mergeStatic`) | One material per box is what lets them merge; a six-face material array would cost 36 draw calls. |
+| 6.3 idle plan | "about 37 s" | 27.6 s | Arithmetic in the spec: the four rows add up to 27.6. |
+| 6.3 `ready` | the fighter's shaders are compiled | the stage compiles the whole scene (room and fighter) for both ways of drawing once the fighter is built; `ready` means the first look is built | One compile pass covers the room and the fighter, and the stage already holds the camera the compile needs. |
+| 6.3 `preview(patch)`, `skinTexture` copy | in `gym-fighter.js` and `rig-kit.js` | not yet: both come with Customize (step 3), with the `skinTexture` case in the parity test | Nothing in step 1 repaints a skin; an unused copy would be dead code. |
+| 4.3 error box | "under FIGHT" | a panel above the rail, over the scene, on a solid surface | FIGHT sits on the bottom edge of the screen (D23), so there is no room under it; an overlay above the stack moves nothing. |
+| 4.3 Taunt reason | disabled, with a visible line | the note line under the fighter says why from the first moment ("Getting your fighter ready."), and "Your fighter is still loading." after 6 s | The reason is always text; 5.1 step 6 only names the slow case. |
+| 6.1 loop | `flow.update` runs, the arena steps are skipped | as written; the arena's own `[arena] full` statistics line, which draws once more, shows the gym's numbers when the people finish loading while the gym is up | It is a console line only. |
+| Switching to a fight | the scene dips to black on the way to the arena | the dip also runs when FIGHT is pressed: the panel hides at once, the picture fades out over 160 ms into the walkout | One rule for every way out of the gym. |
+| Console during load | clean | the shipped FBX files make three.js write three harmless notes per file, and Chrome adds a `willReadFrequently` note for two canvases in `base-character.js` and `fight-shorts.js` (gameplay folders); while a gym load is in flight `quietly()` in `rig-kit.js` drops those messages and asks 2d canvases to be read-friendly | The gym loads in the background of a page whose console is meant to stay clean. The fight shows the same notes today. The proper fix is in the gameplay files (and goes away with Plan A). |
+| `src/main.js` | 32 lines added in step 1 | 53 added, 93 removed (`git diff --numstat`) | The budget table counted the construction and the loop; the renames of `home` to `gym` in the landing code (14 lines) and four comment lines were not in it. |
+
+Added beyond the spec: `window.cageRivalsShell.gymMemory()` (read only), the `[gym]` statistics line, `tools/preview/shoot.cjs` waiting for the veil to lift and passing `[gym]` lines through, and `tools/tests/gym-no-coming-later.test.mjs`, `gym-stage.test.mjs` and `gym-quiet-load.test.mjs`.
