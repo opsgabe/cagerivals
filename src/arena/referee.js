@@ -58,6 +58,7 @@ const CLEAR = 0.9; // closest he ever comes to a standing fighter's centre (bodi
 const SPEED = { walk: 1.6, step: 2.6, giveWay: 2.6, rush: 3.4, run: 4.0, accel: 8, ease: 3, easeCount: 12 };
 const GIVE = 0.9; // inside SPACING.room + this, a standing fighter pushes him straight off
 const TURN = 4.5; // radians per second at most
+const TURN_SMOOTH = 0.12; // seconds: the facing settles on its target like a critically damped spring (no jerk, no overshoot)
 const BLEND = 0.18; // seconds to blend between poses
 const WAVE = 0.34; // seconds per half wave
 const START = [['start', 0.4], ['chop', 0.35], ['start', 0.45]]; // the opening gesture
@@ -66,7 +67,7 @@ const START_LATE = 2.2; // seconds to reach the centre before the gesture is dro
 const START_CLOSE = 2.6; // a fighter this near the centre is already fighting
 const PAIR = 1.2; // fighters closer than 2 * CLEAR + PAIR are walked round as one
 const SEPARATE_HOLD = 1.6; // seconds in the centre at the bell before he walks off
-const HEADING = { speed: 1.2, far: 2.5 }; // faster than this (m/s), with the goal further than this (m), he faces where he walks
+const HEADING = { speed: 1.2, far: 2.5, keep: 0.75 }; // faster than this (m/s), with the goal further than this (m), he faces where he walks, until he is under `keep` of both
 const TRACK = 0.12; // seconds over which the fighters' speeds are smoothed
 const BACK_OFF = 2.5; // metres the standing fighter backs off to from a downed one (the fight's KNOCKDOWN.backOff)
 const RETHINK = 0.05; // seconds between choosing a new spot while they fight or on a knockdown
@@ -117,6 +118,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
   let held = 0; // time spent at the goal in the current act
   let pose = 'stand';
   let yawRate = 0;
+  let yawVelocity = 0; // rad/s, the spring's speed
+  let heading = false; // facing where he walks rather than at the fight
   let fenceSide = 1;
   let watchSide = 0; // which side of the fighters' line he keeps to; 0 picks anew
   let countSide = 0;
@@ -901,17 +904,37 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     }
   }
 
-  // Faces `look`, or where he is walking while he covers ground fast.
+  // Faces `look`, or where he is walking while he covers ground fast. The switch between the two has a margin
+  // (a speed or a distance hovering at its threshold would flip his facing every few frames), and the turn is a
+  // critically damped spring with a top speed, so the body never starts or stops turning in a single frame.
   function face(dt, look, snap = false) {
     const before = yaw;
     const speed = Math.hypot(vel.x, vel.z);
-    const target = speed > HEADING.speed && dist(pos, goal) > HEADING.far
-      ? { x: pos.x + vel.x, z: pos.z + vel.z }
-      : look;
+    const far = dist(pos, goal);
+    heading = heading ? speed > HEADING.speed * HEADING.keep && far > HEADING.far * HEADING.keep : speed > HEADING.speed && far > HEADING.far;
+    const target = heading ? { x: pos.x + vel.x, z: pos.z + vel.z } : look;
     if (dist(target, pos) >= 0.05) {
       const want = Math.atan2(target.x - pos.x, target.z - pos.z);
       const turn = wrapAngle(want - yaw);
-      yaw = snap ? want : yaw + THREE.MathUtils.clamp(turn * (1 - Math.exp(-dt * 8)), -TURN * dt, TURN * dt);
+      if (snap) {
+        yaw = want;
+        yawVelocity = 0;
+      } else if (dt > 0) {
+        // Smooth damping: the same step at any frame rate.
+        const omega = 2 / TURN_SMOOTH;
+        const x = omega * dt;
+        const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+        const reach = TURN * TURN_SMOOTH;
+        const change = THREE.MathUtils.clamp(-turn, -reach, reach);
+        const temp = (yawVelocity + omega * change) * dt;
+        yawVelocity = (yawVelocity - omega * temp) * decay;
+        let step = -change + (change + temp) * decay; // how far he turns this frame
+        if (turn !== 0 && (turn > 0) === (step > turn)) {
+          step = turn; // arrived: no overshoot
+          yawVelocity = 0;
+        }
+        yaw += step;
+      }
     }
     yawRate = dt > 0 ? wrapAngle(yaw - before) / dt : 0;
   }
@@ -935,6 +958,8 @@ export function createReferee({ arena, tier = null, models = MODELS, figure: wan
     begin('start');
     yaw = Math.atan2(-across.x * fenceSide, -across.z * fenceSide);
     yawRate = 0;
+    yawVelocity = 0;
+    heading = false;
     setPose('start', 0);
     place();
   }
