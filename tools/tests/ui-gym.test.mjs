@@ -1,7 +1,7 @@
 // The Gym screen (src/ui/gym.js) built in a fake page: the whole DOM tree is written out as text for each state a
 // player can reach and compared with the saved copy in tools/tests/snapshots/ui-gym.txt, then its behaviour is driven
-// (the mode selector, FIGHT, Match options, the More menu, Taunt, busy and error) and what it must never say or do is
-// checked. Run `UPDATE_SNAPSHOTS=1 node --test tools/tests/ui-gym.test.mjs` only for a change to the screen that is meant.
+// (the mode selector, FIGHT, Match options, the profile menu, Taunt, busy and error) and what it must never say or do is
+// checked. The top bar has its own file, ui-gym-topbar.test.mjs. Run `UPDATE_SNAPSHOTS=1 node --test tools/tests/ui-gym.test.mjs` only for a change to the screen that is meant.
 
 import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,22 +46,26 @@ const byClass = (name) => {
 };
 const buttonsWith = (text) => allNodes().filter((n) => n.tagName === 'button' && n.textContent.startsWith(text));
 const named = { displayName: 'Kai' };
-const made = (options = { gameVersion: '0.2.0' }) => {
-  const gym = createGym(parent, options);
+const made = () => {
+  const gym = createGym(parent);
   gym.setIdentity(named);
   gym.setRecord('4-1-0');
   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
   return gym;
 };
+const TABS = [
+  { id: 'gym', label: 'Gym' }, { id: 'customize', label: 'Customize' }, { id: 'shop', label: 'Shop' },
+  { id: 'career', label: 'Career' }, { id: 'social', label: 'Social' },
+];
 
 describe('gym, looks', () => {
   test('hidden, before show()', () => {
-    createGym(parent, { gameVersion: '0.2.0' });
+    createGym(parent);
     look('hidden');
   });
 
   test('shown, nothing set yet: the fighter is still loading and FIGHT has focus', () => {
-    const gym = createGym(parent, { gameVersion: '0.2.0' });
+    const gym = createGym(parent);
     gym.show();
     look('default');
   });
@@ -73,14 +77,15 @@ describe('gym, looks', () => {
     look('named with record, fighter ready');
   });
 
-  test('no name yet asks for one in the menu, and the fighter is called You', () => {
-    const gym = createGym(parent, { gameVersion: '0.2.0' });
+  test('no name yet asks for one on the profile chip, and the fighter is called You', () => {
+    const gym = createGym(parent);
     gym.setIdentity({});
     gym.show();
     look('no name', 'cr-gym-bar');
     assert.equal(byClass('cr-gym-caption-name').textContent, 'You');
-    assert.equal(buttonsWith('Set name').length, 1);
-    assert.equal(buttonsWith('Edit name').length, 0);
+    assert.equal(byClass('cr-gym-profile-name').textContent, 'Set name');
+    assert.equal(buttonsWith('Set name').length, 2, 'the chip and the first item of its menu');
+
   });
 
   test('a name with spaces is trimmed and a bad record is hidden, then shown again', () => {
@@ -96,7 +101,7 @@ describe('gym, looks', () => {
   });
 
   test('connection status, every kind, always a word beside the dot', () => {
-    const gym = createGym(parent, { gameVersion: '0.2.0' });
+    const gym = createGym(parent);
     gym.show();
     for (const kind of ['local', 'online', 'connecting', 'offline', 'error', 'nonsense']) {
       gym.setStatus({ kind, text: `Line for ${kind}` });
@@ -108,10 +113,12 @@ describe('gym, looks', () => {
     look('status reset', 'cr-gym-status');
   });
 
-  test('no version given draws no version line', () => {
-    const gym = createGym(parent);
+  test('the top bar with five tabs, the second one selected', () => {
+    const gym = made();
+    gym.setTabs(TABS);
+    gym.setTab('customize');
     gym.show();
-    assert.equal(byClass('cr-gym-version').hidden, true);
+    look('five tabs', 'cr-gym-bar');
   });
 
   test('room chip in each stage, then gone', () => {
@@ -175,7 +182,7 @@ describe('gym, looks', () => {
 
   test('the whole tree has unique ids', () => {
     const gym = made();
-    createGym(parent, { gameVersion: '0.2.0' });
+    createGym(parent);
     gym.show();
     const ids = allNodes().map((n) => n.id).filter(Boolean);
     assert.equal(new Set(ids).size, ids.length, ids.join(', '));
@@ -284,7 +291,7 @@ describe('gym, behaviour', () => {
     gym.setMode('private');
     click(byClass('cr-gym-fight'));
     gym.hide();
-    byClass('cr-gym-more-button').focus();
+    byClass('cr-gym-chip').focus();
     gym.show();
     assert.equal(document.activeElement, byClass('cr-gym-fight'));
     gym.setMode('practice');
@@ -320,57 +327,22 @@ describe('gym, behaviour', () => {
     assert.equal(describeFocus(), before);
   });
 
-  test('the More menu: opens on click or ArrowDown, arrows and Home/End move, Escape closes and gives focus back', () => {
-    const gym = made();
-    gym.show();
-    const more = byClass('cr-gym-more-button');
-    const menu = byClass('cr-gym-menu');
-    assert.equal(menu.hidden, true);
-    click(more);
-    assert.equal(menu.hidden, false);
-    assert.equal(more.getAttribute('aria-expanded'), 'true');
-    const items = allNodes().filter((n) => n.classList?.contains('cr-gym-menu-item'));
-    assert.deepEqual(items.map((n) => n.textContent), ['Edit name', 'Controls', 'Arena tour']);
-    assert.equal(document.activeElement, items[0]);
-    key(items[0], 'ArrowDown');
-    assert.equal(document.activeElement, items[1]);
-    key(items[1], 'End');
-    assert.equal(document.activeElement, items[2]);
-    key(items[2], 'ArrowDown');
-    assert.equal(document.activeElement, items[0], 'wraps');
-    key(items[0], 'Home');
-    key(items[0], 'Escape');
-    assert.equal(menu.hidden, true);
-    assert.equal(more.getAttribute('aria-expanded'), 'false');
-    assert.equal(document.activeElement, more);
-    key(more, 'ArrowDown');
-    assert.equal(menu.hidden, false, 'ArrowDown on the button opens it too');
-  });
-
-  test('the More menu items send Edit name, Controls and Arena tour with the More button for focus to return to', () => {
+  test('Edit name, Controls and Arena tour are two clicks: the profile chip, then the item', () => {
     const gym = made();
     gym.show();
     const seen = [];
     gym.onEditName((b) => seen.push(['edit', b]));
     gym.onControls((b) => seen.push(['controls', b]));
     gym.onTour((b) => seen.push(['tour', b]));
-    const more = byClass('cr-gym-more-button');
+    const chip = byClass('cr-gym-chip');
     for (const text of ['Edit name', 'Controls', 'Arena tour']) {
-      click(more);
+      click(chip);
+      assert.equal(byClass('cr-gym-menu').hidden, false);
       click(buttonsWith(text)[0]);
       assert.equal(byClass('cr-gym-menu').hidden, true, `${text} closes the menu`);
     }
     assert.deepEqual(seen.map(([name]) => name), ['edit', 'controls', 'tour']);
-    assert.ok(seen.every(([, b]) => b === more));
-  });
-
-  test('Tab out of the menu closes it without taking focus back', () => {
-    const gym = made();
-    gym.show();
-    click(byClass('cr-gym-more-button'));
-    const items = allNodes().filter((n) => n.classList?.contains('cr-gym-menu-item'));
-    key(items[0], 'Tab');
-    assert.equal(byClass('cr-gym-menu').hidden, true);
+    assert.ok(seen.every(([, b]) => b === chip), 'each gets the chip, for focus to return to');
   });
 
   test('Settings sends with its own button', () => {
@@ -391,7 +363,7 @@ describe('gym, behaviour', () => {
     const fight = byClass('cr-gym-fight');
     assert.equal(fight.textContent, 'Loading...', 'always the short word, so the button keeps its size');
     assert.equal(fight.getAttribute('aria-busy'), 'true');
-    for (const name of ['cr-gym-fight', 'cr-gym-options', 'cr-gym-settings', 'cr-gym-more-button']) {
+    for (const name of ['cr-gym-fight', 'cr-gym-options', 'cr-gym-settings', 'cr-gym-chip']) {
       assert.equal(byClass(name).getAttribute('aria-disabled'), 'true', name);
       click(byClass(name));
     }
@@ -405,7 +377,7 @@ describe('gym, behaviour', () => {
   test('busy closes an open menu', () => {
     const gym = made();
     gym.show();
-    click(byClass('cr-gym-more-button'));
+    click(byClass('cr-gym-chip'));
     gym.setBusy(true);
     assert.equal(byClass('cr-gym-menu').hidden, true);
   });
@@ -513,10 +485,10 @@ describe('gym, behaviour', () => {
     assert.equal(taunt.hidden, true);
     assert.equal(describeFocus(), 'focus: button.cr-btn.cr-btn-primary.cr-gym-fight');
     // Focus on something that stays is left alone.
-    const more = byClass('cr-gym-more-button');
-    more.focus();
+    const chip = byClass('cr-gym-chip');
+    chip.focus();
     gym.setFighterState('loading');
-    assert.ok(document.activeElement === more, describeFocus());
+    assert.ok(document.activeElement === chip, describeFocus());
   });
 
   test('visibility is announced on show and on hide, once each', () => {
@@ -585,10 +557,12 @@ describe('gym, what it must not say', () => {
     for (const all of seen) assert.doesNotMatch(all, /coming later|coming soon|not built|todo|lorem|placeholder/i);
   });
 
-  test('there is no tab strip yet: one tab is no tab, and no button is a dead end', () => {
+  test('one tab is no tab: the strip is not drawn, and no button is a dead end', () => {
     const gym = made();
+    gym.setTabs([TABS[0]]);
     gym.show();
-    assert.equal(allNodes().filter((n) => n.getAttribute?.('role') === 'tab' || n.getAttribute?.('role') === 'tablist').length, 0);
+    assert.equal(byClass('cr-gym-tabs').hidden, true);
+    assert.equal(gym.tabsShown, false);
     const dead = allNodes().filter((n) => n.tagName === 'button' && !n.hidden && !n.textContent && !n.getAttribute('aria-label'));
     assert.equal(dead.length, 0, 'every button has a name');
   });
