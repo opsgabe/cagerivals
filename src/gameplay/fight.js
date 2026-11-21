@@ -1464,7 +1464,7 @@ function standFrom(f, next, backOff = 0) {
 // travel from where the body really was. No pops when a takedown hands over to the get-up.
 const POSE_BLEND = 0.4;
 // Contact realism: each pass has a switch (default on) so the old behaviour can be compared (window.cageRivals.contact).
-const CONTACT = { stop: true };
+const CONTACT = { stop: true, limbs: true };
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
@@ -1473,6 +1473,36 @@ const STOP = { ramp: 1, slack: 0.004 };
 // axis minus the hurtbox radius, from `node tools/clip-harness.mjs --calibrate` (docs/clip-harness.md). A limb stops on the skin.
 const SKIN = { head: 0.007, neck: 0.028, chest: 0.015, abdomen: 0.01, shoulders: 0.027, upperArmL: 0.022, upperArmR: 0.022, forearmL: 0.01, forearmR: 0.01, gloveL: 0, gloveR: 0, thighL: 0.015, thighR: 0.015, shinL: 0.019, shinR: 0.019 };
 const _stopC1 = V(), _stopC2 = V(), _stopA = V(), _stopB = V(), _stopS = V();
+// Limbs vs the other body: whatever the state (a clip holding a hand in the chest it grips, a kick's shin through the belly, a
+// glove sunk into the face on the ground), a hand or foot that ends inside the other fighter's head or torso is brought back out to
+// the skin by the same IK chains, each frame, from the clip's own pose (so nothing builds up). An aimed strike keeps its limb until
+// the hit is decided (it has to land first); after that stopLimb has it. Runs after the strikes are checked, so it never changes
+// what landed, only where the limb is drawn.
+const PUSH_LIMBS = ['LeftHand', 'RightHand', 'LeftFoot', 'RightFoot'];
+function pushLimbs(f, o) {
+  if (!CONTACT.limbs || f.ragdoll || o.ragdoll) return;
+  let moved = false;
+  f.obj.updateMatrixWorld(true);
+  for (const limb of PUSH_LIMBS) {
+    if (f.move?.limb === limb && (!f.hitDone || f.pin?.move === f.move)) continue;
+    const S = strikerPosition(f, limb, _stopS);
+    let best = STOP.slack, out = null;
+    for (const box of BODY_BOXES) {
+      hurtboxEnds(o, box, _stopA, _stopB);
+      const radius = hurtboxRadius(o, box, false) + (SKIN[box.name] ?? 0) + STRIKERS[limb].r;
+      const { dist } = closestSegments(S, S, _stopA, _stopB, _stopC1, _stopC2);
+      if (radius - dist > best) { best = radius - dist; out = _stopC1.clone().sub(_stopC2); }
+    }
+    if (!out || out.lengthSq() < 1e-10) continue;
+    out.normalize().multiplyScalar(best);
+    const bones = (HAND_CHAINS[limb] ?? FOOT_CHAINS[limb]).map(n => f.bones[n]);
+    if (HAND_CHAINS[limb]) fistIK(f, limb, bones, S.clone().add(out), 1);
+    else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(out), 1, DOWN);
+    f.obj.updateMatrixWorld(true);
+    moved = true;
+  }
+  if (moved) retarget(f.retargeter);
+}
 function stopLimb(att) {
   const pin = att.pin, mv = att.move;
   if (!pin) return;
@@ -2726,6 +2756,7 @@ function simulate(dt) {
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     stopLimb(you); stopLimb(cpu);
+    pushLimbs(you, cpu); pushLimbs(cpu, you);
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);

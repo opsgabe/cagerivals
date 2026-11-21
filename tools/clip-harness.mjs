@@ -10,7 +10,7 @@
 //   node tools/clip-harness.mjs --render id frame out.svg      a picture (side and top view, skin and capsules) of one frame of a scenario
 //   node tools/clip-harness.mjs --frametime                     milliseconds per fight.update over a 20 s fight (--time adds it to a run's file)
 // Options: --variety off|on (animation variety: strike variants, strafe footwork, reaction clips; default off), --bodies (also
-//   run a small set on other body types and heights), --only text (scenarios whose id contains it), --seed N (default 1)
+//   run a small set on other body types and heights), --contact off|on (the contact-realism passes; default on, off is the old fight), --only text (scenarios whose id contains it), --seed N (default 1)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { openLab, buildScenarios } from './clip-harness/runner.mjs';
 import { summary, compare, calibration, frametime } from './clip-harness/report.mjs';
@@ -46,7 +46,7 @@ const BODY_SETS = [
 ];
 
 async function runSet(opts, fighters, label, meta, rows) {
-  const lab = await openLab({ fighters, variety: opts.variety ?? 'off' });
+  const lab = await openLab({ fighters, variety: opts.variety ?? 'off', contact: opts.contact ?? 'on' });
   if (!meta.calibration) meta.calibration = [];
   meta.calibration.push(...lab.calibrate());
   const set = buildScenarios(lab, { reduced: !opts.full, seed: Number(opts.seed ?? 1) })

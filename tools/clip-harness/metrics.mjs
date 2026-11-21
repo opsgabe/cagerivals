@@ -28,8 +28,12 @@ export const acrossAlong = (vx, vz, yaw) => [vx * Math.cos(yaw) - vz * Math.sin(
 // A capsule with rx (across), rz (along the facing, at cap.yaw) and ry is an ellipsoid-ended one: the torso's real width and depth.
 export function capsuleDepth(p, cap) {
   if (!cap.rx) return cap.r - pointSegment(p[0], p[1], p[2], cap.a[0], cap.a[1], cap.a[2], cap.b[0], cap.b[1], cap.b[2]);
-  const q = closestOnSegment(p[0], p[1], p[2], cap.a, cap.b, _q);
-  const [lat, fwd] = acrossAlong(p[0] - q[0], p[2] - q[2], cap.yaw), vy = p[1] - q[1];
+  const q = closestOnSegment(p[0], p[1], p[2], cap.a, cap.b, _q), vx = p[0] - q[0], vy0 = p[1] - q[1], vz = p[2] - q[2];
+  let lat, fwd, vy;
+  if (cap.frame) { // the torso's own axes (a lying or leaning body): across, along the facing, and up the spine
+    const { lat: l, fwd: f, up: u } = cap.frame;
+    lat = vx * l[0] + vy0 * l[1] + vz * l[2]; fwd = vx * f[0] + vy0 * f[1] + vz * f[2]; vy = vx * u[0] + vy0 * u[1] + vz * u[2];
+  } else { [lat, fwd] = acrossAlong(vx, vz, cap.yaw); vy = vy0; }
   const d = Math.sqrt(lat * lat + fwd * fwd + vy * vy);
   if (d < 1e-9) return Math.min(cap.rx, cap.rz);
   const radius = 1 / Math.sqrt((lat / d / cap.rx) ** 2 + (fwd / d / cap.rz) ** 2 + (vy / d / cap.ry) ** 2);

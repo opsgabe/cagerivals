@@ -1,7 +1,7 @@
 // The visible fighter, as the clip harness measures it: points sampled from the skinned body mesh and the glove mesh
 // (what the player sees), grouped by the bone that moves them most, plus body capsules whose radii are fitted to that
 // surface. The hurtboxes are only a guide for hit registration; clipping is judged against the visible skin.
-import { regionOf, percentile, pointSegment, closestOnSegment, acrossAlong } from './metrics.mjs';
+import { regionOf, percentile, pointSegment, closestOnSegment } from './metrics.mjs';
 
 const BODY_BOXES = ['head', 'neck', 'chest', 'shoulders', 'abdomen']; // what a limb must not sink into (HURTBOXES names)
 const ELLIPSE = new Set(['chest', 'abdomen']);                          // fitted as an across/along ellipse: a torso is wider than deep
@@ -54,6 +54,17 @@ export function buildBodyModel(THREE, f, { HURTBOXES, hurtboxEnds, hurtboxRadius
     a[0] = A.x; a[1] = A.y; a[2] = A.z; b[0] = B.x; b[1] = B.y; b[2] = B.z;
   };
 
+  // The torso's own axes now: up along the capsule, across along the line of the shoulders (chest) or hips (abdomen), and along
+  // the facing perpendicular to both. A lying or leaning body keeps its ellipse oriented with it.
+  const FRAME_ACROSS = { chest: ['LeftArm', 'RightArm'], abdomen: ['LeftUpLeg', 'RightUpLeg'] };
+  const frame = (name, a, b) => {
+    const [l, r] = FRAME_ACROSS[name].map(n => f.bones[n].getWorldPosition(new THREE.Vector3()));
+    const up = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+    const lat = r.sub(l); lat.addScaledVector(up, -lat.dot(up)).normalize();
+    const fwd = new THREE.Vector3().crossVectors(up, lat).normalize();
+    return { lat: lat.toArray(), fwd: fwd.toArray(), up: up.toArray() };
+  };
+
   const model = {
     regions, visible: {}, hurt: {}, ellipse: {},
     // The fitted radii: the 90th percentile of the skin's distance from each capsule's axis, in the pose the fight starts in.
@@ -62,7 +73,9 @@ export function buildBodyModel(THREE, f, { HURTBOXES, hurtboxEnds, hurtboxRadius
       const ends = {}, rows = [];
       for (const name of Object.keys(boxes)) { const a = [0, 0, 0], b = [0, 0, 0]; axis(name, a, b); ends[name] = { a, b }; }
       const dists = {}, width = {}, depth = {};
-      const yaw = f.root.rotation.y, q = [0, 0, 0];
+      const frames = {};
+      for (const name of ELLIPSE) frames[name] = frame(name, ends[name].a, ends[name].b);
+      const q = [0, 0, 0];
       for (const [region, names] of Object.entries(FIT)) {
         if (!regions[region]) continue;
         const buf = new Float32Array(regions[region].all.length * 3);
@@ -78,8 +91,9 @@ export function buildBodyModel(THREE, f, { HURTBOXES, hurtboxEnds, hurtboxRadius
           (dists[who] ??= []).push(best);
           if (ELLIPSE.has(who)) {
             closestOnSegment(px, py, pz, ends[who].a, ends[who].b, q);
-            const [lat, fwd] = acrossAlong(px - q[0], pz - q[2], yaw);
-            (width[who] ??= []).push(Math.abs(lat)); (depth[who] ??= []).push(Math.abs(fwd));
+            const v = [px - q[0], py - q[1], pz - q[2]], { lat, fwd } = frames[who];
+            (width[who] ??= []).push(Math.abs(v[0] * lat[0] + v[1] * lat[1] + v[2] * lat[2]));
+            (depth[who] ??= []).push(Math.abs(v[0] * fwd[0] + v[1] * fwd[1] + v[2] * fwd[2]));
           }
         }
       }
@@ -97,7 +111,7 @@ export function buildBodyModel(THREE, f, { HURTBOXES, hurtboxEnds, hurtboxRadius
         const cap = { name, a: [0, 0, 0], b: [0, 0, 0], r: model.visible[name] };
         axis(name, cap.a, cap.b);
         const e = model.ellipse[name];
-        if (e) Object.assign(cap, { rx: e.rx, rz: e.rz, ry: (e.rx + e.rz) / 2, yaw: f.root.rotation.y });
+        if (e) Object.assign(cap, { rx: e.rx, rz: e.rz, ry: (e.rx + e.rz) / 2, frame: frame(name, cap.a, cap.b) });
         return cap;
       });
     },
