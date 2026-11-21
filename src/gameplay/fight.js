@@ -2979,6 +2979,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const downed = fighters.find(f => f.down);
       const grounded = fighters.find(f => f.ground)?.ground;
       const hipsXZ = f => { const h = f.bones.Hips.getWorldPosition(V()); return { x: h.x, z: h.z }; };
+      const wristsOf = f => { const [l, r] = [f.bones.LeftHand, f.bones.RightHand].map(b => b.getWorldPosition(V())); return { left: { x: l.x, y: l.y, z: l.z }, right: { x: r.x, y: r.y, z: r.z } }; };
       const winner = fighters.find(f => f.won);
       return {
         walkIn: !!fighters[0]?.intro,
@@ -2992,6 +2993,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
           name: picks[i].name ?? (i ? 'CPU' : 'You'), label: picks[i].body ?? 'Fighter', height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
           ...hipsXZ(f), down: !!f.down || f.ko, // the hips' mat position (m: x, z) and on the canvas, for the referee
+          ...(f.won && (phase === 'ko' || phase === 'over') ? { wrists: wristsOf(f) } : {}), // the winner's wrists, for the referee to hold
         })),
       };
     },

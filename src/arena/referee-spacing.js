@@ -80,6 +80,8 @@ export const SPACING = Object.freeze({
   // pairs tried in turn.
   clear: Object.freeze([Object.freeze([1.5, 1.2]), Object.freeze([1.2, 1.0]), Object.freeze([1.0, 0.8])]),
   body: BODY,
+  sideRadii: Object.freeze([0.9, 1.0, 1.1]), // the result: how far off the winner he stands (0.9 is as near as he comes to a standing fighter)
+  sideWedge: (25 * Math.PI) / 180, // the result: beside the winner means within this of square to the way he faces
   fall: 0.8, // seconds a fighter takes to land on his back (the body grows from his root over that)
 });
 
@@ -500,17 +502,25 @@ export function gapSpot({ fighters, bodies = [null, null], camera = null, from, 
 // Beside the winner (about a metre off, square to the way he faces, `face` a
 // unit vector), the loser well clear of the referee: off his centre while he
 // stands, off his body while he lies.
-export function besideSpot({ fighters, winner, bodies = [null, null], face, camera = null, from, cage }) {
+// `ahead` (a unit vector, the way the winner faces) keeps the spots to his sides, within SPACING.sideWedge of square
+// to it, so a hand of the referee's can take his wrist; with no room there, or without `ahead`, any side will do.
+export function besideSpot({ fighters, winner, bodies = [null, null], face, ahead = null, camera = null, from, cage }) {
   const w = fighters[winner];
   const loser = 1 - winner;
-  const spots = [];
+  let spots = [];
   for (let k = 0; k < 24; k++) {
     const u = rotate(face, k * STEP);
-    for (const r of [1.0, 1.15, 1.3]) spots.push({ x: w.x + u.x * r, z: w.z + u.z * r });
+    for (const r of ahead ? SPACING.sideRadii : [1.0, 1.15, 1.3]) spots.push({ x: w.x + u.x * r, z: w.z + u.z * r });
+  }
+  if (ahead) {
+    const sides = spots.filter((p) => Math.abs((p.x - w.x) * ahead.x + (p.z - w.z) * ahead.z) / (dist(p, w) || 1) <= Math.sin(SPACING.sideWedge));
+    if (sides.some((p) => inside(p, cage))) spots = sides;
   }
   const inLine = (p) => Math.abs((p.x - w.x) * face.x + (p.z - w.z) * face.z) / (dist(p, w) || 1); // 0 square to him
+  // With `ahead`, the nearer square to his side, the nearer his wrist is to a hand of the referee's as it swings to and fro.
+  const along = (p) => (ahead ? Math.abs((p.x - w.x) * ahead.x + (p.z - w.z) * ahead.z) / (dist(p, w) || 1) : 0);
   return clearest(spots, {
-    fighters: [fighters[loser]], bodies: [bodies[loser]], cage, goal: w, from, camera, extra: (p) => inLine(p) * 1.5,
+    fighters: [fighters[loser]], bodies: [bodies[loser]], cage, goal: w, from, camera, extra: (p) => inLine(p) * 1.5 + along(p) * 2,
   });
 }
 

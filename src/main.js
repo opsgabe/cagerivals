@@ -676,7 +676,7 @@ function refereeView(state, walking) {
     && state.fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z));
   const view = {
     phase: state.phase,
-    fighters: placed ? state.fighters.map((f) => ({ x: f.x, z: f.z, down: Boolean(f.down) })) : null,
+    fighters: placed ? state.fighters.map((f) => ({ x: f.x, z: f.z, down: Boolean(f.down), wrists: f.wrists ?? null })) : null,
     knockdown: state.knockdown ?? null,
     winner: state.winner ?? null,
     roundJustStarted,
