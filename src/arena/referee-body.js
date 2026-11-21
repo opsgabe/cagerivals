@@ -45,8 +45,11 @@ import { REFEREE_POSES } from './referee-poses.js';
 
 const ASSETS = new URL('../../assets/', import.meta.url).href;
 const DRIVER = 'male/Character_Male_34'; // the fighters' animation rig
-// The settled end of this clip is a relaxed standing idle; it is cut out and
-// played back and forth.
+// The settled end of this clip is a relaxed standing idle; he is held in that
+// last frame. (It was once cut out and played back and forth, but the last
+// tenth of the clip is only 0.1 s long, so that ping-pong shook the torso, and
+// with it the shoulders and hands, 4.7 times a second. The weight shift and the
+// breathing below are slow and made here.)
 const IDLE = { path: 'stance/Fight_Idle_To_Standing_Idle', from: 0.9 };
 // No outfit: the clothes are painted onto the base body itself (dressBody).
 const LOOK = {
@@ -707,8 +710,9 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
   }
   const mixer = new THREE.AnimationMixer(driver);
   const idle = mixer.clipAction(fitClip(idleClip, hipsName, hipScale, IDLE.from));
-  idle.setLoop(THREE.LoopPingPong, Infinity); // back and forth: no jump where the cut-out loops
   idle.play();
+  idle.paused = true; // held on the clip's last frame, the settled pose
+  idle.time = idle.getClip().duration;
 
   // ---- what the overrides touch: snapshot of the clip's values each frame ----
   const touched = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
@@ -933,10 +937,18 @@ export async function loadRefereeBody({ height = 1.78, shadows = true } = {}) {
       // Hanging arms swing against the legs: the left arm is back while the
       // left foot swings forward.
       const free = 1 - (arm.upper ? arm.w : 0);
+      if (free > 1e-3) {
+        // Standing, a hanging arm drifts a little, slowly and out of step with the other (a function of time,
+        // so it is the same at any frame rate).
+        const drift = Math.sin(time * 1.7 + (sign > 0 ? 0 : 2.4)) * 0.03 * still * free;
+        rotateWorldBy(upper, qr.setFromAxisAngle(side, drift));
+      }
       if (free > 1e-3 && p > 1e-3) {
-        const ahead = 0.3 * p * free * (sign > 0 ? -1 : 1) * Math.cos(2 * Math.PI * (phase - 0.2));
+        const ahead = 0.2 * p * free * (sign > 0 ? -1 : 1) * Math.cos(2 * Math.PI * (phase - 0.2));
         rotateWorldBy(upper, qr.setFromAxisAngle(side, -ahead));
-        rotateWorldBy(fore, qr.setFromAxisAngle(side, -(0.12 + Math.max(0, ahead) * 0.6) * p * free));
+        // The elbow bends most with the arm forward: linear in the swing (a max(0, ahead) here had a corner at
+        // every crossing of the arm past the hip, a jolt in the hand).
+        rotateWorldBy(fore, qr.setFromAxisAngle(side, -(0.12 + (ahead + 0.2 * p * free) * 0.3) * p * free));
       }
       if (!arm.upper || arm.w <= 1e-3) continue;
       // The pose's arm: the upper arm turned from its rest direction to the
