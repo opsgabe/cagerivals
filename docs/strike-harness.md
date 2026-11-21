@@ -119,3 +119,26 @@ header of the file). `start` presses C (and the CPU's call) over ranges 0.5 to 1
 finished or was stuffed; `grab` measures the hands against the victim's thighs, hip heights, body overlap and where both end up, per body pair;
 `fence` puts the pair against two flats and two posts of the real octagon and reports where each fighter is before and after; `reach` samples
 how close the live AI stands; `align` plays the raw clip pair for the start separation that `TD_PAIRS` in `fight.js` is fitted to.
+
+## Trade probe
+
+`tools/strike-harness/trade-probe.mjs` follows every strike of both fighters through the trace and counts the ones that were in flight
+together (from the frame a strike starts until its hit, miss or reaction resolves it) and how each of them ended.
+
+```
+node tools/strike-harness/trade-probe.mjs pairs [out.json]   both strikes thrown on purpose (5 x 5 strikes, 3 ranges, starts -0.2 to 0.2 s apart), still bodies
+node tools/strike-harness/trade-probe.mjs live  [out.json]   the player throws a combo for 10 s against the live CPU, 20 seeded fights
+```
+
+A hit used to replace the strike its target was in the middle of with a reaction, so of two strikes thrown together the earlier hit
+cancelled the other (`CANCELLED_BY_REACTION`). Now a strike that is within `TRADE_WINDOW` (0.1 s) of its hit window opening, or past
+it, finishes: it lands, the hit it took applies its damage at once, and the reaction to that hit plays when the strike has landed
+(`pendingHit` in `fight.js`, the `trade` trace event). Earlier in the wind-up a hit still stops the strike and refunds it. No damage
+changed, and the fight contract is untouched. The window is measured from where a strike can first touch (`hit` minus its
+`activeBefore`), because kicks land up to 0.1 s before their nominal hit time.
+
+## Takedown cost
+
+A takedown costs 30 stamina (`COST.takedown`, the whole amount must be there: below it the press says LOW STAMINA) and has an 8 s
+cooldown from the start of the shot (`COOLDOWN.takedown`; C in the cooldown says COOLDOWN). A stuffed shot costs the attacker 15 more
+when the defender shoves him off (`TD_STUFFED`). The CPU pays and waits the same, and only shoots when it can.
