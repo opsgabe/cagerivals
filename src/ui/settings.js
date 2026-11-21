@@ -9,6 +9,7 @@
 //     onChange: (next) => apply(next),   // every change, right away
 //     onReset: () => restoreDefaults(),
 //     onReload: () => location.reload(),
+//     gameVersion: '0.2.0',              // shown as the last line of the dialog
 //   });
 //   settings.open(pauseButton);
 
@@ -45,6 +46,12 @@ const SEGMENTS = {
     // The running pixel ratio depends on the screen as well as the quality
     // (a 1x screen never goes above 1x), so the hint names both.
     describe: (effective) => (Number.isFinite(effective.pixelRatio) && effective.pixelRatio > 0 ? `${formatRatio(effective.pixelRatio)} on this screen` : ''),
+  },
+  textSize: {
+    label: 'Text size',
+    hint: 'Size of the writing in the gym, the menus and the dialogs.',
+    auto: null, // no automatic choice: the hint always shows
+    describe: () => '',
   },
   hudSize: {
     label: 'HUD size',
@@ -112,7 +119,7 @@ function setHidden(node, hidden) {
   if (node.hidden !== hidden) node.hidden = hidden;
 }
 
-export function createSettings(parent, { preferences, effective, onChange, onReset, onReload } = {}) {
+export function createSettings(parent, { preferences, effective, onChange, onReset, onReload, gameVersion = '' } = {}) {
   const uid = `cr-settings-${++settingsCount}`;
   let current = { ...DEFAULT_PREFERENCES, ...(preferences ?? {}) };
   let inEffect = { ...(effective ?? {}) };
@@ -207,7 +214,7 @@ export function createSettings(parent, { preferences, effective, onChange, onRes
   const graphics = section('Graphics');
   graphics.append(quality.row, segments.glow.row, segments.shadows.row, segments.resolution.row, counter.row);
   const interfaceSection = section('Interface');
-  interfaceSection.append(segments.hudSize.row, segments.reduceMotion.row);
+  interfaceSection.append(segments.textSize.row, segments.hudSize.row, segments.reduceMotion.row);
 
   const storageNote = el('p', 'cr-settings-note', NO_STORAGE_NOTE);
   storageNote.hidden = true;
@@ -215,7 +222,10 @@ export function createSettings(parent, { preferences, effective, onChange, onRes
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   const soundNote = el('p', 'cr-settings-note', SOUND_NOTE);
-  body.append(graphics, interfaceSection, storageNote, status, soundNote);
+  // The version moved here from the gym's top bar: it is for a bug report, not for every visit.
+  const version = el('p', 'cr-settings-version', `Version ${gameVersion}`);
+  version.hidden = !gameVersion;
+  body.append(graphics, interfaceSection, storageNote, status, soundNote, version);
 
   const resetButton = el('button', 'cr-btn cr-btn-quiet', 'Restore defaults');
   resetButton.type = 'button';

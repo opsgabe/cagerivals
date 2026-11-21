@@ -7,6 +7,7 @@
 //   setText / setHidden / setAttr / setData
 //                                  writers that touch the DOM only when the value really changes
 //   reducedMotion()                true when the player asked for less motion, in settings or in the system
+//   applyTextSize(size)            sets the page-wide text scale the type tokens in base.css follow
 //
 // No state lives here, and nothing here touches the page until a helper is called, so any module can import it.
 
@@ -107,4 +108,21 @@ export function reducedMotion() {
   if (setting === 'false') return false;
   const query = globalThis.window?.matchMedia;
   return typeof query === 'function' && Boolean(query.call(globalThis.window, '(prefers-reduced-motion: reduce)')?.matches);
+}
+
+// The Text size setting: a name for each scale. base.css multiplies its --cr-step tokens by --cr-text-scale.
+export const TEXT_SCALES = Object.freeze({ normal: 1, large: 1.2, larger: 1.4 });
+
+/**
+ * Puts the Text size setting on the page: --cr-text-scale on <html> for the type tokens, and the name as data-text-size
+ * for styles that change layout at a size. An unknown name is the normal size.
+ * @param {string} size  'normal', 'large' or 'larger'
+ * @returns {number}  the scale that was applied
+ */
+export function applyTextSize(size) {
+  const name = Object.hasOwn(TEXT_SCALES, size) ? size : 'normal';
+  const root = globalThis.document.documentElement;
+  root.style.setProperty('--cr-text-scale', String(TEXT_SCALES[name]));
+  root.dataset.textSize = name;
+  return TEXT_SCALES[name];
 }

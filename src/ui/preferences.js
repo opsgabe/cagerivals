@@ -1,7 +1,7 @@
 // The player's saved settings: graphics quality, glow, shadows, resolution,
-// the frame counter and reduce motion. This module only checks and stores
-// values; it builds no DOM and touches nothing in the browser until a load or
-// save asks for storage, so it can be imported and tested anywhere.
+// the frame counter, reduce motion and the size of the text. This module only
+// checks and stores values; it builds no DOM and touches nothing in the browser
+// until a load or save asks for storage, so it can be imported and tested anywhere.
 //
 //   const { preferences, problems, available } = loadPreferences();
 //   savePreferences({ ...preferences, glow: 'off' });
@@ -21,6 +21,7 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   frameCounter: false,
   reduceMotion: 'system',   // 'system' | 'on' | 'off'
   hudSize: 'normal',        // 'small' | 'normal' | 'large'   fight HUD and scorebug
+  textSize: 'normal',       // 'normal' | 'large' | 'larger'   the type of every screen (1, 1.2, 1.4 times)
 });
 
 // Allowed values per setting, as [value, label] pairs in the order the
@@ -35,6 +36,7 @@ export const PREFERENCE_CHOICES = deepFreeze({
   resolution: [['auto', 'Automatic'], ['1', '1x'], ['1.5', '1.5x'], ['2', '2x']],
   reduceMotion: [['system', 'Follow system'], ['on', 'On'], ['off', 'Off']],
   hudSize: [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']],
+  textSize: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']],
 });
 
 function deepFreeze(value) {

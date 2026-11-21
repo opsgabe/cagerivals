@@ -66,6 +66,7 @@ import { createHud } from './ui/hud.js';
 import { confirmDialog, topDialog } from './ui/overlay.js';
 import { DEFAULT_PREFERENCES, clearPreferences, loadPreferences, savePreferences } from './ui/preferences.js';
 import { createSettings } from './ui/settings.js';
+import { applyTextSize } from './ui/kit.js';
 import { createControlsPanel } from './ui/controls.js';
 import { createPauseMenu } from './ui/pause.js';
 import { createResultPanel } from './ui/result.js';
@@ -88,6 +89,7 @@ const saved = loadPreferences();
 for (const problem of saved.problems) console.warn(`[settings] ${problem}`);
 let preferences = saved.preferences;
 applyMotionPreference(preferences);
+applyTextSize(preferences.textSize);
 
 // The tier comes first because it decides whether the renderer smooths edges.
 // Only a quality the tiers know counts from the URL; anything else falls back to the saved choice.
@@ -278,6 +280,7 @@ function applyPreferences(prefs, before) {
   const changed = (key) => !before || before[key] !== prefs[key];
   if (changed('reduceMotion')) applyMotionPreference(prefs);
   if (changed('hudSize')) applyHudSize(prefs);
+  if (changed('textSize')) applyTextSize(prefs.textSize);
   if (changed('glow')) postFx.enabled = choose(prefs.glow, tier.bloom);
   const shadows = choose(prefs.shadows, tier.shadows);
   if (changed('shadows') && renderer.shadowMap.enabled !== shadows) {
@@ -325,6 +328,7 @@ const changeSetting = (key, value) => setPreferences({ ...preferences, [key]: va
 const settings = createSettings(ui, {
   preferences,
   effective: effective(),
+  gameVersion: GAME_VERSION,
   onChange: setPreferences,
   onReset() {
     clearPreferences();

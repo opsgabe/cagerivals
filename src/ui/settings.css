@@ -42,8 +42,17 @@
   font-size: var(--cr-step--1);
 }
 
-.cr-settings-note[hidden] {
+.cr-settings-note[hidden],
+.cr-settings-version[hidden] {
   display: none;
+}
+
+/* The game's version, the last line of the dialog. */
+.cr-settings-version {
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  font-variant-numeric: tabular-nums;
 }
 
 .cr-settings-status {
