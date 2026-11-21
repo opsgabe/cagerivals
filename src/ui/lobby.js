@@ -33,6 +33,9 @@ import { RECONNECT_GRACE_SECONDS, ROUND_SECONDS, RULE_OPTIONS } from '../service
 import { checkFighter, inviteLink } from '../services/contract.js';
 import { createBodySection, shapeKeysFor, shapeName } from './body-sliders.js';
 import { saveShape } from './fighter-store.js';
+import {
+  button, channel, el, setAttr, setData, setHidden, setText,
+} from './kit.js';
 
 // Said wherever a player might think the opponent on screen is a real person.
 export const HONESTY_LINE = "Preview: no netcode yet. Your opponent is played by the CPU on your screen, and the host's result, judges' cards included, counts.";
@@ -70,58 +73,6 @@ const SHAPE_SEND_MS = 250;
 
 // Each lobby on the page gets its own number so ids never clash.
 let lobbyCount = 0;
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(className, text) {
-  const node = el('button', `cr-btn ${className}`, text);
-  node.type = 'button';
-  return node;
-}
-
-// A set of listeners behind one on...(cb) method, which hands back the
-// function that removes the listener again.
-function channel() {
-  const listeners = new Set();
-  return {
-    add(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    // A copy, so a listener that unsubscribes itself does not skip the next one.
-    emit(...args) {
-      for (const listener of [...listeners]) listener(...args);
-    },
-  };
-}
-
-// Writers that touch the DOM only when the value really changes, so a render
-// with nothing new costs a few comparisons and no layout.
-function setText(node, text) {
-  const value = text ?? '';
-  if (node.textContent !== value) node.textContent = value;
-}
-
-function setHidden(node, hidden) {
-  if (node.hidden !== Boolean(hidden)) node.hidden = Boolean(hidden);
-}
-
-function setAttr(node, name, value) {
-  if (value === null || value === undefined || value === false) {
-    if (node.hasAttribute(name)) node.removeAttribute(name);
-  } else if (node.getAttribute(name) !== String(value)) {
-    node.setAttribute(name, String(value));
-  }
-}
-
-function setData(node, name, value) {
-  if (node.dataset[name] !== value) node.dataset[name] = value;
-}
 
 // The pickers to build: the ones the roster lists in `pickers` (all six when
 // it lists none), minus any whose option list is empty.

@@ -23,6 +23,9 @@
 // Styles for both live in home.css.
 
 import { createDialog } from './overlay.js';
+import {
+  STATUS_WORDS, button, channel, el,
+} from './kit.js';
 import { ERRORS, checkDisplayName } from '../services/contract.js';
 import { NAME_MAX, NAME_MIN } from '../services/config.js';
 
@@ -41,48 +44,9 @@ const TILES = [
   { key: 'settings', label: 'Settings', channel: 'settings' },
 ];
 
-// What the connection strip calls each kind of service state. The word is
-// always shown next to the dot, so the state never rests on colour alone.
-const STATUS_WORDS = {
-  local: 'No server',
-  online: 'Online',
-  connecting: 'Connecting',
-  offline: 'Offline',
-  error: 'Not connected',
-};
-
 // Each home on the page gets its own number so ids never clash.
 let homeCount = 0;
 let nameDialogCount = 0;
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(className, text) {
-  const node = el('button', `cr-btn ${className}`, text);
-  node.type = 'button';
-  return node;
-}
-
-// A set of listeners behind one on...(cb) method, which hands back the
-// function that removes the listener again.
-function channel() {
-  const listeners = new Set();
-  return {
-    add(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    // A copy, so a listener that unsubscribes itself does not skip the next one.
-    emit(...args) {
-      for (const listener of [...listeners]) listener(...args);
-    },
-  };
-}
 
 // A room code shown big for the eye, and read one character at a time to a
 // screen reader, which would otherwise try to say 'ABC234' as a word.
