@@ -257,7 +257,7 @@ const kebab = name => name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
 // Everything a person could see or a screen reader could read, one element per line, children indented. Attributes
 // come in name order (data-* from the dataset included) and the class list in the order it was written, so two runs
 // of the same code give the same text. A form control's current value shows as .value; the inline style as style.
-// Ids that carry a per-screen counter (cr-home-3, cr-lobby-2) are written with a # so the text does not depend on
+// Ids that carry a per-screen counter (cr-home-3, cr-gym-2, cr-lobby-2) are written with a # so the text does not depend on
 // how many screens were built before.
 export function serializeTree(node, indent = '') {
   if (node.tagName === '#text') return `${indent}${JSON.stringify(node._text)}\n`;
@@ -280,7 +280,7 @@ export function serializeTree(node, indent = '') {
     for (const child of node.children) out += serializeTree(child, `${indent}  `);
     out += `${indent}</${node.tagName}>\n`;
   }
-  return indent === '' ? out.replace(/\b(cr-(?:home|online|lobby|name))-\d+/g, '$1-#') : out;
+  return indent === '' ? out.replace(/\b(cr-(?:home|gym|online|lobby|name))-\d+/g, '$1-#') : out;
 }
 
 // Where focus is, as a short line a snapshot can hold.

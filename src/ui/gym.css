@@ -1,0 +1,908 @@
+/* The Gym: the landing page over the 3D gym. A top bar, a left rail (mode selector and FIGHT) and the fighter's name
+   under him, all laid over the canvas that src/shell/gym-stage.js draws. The root takes no pointer events, so a click on
+   the fighter reaches the canvas; only the bar, the rail and the caption take them. Everything that can change after the
+   first paint sits in a box of its own size, so nothing moves when data arrives, and the static #boot skeleton in
+   index.html uses the same sizes. Colours, type and spacing come from the tokens in base.css; buttons are the shared
+   ones in dialogs.css. Anything over the 3D view has a backing of at least 0.88 (spec 7.7, rule 3). */
+
+:root {
+  --cr-gym-bar: 48px;
+  --cr-gym-fight-w: 280px;
+  --cr-gym-fight-h: 64px;
+  --cr-gym-gutter: max(var(--cr-space-4), env(safe-area-inset-left));
+  --cr-gym-backing: rgba(var(--cr-shade-rgb), 0.88);
+  --cr-gym-backdrop: #0f1013;
+}
+
+@media (min-width: 1700px) {
+  :root {
+    --cr-gym-bar: 56px;
+    --cr-gym-fight-h: 72px;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --cr-gym-bar: 44px;
+    --cr-gym-fight-w: 220px;
+    --cr-gym-fight-h: 52px;
+  }
+}
+
+.cr-gym {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cr-z-menu);
+  pointer-events: none;
+  color: var(--cr-text);
+  font-family: var(--cr-font-text);
+}
+
+.cr-gym *,
+.cr-gym *::before,
+.cr-gym *::after {
+  box-sizing: border-box;
+}
+
+/* .cr-btn and the flex rows below set their own display, which would beat the browser's [hidden] rule. */
+.cr-gym[hidden],
+.cr-gym [hidden] {
+  display: none !important;
+}
+
+/* ---- Top bar: solid, so everything in it has its contrast ---- */
+
+.cr-gym-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-4);
+  height: var(--cr-gym-bar);
+  padding: 0 max(var(--cr-space-4), env(safe-area-inset-right)) 0 var(--cr-gym-gutter);
+  overflow: hidden;
+  border-bottom: 1px solid var(--cr-line);
+  background: var(--cr-surface);
+  pointer-events: auto;
+}
+
+.cr-gym-wordmark {
+  flex: none;
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-2);
+  font-stretch: condensed;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-gym-cluster {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--cr-space-2);
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* The name and record: fixed boxes (12 letters, 7 figures), so a new name or record never moves the bar. */
+.cr-gym-profile {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cr-space-2);
+  margin: 0 var(--cr-space-2) 0 0;
+}
+
+.cr-gym-profile-name {
+  width: 12ch;
+  overflow: hidden;
+  font-size: var(--cr-step-1);
+  font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-gym-profile-name.is-empty {
+  color: var(--cr-dim);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.cr-gym-profile-record {
+  width: 8ch;
+  padding: 1px 6px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* No record yet: the box is still there, only empty, so the bar does not move when the record arrives. */
+.cr-gym .cr-gym-profile .cr-gym-profile-record[hidden] {
+  display: block !important;
+  visibility: hidden;
+}
+
+/* The bar's buttons are 36 px tall inside a 44 px bar at the smallest size, 44 px elsewhere. */
+.cr-gym-bar .cr-btn {
+  min-height: min(44px, calc(var(--cr-gym-bar) - 8px));
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.cr-gym-more {
+  position: relative;
+}
+
+.cr-gym-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 3;
+  display: grid;
+  min-width: 100%;
+  padding: var(--cr-space-1);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.cr-gym-menu-item {
+  justify-content: flex-start;
+  min-width: 160px;
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.cr-gym-menu-item:hover,
+.cr-gym-menu-item:focus-visible {
+  background: var(--cr-surface-2);
+}
+
+/* The state's word comes first, with a dot that repeats it in colour. */
+.cr-gym-status {
+  display: flex;
+  align-items: baseline;
+  gap: 0 var(--cr-space-2);
+  min-width: 0;
+  margin: 0 0 0 var(--cr-space-2);
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
+.cr-gym-status-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-gym-status-kind::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cr-dim);
+}
+
+.cr-gym-status[data-kind="local"] .cr-gym-status-kind::before {
+  background: var(--cr-gold);
+}
+
+.cr-gym-status[data-kind="online"] .cr-gym-status-kind::before {
+  background: var(--cr-good);
+}
+
+.cr-gym-status[data-kind="error"] .cr-gym-status-kind::before {
+  background: var(--cr-danger);
+}
+
+/* The long line only where there is room for it. */
+.cr-gym-status-text {
+  display: none;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.cr-gym-version {
+  flex: none;
+  display: none;
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (min-width: 1500px) {
+  .cr-gym-status-text {
+    display: inline;
+  }
+}
+
+@media (min-width: 1100px) {
+  .cr-gym-version {
+    display: block;
+  }
+}
+
+@media (max-width: 999px) {
+  .cr-gym-wordmark {
+    display: none;
+  }
+}
+
+/* A phone held upright: the name is cut shorter so the cluster fits 390 px. */
+@media (max-width: 480px) {
+  .cr-gym-bar {
+    gap: var(--cr-space-2);
+    padding-left: max(var(--cr-space-2), env(safe-area-inset-left));
+    padding-right: max(var(--cr-space-2), env(safe-area-inset-right));
+  }
+
+  .cr-gym-cluster {
+    gap: 4px;
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .cr-gym-profile {
+    margin-right: 0;
+  }
+
+  .cr-gym-profile-name {
+    width: 5ch;
+    font-size: var(--cr-step-0);
+  }
+
+  .cr-gym-profile-record {
+    width: 7ch;
+    padding: 1px 4px;
+  }
+
+  .cr-gym-bar .cr-btn {
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+    font-size: var(--cr-step--1);
+  }
+
+  .cr-gym-status {
+    margin-left: 0;
+  }
+}
+
+/* ---- Under the fighter: name, Taunt, and a line about him ---- */
+
+.cr-gym-caption {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.cr-gym-caption > * {
+  pointer-events: auto;
+}
+
+/* Both rows are as wide as the caption and the note row has room for two lines, so what they say never moves a box. */
+.cr-gym-note-row,
+.cr-gym-caption-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  padding: 2px 8px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+}
+
+.cr-gym-note-row {
+  justify-content: center;
+  min-height: 40px;
+  text-align: center;
+}
+
+.cr-gym-caption-row {
+  justify-content: space-between;
+  min-height: 52px; /* as tall with Taunt hidden as with it */
+}
+
+.cr-gym-note-row:has(.cr-gym-note:empty):not(:has(.cr-gym-note-retry:not([hidden]))) {
+  visibility: hidden;
+}
+
+.cr-gym-note {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+  line-height: 1.3;
+}
+
+.cr-gym-note-retry {
+  flex: none;
+  min-height: 36px;
+}
+
+.cr-gym-caption-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-gym-taunt {
+  flex: none;
+}
+
+/* ---- Left rail: one bottom-anchored stack, the same on every tab so FIGHT never moves ---- */
+
+.cr-gym-rail {
+  position: absolute;
+  left: var(--cr-gym-gutter);
+  bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-2);
+  width: calc(var(--cr-gym-fight-w) + 16px);
+  padding: var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+}
+
+.cr-gym-modes {
+  display: grid;
+  gap: 0;
+}
+
+.cr-gym-mode {
+  justify-content: flex-start;
+  gap: var(--cr-space-3);
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.cr-gym-mode:hover {
+  border-color: var(--cr-line-strong);
+}
+
+/* A filled marker in a ring marks the chosen row: a shape, not only a colour. */
+.cr-gym-mode-marker {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--cr-text);
+  border-radius: 50%;
+}
+
+.cr-gym-mode.is-on .cr-gym-mode-marker {
+  border-color: var(--cr-gold);
+  background: radial-gradient(circle, var(--cr-gold) 0 40%, transparent 45%);
+}
+
+.cr-gym-mode.is-on {
+  color: var(--cr-gold);
+}
+
+.cr-gym-mode-short {
+  display: none;
+}
+
+/* The reserved row: the room chip, or Match options, or nothing; always 44 px, so the stack never changes height. */
+.cr-gym-reserved {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.cr-gym-reserved .cr-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.cr-gym-room {
+  border-left: 3px solid var(--cr-gold);
+  text-transform: none;
+}
+
+.cr-gym-code {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-gym-fightline {
+  min-height: 24px; /* one line at the sizes where the longest fits; two at 900 px and under (below) */
+  margin: 0;
+  padding: 0 var(--cr-space-3);
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+.cr-gym-fight {
+  width: var(--cr-gym-fight-w);
+  min-width: var(--cr-gym-fight-w);
+  height: var(--cr-gym-fight-h);
+  white-space: nowrap;
+  font-size: var(--cr-step-2);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+/* A busy FIGHT keeps its colour: it is working, not unavailable. */
+.cr-gym-fight[aria-busy="true"] {
+  opacity: 1;
+}
+
+/* A failed fight: the message sits above the stack, over the scene, on a solid surface (rule 4). */
+.cr-gym-error {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--cr-space-2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  width: min(360px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-danger);
+  border-left-width: 3px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+}
+
+.cr-gym-error-text {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: var(--cr-step-0);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cr-gym-error-text::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+.cr-gym-retry {
+  flex: none;
+}
+
+/* ---- Narrow and short screens ---- */
+
+/* 844 x 390 and the like: the radio list becomes a segmented control with the short labels. */
+@media (max-width: 900px) {
+  .cr-gym-modes {
+    display: flex;
+    gap: 0;
+  }
+
+  .cr-gym-mode {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    border-color: var(--cr-line-strong);
+    border-radius: 0;
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+  }
+
+  .cr-gym-mode:first-child {
+    border-radius: var(--cr-radius) 0 0 var(--cr-radius);
+  }
+
+  .cr-gym-mode:last-child {
+    border-radius: 0 var(--cr-radius) var(--cr-radius) 0;
+    margin-left: -1px;
+  }
+
+  .cr-gym-mode-marker,
+  .cr-gym-mode-long {
+    display: none;
+  }
+
+  .cr-gym-mode-short {
+    display: inline;
+  }
+
+  .cr-gym-mode.is-on {
+    background: var(--cr-gold);
+    color: #111;
+  }
+
+  .cr-gym-rail {
+    gap: 4px;
+  }
+
+  .cr-gym-fightline {
+    min-height: 40px;
+  }
+}
+
+/* A phone held upright: the rail runs the full width along the bottom and FIGHT fills it. */
+@media (max-width: 560px) and (orientation: portrait) {
+  .cr-gym-rail {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    padding-bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  .cr-gym-fight {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cr-gym-caption {
+    bottom: calc(224px + env(safe-area-inset-bottom));
+  }
+
+  .cr-gym-error {
+    left: var(--cr-space-2);
+  }
+}
+
+/* ---- The veil over the canvas while the gym loads, and the dip between scenes ---- */
+
+.cr-gym-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--cr-gym-backdrop, #0f1013);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms var(--cr-ease);
+}
+
+.cr-gym-veil.is-on {
+  opacity: 1;
+  transition-duration: 160ms;
+}
+
+/* A soft person-shaped block, in the middle where the fighter will stand. */
+.cr-gym-silhouette {
+  --s: min(58vh, 90vw);
+  position: absolute;
+  left: 50%;
+  top: calc(50% + var(--cr-gym-bar) / 2);
+  width: calc(var(--s) * 0.34);
+  height: var(--s);
+  transform: translate(-50%, -50%);
+  opacity: 0.9;
+}
+
+.cr-gym-silhouette > span {
+  position: absolute;
+  background: rgba(236, 238, 243, 0.055);
+}
+
+.cr-gym-silhouette-head {
+  left: 50%;
+  top: 0;
+  width: calc(var(--s) * 0.1);
+  height: calc(var(--s) * 0.1);
+  margin-left: calc(var(--s) * -0.05);
+  border-radius: 50%;
+}
+
+.cr-gym-silhouette-torso {
+  left: 8%;
+  right: 8%;
+  top: 13%;
+  height: 38%;
+  border-radius: 38% 38% 22% 22%;
+}
+
+.cr-gym-silhouette-legs {
+  left: 20%;
+  right: 20%;
+  top: 53%;
+  bottom: 0;
+  border-radius: 12% 12% 4% 4%;
+}
+
+/* ---- The static skeleton in index.html, painted before any script runs ---- */
+
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--cr-z-menu) - 1);
+  overflow: hidden;
+  background: var(--cr-gym-backdrop);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+}
+
+#boot[hidden] {
+  display: none;
+}
+
+.cr-boot-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cr-space-3);
+  height: var(--cr-gym-bar);
+  padding: 0 var(--cr-space-4);
+  border-bottom: 1px solid var(--cr-line);
+  background: var(--cr-surface);
+}
+
+.cr-boot-block {
+  display: block;
+  height: 14px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+}
+
+.cr-boot-rail {
+  position: absolute;
+  left: var(--cr-gym-gutter);
+  bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  display: grid;
+  gap: var(--cr-space-2);
+  width: calc(var(--cr-gym-fight-w) + 16px);
+  padding: var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+}
+
+/* The same heights as the real rail: the mode selector (two rows, or one segmented row), the reserved row, the line
+   above FIGHT, and FIGHT. */
+.cr-boot-rail .cr-boot-block:nth-child(1) {
+  height: 88px;
+}
+
+.cr-boot-rail .cr-boot-block:nth-child(2) {
+  height: 44px;
+}
+
+.cr-boot-rail .cr-boot-block:nth-child(3) {
+  height: 24px;
+}
+
+.cr-boot-rail .cr-boot-block:last-child {
+  height: var(--cr-gym-fight-h);
+}
+
+@media (max-width: 900px) {
+  .cr-boot-rail {
+    gap: 4px;
+  }
+
+  .cr-boot-rail .cr-boot-block:nth-child(1) {
+    height: 44px;
+  }
+}
+
+.cr-boot-bar .cr-boot-block:nth-child(1) {
+  width: 120px;
+}
+
+.cr-boot-bar .cr-boot-block:nth-child(2) {
+  width: 72px;
+}
+
+.cr-boot-bar .cr-boot-block:nth-child(3) {
+  width: 84px;
+}
+
+/* What the page says in place of the skeleton when it cannot start (no 3D graphics, or a script that never loaded). */
+#boot-text:not(.cr-visually-hidden) {
+  position: absolute;
+  left: 50%;
+  bottom: 44%;
+  max-width: min(440px, 90vw);
+  transform: translateX(-50%);
+  color: var(--cr-text);
+  font-size: var(--cr-step-1);
+  line-height: 1.5;
+  text-align: center;
+}
+
+#boot-reload {
+  position: absolute;
+  left: 50%;
+  bottom: 26%;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .cr-boot-rail {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+}
+
+/* The frame counter sits top right, where the wallet and the friends panel will be; in the gym it goes to the bottom
+   centre instead, above the fighter's name. */
+html:has(.cr-gym:not([hidden])) #hint.is-counter {
+  top: auto;
+  right: auto;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* The page says what went wrong when it could not start 3D graphics (index.html, main.js). */
+.cr-gym-nogl {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cr-z-dialog);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--cr-space-4);
+  padding: var(--cr-space-5);
+  background: var(--cr-gym-backdrop, #0f1013);
+  color: var(--cr-text);
+  text-align: center;
+  font-family: var(--cr-font-text);
+}
+
+.cr-gym-nogl h1 {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-2);
+  font-stretch: condensed;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-gym-nogl p {
+  max-width: 44ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* ---- Name dialog (moved from home.css with createNameDialog) ---- */
+
+.cr-name-dialog {
+  max-width: min(440px, 100%);
+}
+
+.cr-name-form {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.cr-name-form > p {
+  margin: 0;
+}
+
+.cr-name-label {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-name-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+  color: var(--cr-text);
+  font: inherit;
+  font-size: var(--cr-step-1);
+  transition: border-color var(--cr-fast) var(--cr-ease);
+}
+
+.cr-name-input:hover {
+  border-color: var(--cr-text);
+}
+
+.cr-name-input:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-name-input[aria-invalid="true"] {
+  border-color: var(--cr-danger);
+}
+
+.cr-name-input:read-only {
+  color: var(--cr-dim);
+}
+
+.cr-name-hint {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+.cr-name-problem {
+  color: var(--cr-danger);
+  font-size: var(--cr-step--1);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cr-name-state {
+  color: var(--cr-text);
+  font-size: var(--cr-step--1);
+}
+
+.cr-name-problem:empty,
+.cr-name-state:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .cr-name-input {
+    font-size: 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  .cr-gym-status-kind::before {
+    background: CanvasText;
+  }
+
+  .cr-gym-mode.is-on {
+    outline: 2px solid Highlight;
+  }
+}
