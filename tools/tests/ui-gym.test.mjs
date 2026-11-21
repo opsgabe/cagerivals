@@ -470,6 +470,36 @@ describe('gym, behaviour', () => {
     assert.equal(byClass('cr-gym-fight').getAttribute('aria-disabled'), null);
   });
 
+  test('Retry for the fighter hands focus to FIGHT when it hides, so the next Enter still fights', () => {
+    const gym = made();
+    gym.show();
+    gym.setFighterState('failed');
+    const retry = byClass('cr-gym-note-retry');
+    retry.focus();
+    assert.ok(document.activeElement === retry, describeFocus());
+    // What the page does on Retry: the stage goes back to loading at once, and Retry goes away.
+    click(retry);
+    gym.setFighterState('loading');
+    assert.equal(retry.hidden, true);
+    assert.equal(describeFocus(), 'focus: button.cr-btn.cr-btn-primary.cr-gym-fight');
+  });
+
+  test('a Taunt that has focus when the fighter fails hands focus to FIGHT, and a hidden control elsewhere keeps it', () => {
+    const gym = made();
+    gym.show();
+    gym.setFighterState('ready');
+    const taunt = byClass('cr-gym-taunt');
+    taunt.focus();
+    gym.setFighterState('failed');
+    assert.equal(taunt.hidden, true);
+    assert.equal(describeFocus(), 'focus: button.cr-btn.cr-btn-primary.cr-gym-fight');
+    // Focus on something that stays is left alone.
+    const more = byClass('cr-gym-more-button');
+    more.focus();
+    gym.setFighterState('loading');
+    assert.ok(document.activeElement === more, describeFocus());
+  });
+
   test('visibility is announced on show and on hide, once each', () => {
     const gym = made();
     const seen = [];

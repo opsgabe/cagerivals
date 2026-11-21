@@ -333,6 +333,13 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     if (hadFocus && !element.hidden) fallback.focus({ preventScroll: true });
   }
 
+  // Shows or hides a control, handing focus to FIGHT first when it is the one about to go (Retry and Taunt, whose state
+  // changes the moment they are used or the 3D view fails).
+  function toggleHolding(node, hide) {
+    if (hide) hideHolding(node, fightButton);
+    else setHidden(node, false);
+  }
+
   function renderIdentity() {
     // The whole name is in the page; CSS cuts it with an ellipsis at 12 letters, so a screen reader still hears it all.
     setText(profileName, displayName || 'No name yet');
@@ -344,12 +351,12 @@ export function createGym(parent, { gameVersion = '' } = {}) {
   function renderFighter() {
     const ready = fighterState === 'ready';
     setText(note, NOTES[fighterState] ?? '');
-    setHidden(noteRetry, fighterState !== 'failed');
+    toggleHolding(noteRetry, fighterState !== 'failed');
     setAttr(tauntButton, 'aria-disabled', ready ? null : 'true');
     setAttr(tauntButton, 'aria-describedby', ready ? null : tauntWhy.id);
     setText(tauntWhy, ready ? '' : (NOTES[fighterState] ?? NOTES.slow));
     // Without the 3D view there is nothing to taunt with.
-    setHidden(tauntButton, fighterState === 'failed');
+    toggleHolding(tauntButton, fighterState === 'failed');
   }
 
   function setBusy(isBusy) {
