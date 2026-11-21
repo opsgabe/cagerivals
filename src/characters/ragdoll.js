@@ -2,12 +2,16 @@
 // The torso (pelvis, spine, collarbones) moves as one rigid block. The rest is held to human ranges: the head
 // tips inside a cone on the neck, hips and shoulders swing inside their ranges, knees and elbows only bend the
 // way they bend. Muscle tone holds the limbs in the pose they had when the ragdoll took over and fades from stiff
-// to limp in under a second. Joints are damped, the canvas grips what lies on it, and once the body has come to
-// rest it sleeps, so nothing twitches on the floor.
+// to limp in under a second. Joints are damped, the canvas grips what lies on it (Coulomb friction), and once the
+// whole body has come to rest it sleeps, so nothing twitches on the floor. The cage is the octagon of
+// arena/cage-bounds.js (flats and padded posts), so no point of the body goes through the fence.
+// The simulation runs in fixed steps of SUBSTEP seconds whatever the frame rate, so a fall does not depend on it.
 import * as THREE from 'three';
 import { setWorldQuaternion } from './ik.js';
+import { fenceDistance, keepInCage } from '../arena/cage-bounds.js';
 
 const V = () => new THREE.Vector3();
+const _pt = { x: 0, z: 0 }, _mv = { x: 0, z: 0 };
 const D2R = Math.PI / 180;
 const clamp = THREE.MathUtils.clamp;
 const SIDES = ['Left', 'Right'];
@@ -42,7 +46,7 @@ const baseName = n => n.replace(/^(Left|Right)/, '');
 // Human ranges, degrees. Hip/shoulder/neck: [min, max] per axis in the torso's frame. Hinges: bend range and how
 // far the bend plane may turn about the upper bone (the thigh and upper arm rotate in their sockets).
 const LIMITS = {
-  hip: { flex: [-20, 120], out: [-20, 45] },
+  hip: { flex: [-30, 120], out: [-60, 45] },
   shoulder: { swing: [-45, 150] },
   neck: { flex: [-50, 60], side: [-40, 40], tilt: 0.15 }, // tilt: the head's neutral line leans this far forward of the spine's
   knee: { bend: 145, turn: 10 },
@@ -50,16 +54,21 @@ const LIMITS = {
 };
 const TONE = { stiff: 0.03, fade: 0.2, limp: 0 }; // pull per substep toward the pose at the start, and its decay time (s)
 const MAX_SPEED = 7; // m/s: nothing in a fall moves faster
-const GRAVITY = -9.8, AIR = 0.998, JOINT_DAMP = 0.035, SETTLE_DAMP = 0.985, ITERATIONS = 8, SUBSTEPS = 3;
-const FRICTION = { slide: 0.45, stick: 0.4 }; // share of sliding speed lost per substep on the canvas; below `stick` m/s it holds
+// Damping numbers are per substep. JOINT_DAMP is how much of a limb's speed relative to its joint goes each substep: low,
+// so the limbs swing loose and whip with the body instead of hanging stiff.
+export const SUBSTEP = 1 / 180;
+const GRAVITY = -9.8, AIR = 0.998, JOINT_DAMP = 0.02, SETTLE_DAMP = 0.985, ITERATIONS = 8, MAX_STEPS = 12;
+const STOP_SPEED = 0.5; // share of a joint stop's position fix that does not become speed
+const FRICTION = { mu: 0.6 }; // Coulomb friction of the canvas: sliding loses mu * g of speed per second, never past standing still
 // Coming to rest: from `from` seconds whatever lies on or just above the canvas (within `near` m) loses speed
 // faster and faster (up to `rate` per second, and `joints` more joint damping per substep everywhere, reached
 // `ramp` seconds later), like a heavy body settling into it; falling is never slowed, and nothing higher up, so
 // nothing is left propped up. It sleeps once the torso lies low (centre under `low` m, or slumped against the
 // fence) and has been still (under `speed` m/s) with nothing still dropping (faster than `falling` m/s) for `hold`
-// seconds, or at the latest once the torso is slow after `latest` seconds.
-const SETTLE = { from: 0.6, ramp: 0.6, rate: 6, joints: 0.15, near: 0.12 };
-const SLEEP = { speed: 0.15, falling: 0.5, hold: 0.15, after: 0.9, low: 0.28, latest: 1.9, slow: 0.35 };
+// seconds, or at the latest once every point is slow after `latest` seconds (and whatever happens at `forced`).
+// The sleep test looks at every point of the body, so a limb still swinging keeps it awake.
+const SETTLE = { from: 0.6, ramp: 0.6, rate: 4, joints: 0.06, near: 0.12 };
+const SLEEP = { speed: 0.2, falling: 0.5, hold: 0.15, after: 0.9, low: 0.28, latest: 1.9, slow: 0.45, forced: 4 };
 
 // The torso's frame from its points: columns are its left, up and forward.
 function torsoFrame(P, out = new THREE.Matrix4()) {
@@ -72,9 +81,10 @@ function torsoFrame(P, out = new THREE.Matrix4()) {
 const axes = m => { const x = V(), y = V(), z = V(); m.extractBasis(x, y, z); return { L: x, U: y, F: z }; };
 
 export class Ragdoll {
-  // bones: the rig. opts: { velocity(name, pos) → initial world velocity, fence: radius, floor: height,
+  // bones: the rig. opts: { velocity(name, pos) → initial world velocity, fence: the fence panels' inradius, floor: height,
+  // tumble: share of each point's start speed relative to the body's own that is kept (below 1 the body starts with less spin),
   // onImpact(part, speed) }.
-  constructor(bones, { velocity, fence, floor, onImpact } = {}) {
+  constructor(bones, { velocity, fence, floor, tumble = 1, onImpact } = {}) {
     this.bones = bones; this.fence = fence ?? Infinity; this.floor = floor ?? 0; this.onImpact = onImpact;
     this.p = {};
     for (const n of [...TORSO, ...Ragdoll.segments().flat(), 'Head', ...SIDES.flatMap(s => [`${s}HandMiddle2`, `${s}ToeBase`])]) {
@@ -83,7 +93,10 @@ export class Ragdoll {
       const b = baseName(n);
       this.p[n] = { pos, prev: pos.clone(), v0: velocity?.(n, pos) ?? V(), r: RADIUS[b] ?? 0.05, w: 1 / (MASS[b] ?? 0.02), grounded: false };
     }
-    for (const q of Object.values(this.p)) q.prev.addScaledVector(q.v0, -1 / 60 / SUBSTEPS);
+    const vc = V(); let mass = 0;
+    for (const q of Object.values(this.p)) { vc.addScaledVector(q.v0, 1 / q.w); mass += 1 / q.w; }
+    vc.divideScalar(mass);
+    for (const q of Object.values(this.p)) { q.v0.sub(vc).multiplyScalar(tumble).add(vc); q.prev.addScaledVector(q.v0, -SUBSTEP); }
     const P = this.positions();
     // Torso: rest shape in its own frame, around its centre of mass.
     this.frame0 = torsoFrame(P);
@@ -131,7 +144,7 @@ export class Ragdoll {
       if (bend.length() < 0.2) bend = bend0.clone().applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up0, up));
       return { a, b, c, up, bend: bend.normalize(), lim };
     });
-    this.time = 0; this.still = 0; this.asleep = false;
+    this.time = 0; this.owed = 0; this.still = 0; this.asleep = false;
   }
 
   positions() { return Object.fromEntries(Object.entries(this.p).map(([n, q]) => [n, q.pos])); }
@@ -166,45 +179,52 @@ export class Ragdoll {
 
   get tone() { return TONE.limp + (TONE.stiff - TONE.limp) * Math.exp(-this.time / TONE.fade); }
 
+  // Advance by a frame: whole SUBSTEPs of simulation, the remainder carried to the next frame, so the fall does not depend
+  // on the frame rate (a slow frame just runs more steps, up to MAX_STEPS).
   step(dt) {
     if (this.asleep) return;
-    this.time += dt;
-    const h = dt / SUBSTEPS;
+    this.owed = Math.min(this.owed + dt, MAX_STEPS * SUBSTEP);
+    let ran = false;
+    while (this.owed >= SUBSTEP - 1e-9 && !this.asleep) { this.substep(SUBSTEP); this.owed -= SUBSTEP; ran = true; }
+    if (ran) this.pose();
+  }
+
+  substep(h) {
+    this.time += h;
     const toneDirs = this.toneTargets();
     const ramp = clamp((this.time - SETTLE.from) / SETTLE.ramp, 0, 1), settle = Math.exp(-h * SETTLE.rate * ramp);
-    const c0 = this.centre();
-    let falling = 0;
-    for (let s = 0; s < SUBSTEPS; s++) {
-      const c1 = this.centre(), R1 = this.torsoR.clone();
-      for (const q of Object.values(this.p)) {
-        if (q.carried) continue; // placed by its segment (carry)
-        const vel = q.pos.clone().sub(q.prev).multiplyScalar(AIR * (q.grounded ? SETTLE_DAMP : 1)); // resting on the canvas bleeds speed
-        if (q.pos.y < this.floor + q.r + SETTLE.near) { vel.x *= settle; vel.z *= settle; if (vel.y > 0) vel.y *= settle; }
-        q.prev.copy(q.pos);
-        q.pos.add(vel).y += GRAVITY * h * h;
-      }
-      this.damp(JOINT_DAMP + SETTLE.joints * ramp);
-      this.pullToward(toneDirs, this.tone);
-      for (let i = 0; i < ITERATIONS; i++) {
-        this.solveSegments();
-        this.limits();
-        this.rigidTorso();
-        this.carry();
-        this.collide(h);
-      }
-      this.rigidVelocity(c1, R1, h);
-      for (const q of Object.values(this.p)) {
-        if (q.carried) continue;
-        const v = q.pos.distanceTo(q.prev) / h;
-        if (v > MAX_SPEED) q.prev.lerp(q.pos, 1 - MAX_SPEED / v); // a solver kick, not a real speed
-        if (s === SUBSTEPS - 1 && !q.grounded) falling = Math.max(falling, (q.prev.y - q.pos.y) / h);
-      }
+    const c1 = this.centre(), R1 = this.torsoR.clone();
+    for (const q of Object.values(this.p)) {
+      if (q.carried) continue; // placed by its segment (carry)
+      const vel = q.pos.clone().sub(q.prev).multiplyScalar(AIR * (q.grounded ? SETTLE_DAMP : 1)); // resting on the canvas bleeds speed
+      if (q.pos.y < this.floor + q.r + SETTLE.near) { vel.x *= settle; vel.z *= settle; if (vel.y > 0) vel.y *= settle; }
+      q.prev.copy(q.pos);
+      q.pos.add(vel).y += GRAVITY * h * h;
     }
-    const c = this.centre(), speed = c.distanceTo(c0) / dt;
-    const down = c.y - this.floor < SLEEP.low || Math.hypot(c.x, c.z) > this.fence - 0.6; // lying, or slumped on the fence
-    this.still = speed < SLEEP.speed && falling < SLEEP.falling && down ? this.still + dt : 0;
-    if ((this.time > SLEEP.after && this.still > SLEEP.hold) || (this.time > SLEEP.latest && speed < SLEEP.slow)) this.asleep = true;
-    this.pose();
+    this.damp(JOINT_DAMP + SETTLE.joints * ramp);
+    this.pullToward(toneDirs, this.tone);
+    for (let i = 0; i < ITERATIONS; i++) {
+      this.solveSegments();
+      this.limits();
+      this.rigidTorso();
+      this.carry();
+      this.collide(h);
+    }
+    this.rigidVelocity(c1, R1, h);
+    this.grip(h);
+    this.collide(h); // the shape matching above can leave a point a hair past the floor or the fence: put it back
+    let fast = 0, falling = 0;
+    for (const q of Object.values(this.p)) {
+      if (q.carried) continue;
+      const v = q.pos.distanceTo(q.prev) / h;
+      if (v > MAX_SPEED) q.prev.lerp(q.pos, 1 - MAX_SPEED / v); // a solver kick, not a real speed
+      fast = Math.max(fast, Math.min(v, MAX_SPEED));
+      if (!q.grounded) falling = Math.max(falling, (q.prev.y - q.pos.y) / h);
+    }
+    const c = this.centre();
+    const down = c.y - this.floor < SLEEP.low || fenceDistance(c.x, c.z, this.fence) < 0.6; // lying, or slumped on the fence
+    this.still = fast < SLEEP.speed && falling < SLEEP.falling && down ? this.still + h : 0;
+    if ((this.time > SLEEP.after && this.still > SLEEP.hold) || (this.time > SLEEP.latest && fast < SLEEP.slow) || this.time > SLEEP.forced) this.asleep = true;
   }
 
   // Where the muscles pull each segment: the way it pointed from the torso when the ragdoll took over.
@@ -247,8 +267,11 @@ export class Ragdoll {
     const A = this.p[a], B = this.p[b];
     const fix = A.pos.clone().addScaledVector(dir, len).sub(B.pos).multiplyScalar(k);
     const wa = A.w, wb = (B.carried ?? B).grounded || B.grounded ? B.w * 0.1 : B.w;
-    B.pos.addScaledVector(fix, wb / (wa + wb));
-    A.pos.addScaledVector(fix, -wa / (wa + wb));
+    const fb = wb / (wa + wb), fa = -wa / (wa + wb);
+    B.pos.addScaledVector(fix, fb); A.pos.addScaledVector(fix, fa);
+    // A joint stop moves the limb without giving it speed (a position fix put into the Verlet speed would kick the limb
+    // and the whole body with it).
+    B.prev.addScaledVector(fix, fb * STOP_SPEED); A.prev.addScaledVector(fix, fa * STOP_SPEED);
   }
 
   limits() {
@@ -321,15 +344,34 @@ export class Ragdoll {
   }
 
   // The torso moves as one body: end the substep rigid, with every torso point moving as the whole block moved
-  // since c1/R1 (the solver's per-point pushes would otherwise leave it shaking). On the canvas it drags.
+  // since c1/R1 (the solver's per-point pushes would otherwise leave it shaking).
   rigidVelocity(c1, R1, h) {
     this.rigidTorso();
-    const c = this.centre(), from = c1.clone();
-    if (this.torso.some(n => this.p[n].pos.y <= this.floor + this.p[n].r + 0.005)) {
-      const v = Math.hypot(c.x - c1.x, c.z - c1.z) / h, keep = v < FRICTION.stick ? 0.5 : 1 - FRICTION.slide;
-      from.x = c.x - (c.x - c1.x) * keep; from.z = c.z - (c.z - c1.z) * keep;
+    const c = this.centre();
+    for (const n of this.torso) this.p[n].prev.copy(this.torsoLocal[n]).applyMatrix4(R1).add(c1);
+    this.torsoMove = { x: c.x - c1.x, z: c.z - c1.z };
+  }
+
+  // Coulomb friction of the canvas on what lies on it: each point on the floor, and the torso as one body (by the share
+  // of its mass that touches), loses mu * g of its sliding speed per second, and stops once that is all it had.
+  grip(h) {
+    const drop = FRICTION.mu * -GRAVITY * h;
+    let share = 0, total = 0;
+    for (const n of this.torso) { const q = this.p[n]; total += 1 / q.w; if (q.pos.y <= this.floor + q.r + 0.005) share += 1 / q.w; }
+    const { x, z } = this.torsoMove, v = Math.hypot(x, z) / h;
+    if (share > 0 && v > 0) {
+      const keep = Math.max(0, v - drop * (share / total)) / v;
+      for (const n of this.torso) { const q = this.p[n]; q.prev.x = q.pos.x - (q.pos.x - q.prev.x) * keep; q.prev.z = q.pos.z - (q.pos.z - q.prev.z) * keep; }
     }
-    for (const n of this.torso) this.p[n].prev.copy(this.torsoLocal[n]).applyMatrix4(R1).add(from);
+    const done = new Set(this.torso.map(n => this.p[n]));
+    for (const q of Object.values(this.p)) {
+      const body = q.carried ?? q;
+      if (!q.grounded || done.has(body)) continue;
+      done.add(body);
+      const vx = body.pos.x - body.prev.x, vz = body.pos.z - body.prev.z, s = Math.hypot(vx, vz) / h;
+      const keep = s > drop ? 1 - drop / s : 0;
+      body.prev.x = body.pos.x - vx * keep; body.prev.z = body.pos.z - vz * keep;
+    }
   }
 
   // Shape matching: put the torso points back in their rest shape around their centre of mass, turned by the
@@ -361,7 +403,9 @@ export class Ragdoll {
     }
   }
 
-  // Floor and fence. A carried point (toes, fingers, skull) pushes the point that carries it instead.
+  // Floor and fence. A carried point (toes, fingers, skull) pushes the point that carries it instead. The fence is the
+  // octagon's flats and padded posts (cage-bounds.js), not a circle: a point keeps its own radius off them, loses the
+  // speed it had into the fence and keeps what slides along it.
   collide(h) {
     for (const [name, q] of Object.entries(this.p)) {
       const body = q.carried ?? q;
@@ -372,18 +416,22 @@ export class Ragdoll {
         q.grounded = true;
         body.pos.y += depth; q.pos.y = ground;
         body.prev.y = Math.min(body.prev.y, body.pos.y); // no bounce
-        // The canvas grips: slow sliding a lot, and hold anything that is nearly still.
-        const vx = body.pos.x - body.prev.x, vz = body.pos.z - body.prev.z, v = Math.hypot(vx, vz) / h;
-        const keep = v < FRICTION.stick ? 0 : 1 - FRICTION.slide;
-        body.prev.x = body.pos.x - vx * keep; body.prev.z = body.pos.z - vz * keep;
       } else if (depth < -0.03) q.grounded = false;
-      const r = Math.hypot(q.pos.x, q.pos.z), m = this.fence - q.r;
-      if (r > m) {
-        const k = m / r - 1;
-        body.pos.x += q.pos.x * k; body.pos.z += q.pos.z * k; q.pos.x *= m / r; q.pos.z *= m / r;
-        body.prev.x = THREE.MathUtils.lerp(body.prev.x, body.pos.x, 0.8); body.prev.z = THREE.MathUtils.lerp(body.prev.z, body.pos.z, 0.8);
-      }
+      _pt.x = q.pos.x; _pt.z = q.pos.z;
+      keepInCage(_pt, this.fence, q.r, _mv);
+      this.push(q, body, _mv.x, _mv.z);
     }
+  }
+
+  // Move point q (and the point carrying it) by (mx, mz), losing the speed it had along the push (no bounce).
+  push(q, body, mx, mz) {
+    const m = Math.hypot(mx, mz);
+    if (!(m > 0)) return;
+    const nx = mx / m, nz = mz / m;
+    const into = (body.pos.x - body.prev.x) * nx + (body.pos.z - body.prev.z) * nz; // before the push: < 0 is moving against it
+    body.pos.x += mx; body.pos.z += mz;
+    if (q !== body) { q.pos.x += mx; q.pos.z += mz; }
+    body.prev.x += mx + (into < 0 ? nx * into : 0); body.prev.z += mz + (into < 0 ? nz * into : 0);
   }
 
   pose() {

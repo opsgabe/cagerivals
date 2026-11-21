@@ -13,7 +13,7 @@ import {
 } from '../characters/base-character.js';
 import { boneGain, shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
-import { keepInside, nearestNormal } from '../arena/cage-bounds.js';
+import { keepInCage, keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { planRecovery, stepRecovery } from './round-recovery.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
@@ -226,10 +226,14 @@ const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // pose and motion and goes from stiff to limp as it falls. Head shots fall back (the `knockdown` clip), turned
 // with the blow so the fall follows the shot; body shots fold forward (`koFront`).
 // speed: clip playback; push: metres the shot carries the body; snap: radians the head and neck are rocked.
-// fling: m/s the shot still carries at head height when the ragdoll takes over (less toward the feet), so the body
-// keeps going the way it was hit. twist: share of the angle between straight back and the shot's line the body
+// fling: m/s the shot gives the whole body at the moment of impact; it drags on (the body keeps going the way it was
+// hit) and fades at `carry` per second, and whatever is left when the ragdoll takes over goes on with it, because the
+// ragdoll starts from the bones' own speed (averaged over the last `smooth` seconds: 3 frames at 30 fps), clip travel included.
+// tumble: share of the body's spin (bone speed relative to its centre) the ragdoll starts with, so a folded body slumps
+// instead of cartwheeling. shove: m/s at most that the standing winner gives way to the falling body (yieldToBody).
+// twist: share of the angle between straight back and the shot's line the body
 // turns through (in the first `twistTime` s). spin: share of the clip's own turn while falling that is kept.
-const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, twist: 0.7, twistTime: 0.3, spin: 0.5 };
+const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, carry: 2.5, smooth: 0.1, tumble: 0.6, shove: 2.5, twist: 0.7, twistTime: 0.3, spin: 0.5 };
 // Every landed strike rocks the target on top of its hit clip: the head and neck snap along the shot, body shots
 // fold the torso, leg kicks buckle the leg. A quick out and a ~0.25 s spring back with a little overshoot.
 // head, body: radians at full size (a clean heavy shot); leg: metres the hips drop (the pelvis tips 2.5 rad per
@@ -960,8 +964,8 @@ function knockOut(att, def, alreadyDown, impact, method = 'ko') {
     // The shot carries the body a little way (harder shots and heavier hitters further): the legs go, it doesn't fly.
     const hard = THREE.MathUtils.clamp((impact ?? 1.4) / 1.4, 0.7, 1.3), push = KO_FALL.push * hard;
     def.koFall = {
-      prev: null, last: null, dt: 1 / 60, yaw: lineYaw(def.bones.LeftUpLeg, def.bones.RightUpLeg), twist,
-      fling: shot.clone().multiplyScalar(front ? 0 : KO_FALL.fling * hard), // a body shot folds them where they stand
+      track: [], yaw: lineYaw(def.bones.LeftUpLeg, def.bones.RightUpLeg), twist,
+      carry: shot.clone().multiplyScalar(front ? 0 : KO_FALL.fling * hard), // a body shot folds them where they stand
     };
     (def.knock ??= V()).addScaledVector(shot.clone().lerp(away, 0.5).normalize(), push * KNOCK_DECAY);
     if (def.rock) Object.assign(def.rock, { ko: true, amp: KO_FALL.snap * (def.rock.zone === 'head' ? 1 : 0.6) });
@@ -975,22 +979,23 @@ function knockOut(att, def, alreadyDown, impact, method = 'ko') {
 }
 // The clip's part of the knockout is over: the ragdoll starts from the pose the body is in, moving as it was moving.
 function handToRagdoll(f) {
-  const k = f.koFall;
+  const k = f.koFall, from = k.track[0], to = k.track[k.track.length - 1];
+  const span = from && to ? to.t - from.t : 0;
   f.root.updateMatrixWorld(true);
-  const headY = f.bones.Head.getWorldPosition(V()).y - FLOOR;
   f.ragdoll = new Ragdoll(f.bones, {
-    velocity: (n, p) => (k.prev?.[n] && k.last?.[n] ? k.last[n].clone().sub(k.prev[n]).divideScalar(k.dt) : V())
-      .addScaledVector(k.fling, THREE.MathUtils.clamp((p.y - FLOOR) / headY, 0, 1) ** 2),
-    fence: FENCE - 0.05, floor: FLOOR,
+    velocity: n => (span > 1e-6 && from.pos[n] && to.pos[n] ? to.pos[n].clone().sub(from.pos[n]).divideScalar(span) : V()),
+    fence: FENCE, floor: FLOOR, tumble: KO_FALL.tumble,
     onImpact: (part, speed) => { if (part === 'Hips' || part === 'Head' || part === 'Spine2') sfx.fall(speed); },
   });
   f.rock = null;
 }
-// Remember where each joint was this frame and the last, for the ragdoll's starting speeds.
+// Remember where each joint was over the last KO_FALL.smooth seconds, for the ragdoll's starting speeds (one frame's
+// difference is noisy, and depends on the frame rate).
 function trackFall(f, dt) {
   const k = f.koFall;
-  k.prev = k.last; k.dt = Math.max(dt, 1e-3);
-  k.last = Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())]));
+  k.t = (k.t ?? 0) + dt;
+  k.track.push({ t: k.t, pos: Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())])) });
+  while (k.track.length > 2 && k.track[1].t <= k.t - KO_FALL.smooth + 1e-6) k.track.shift();
 }
 
 // Sweep the active strike's sphere (and the limb behind it) along this frame's path; the first hurtbox it touches
@@ -1651,6 +1656,8 @@ function updateFighter(f, opp, dt, input) {
   } else if (r0 <= LIMIT - FENCE_ZONE) { f.fenceSide = 0; }
   f.root.position.add(moved);
   if (f.knock) { f.root.position.addScaledVector(f.knock, dt); f.knock.multiplyScalar(Math.exp(-KNOCK_DECAY * dt)); }
+  const carry = f.koFall?.carry; // the knockout shot drags the body on; whatever speed is left goes to the ragdoll
+  if (carry) { f.root.position.addScaledVector(carry, (1 - Math.exp(-KO_FALL.carry * dt)) / KO_FALL.carry); carry.multiplyScalar(Math.exp(-KO_FALL.carry * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
   keepInside(f.root.position, FENCE, ROOT_MARGIN);
   // The feet reach past the root (a back step plants ~0.4 m behind) and the head leans: push the whole fighter
@@ -1674,6 +1681,49 @@ function bodyInside(points) {
     sx += _mv.x; sz += _mv.z;
   }
   return { x: sx, z: sz };
+}
+
+// A knocked down or knocked out fighter plays a lying clip whose body reaches a metre or more from the root (the head
+// falls back past the fence at the cage). Whatever bone would go through the fence is taken back by moving the whole
+// fighter along the flat (the fall slides along the fence instead of through it); nothing moves when there is room.
+// Runs after the pose each frame, so it sees the bones as they are drawn. The ragdoll collides with the fence itself.
+const LYING_BONES = ['Hips', 'Spine2', 'Head', 'HeadTop_End', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
+const LYING_MARGIN = 0.08; // a bone keeps its own thickness off the fence line
+function keepLyingInside(f) {
+  if (f.ragdoll || f.pair || f.ground || f.poseBlend || !(f.koFall || f.ko || f.down)) return; // (a takedown, the ground game and a pose blend place the body themselves)
+  f.root.updateMatrixWorld(true);
+  let sx = 0, sz = 0;
+  for (const name of LYING_BONES) {
+    const bone = f.bones[name];
+    if (!bone) continue;
+    const p = bone.getWorldPosition(V());
+    _pt.x = p.x + sx; _pt.z = p.z + sz;
+    keepInCage(_pt, FENCE, LYING_MARGIN, _mv);
+    sx += _mv.x; sz += _mv.z;
+  }
+  if (sx === 0 && sz === 0) return;
+  f.root.position.x += sx; f.root.position.z += sz;
+  f.root.updateMatrixWorld(true);
+}
+
+// The winner of a knockout gives way to the falling body instead of standing in it: whatever part of his (hips, chest,
+// head, feet) the body overlaps pushes him away from it (slides, rate limited), never past the fence.
+const YIELD_BONES = [['Hips', 0.26], ['Spine2', 0.22], ['Head', 0.14], ['LeftFoot', 0.13], ['RightFoot', 0.13]];
+function yieldToBody(f, loser, dt) {
+  if (!loser.ragdoll || f.ko || f.down || f.ragdoll) return;
+  let mx = 0, mz = 0, deepest = 0;
+  for (const [name, radius] of YIELD_BONES) {
+    const at = f.bones[name].getWorldPosition(V());
+    for (const q of Object.values(loser.ragdoll.p)) {
+      if (q.pos.y > FLOOR + 1.9) continue;
+      const dx = at.x - q.pos.x, dz = at.z - q.pos.z, d = Math.hypot(dx, dz), over = radius + q.r - d;
+      if (over > deepest && d > 1e-6) { deepest = over; mx = (dx / d) * over; mz = (dz / d) * over; }
+    }
+  }
+  if (deepest < 1e-6) return;
+  const k = Math.min(1, KO_FALL.shove * dt / deepest);
+  f.root.position.x += mx * k; f.root.position.z += mz * k;
+  keepInside(f.root.position, FENCE, ROOT_MARGIN);
 }
 
 // During a takedown the hips travel with the clip (root motion), so the root clamp above cannot see them. Here the
@@ -2602,6 +2652,7 @@ function simulate(dt) {
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
+    for (const f of fighters) yieldToBody(f, opponentOf(f), dt);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
     if (!walking) pairFence(you, cpu);
     applyPosture(cpu, you, dt);
@@ -2611,6 +2662,7 @@ function simulate(dt) {
     makeFists(you); makeFists(cpu);
     poseBody(you);
     poseBody(cpu);
+    for (const f of fighters) keepLyingInside(f);
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
     updateDebug(you, you.move?.limb);

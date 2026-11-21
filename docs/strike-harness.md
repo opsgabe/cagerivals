@@ -119,3 +119,13 @@ header of the file). `start` presses C (and the CPU's call) over ranges 0.5 to 1
 finished or was stuffed; `grab` measures the hands against the victim's thighs, hip heights, body overlap and where both end up, per body pair;
 `fence` puts the pair against two flats and two posts of the real octagon and reports where each fighter is before and after; `reach` samples
 how close the live AI stands; `align` plays the raw clip pair for the start separation that `TD_PAIRS` in `fight.js` is fitted to.
+
+## Knockdown probe
+
+`tools/strike-harness/knockdown-probe.mjs` knocks a fighter out or down at the fence and measures it. `runFall` puts the defender at a flat or
+a post (degrees from +X toward +Z, `edge` m from the centre, 4.1 is the root limit), forces `knockOut` (`ko` head shot, `koBody` body shot)
+or `knockDown` (`down`), steps the real fight at any frame rate and records the hips, head and limbs every frame: `worst` is the furthest
+any judged bone went past the fence line (negative: inside), `clear` how near the winner's body ended to the fallen one. `fling` throws the
+ragdoll at the fence harder than the game does. `node tools/strike-harness/knockdown-probe.mjs cage [out.json] [fps]` prints the worst bone
+for every flat and post. `tools/tests/knockdown.test.mjs` asserts the fence (a few cm at most), the winner giving way, and that the same
+knockout lands within 0.5 m at 30, 60 and 144 fps.
