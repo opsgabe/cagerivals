@@ -3,14 +3,36 @@
 // how far the picture is slid so the fighter sits in the part of the screen no panel covers. Nothing here keeps state
 // between calls or touches the page, so a test can replay a drift or check a fit at any size.
 //
-// The camera looks level at the fighter's axis (a vertical field of view of 30 degrees), so a fighter at distance d
-// fills 1.8 / (2 d tan 15) of the view height: 67 percent at 5 m.
+// The camera looks level at the fighter's axis (a vertical field of view of 30 degrees), so a standing fighter at
+// distance d fills 1.8 / (2 d tan 15) of the view height on his own axis. In his guard (the bounce idle, what the picture
+// shows) his head is lower, GUARD_FACTOR of his standing height, and the nearer parts of him (the face, the toes) reach a
+// little past the axis in the picture (NEAR). "Hero" below means the fighter as shown in that guard, head to lowest toe as
+// a viewer sees him (Lobby v2, docs/UI-GYM-HUB.md 2.5 and D62 to D66).
 
 import { easeInOut } from '../../shell/walkout-camera.js';
 
 export const GYM_FOV = 30;
 /** A pose's numbers are for this height; a taller or shorter fighter scales them so the framing is the same. */
 export const REFERENCE_HEIGHT = 1.8;
+/**
+ * How tall he stands in the guard of the bounce idle, as a share of his standing height: the top of his head is at 1.55
+ * to 1.58 m for a 1.8 m fighter. Measured on the shipped clip with the page's own measurement (docs/UI-GYM-HUB.md D64);
+ * the hero fractions of the tests are computed with it.
+ */
+export const GUARD_FACTOR = 0.87;
+/**
+ * In the picture the face and the toes are nearer the lens than his axis, so he reaches past the axis: his highest point
+ * stands this much (divided by the pose's distance in metres) of his axis height above the head's axis point, and the
+ * lowest toe this much below the foot's. Measured with the page's own measurement at 4 m (D64): 1.4 and 6.7 percent, so 0.056
+ * and 0.268 over the distance; the old 5 m pose then gives 62.2 percent against 61.9 measured by hand on its screenshot.
+ */
+export const NEAR = Object.freeze({ head: 0.056, feet: 0.268 });
+/** The hero's share of the view height that Lobby v2 asks for (D62), head to lowest toe in guard as a viewer sees him: never below the first, never above the second. */
+export const HERO_SHARE = Object.freeze({ min: 0.72, max: 0.8 });
+/** On a screen at least this wide the hero stands this share of the width right of the middle, so the rail does not crowd him (D65). The same 4vw is `--cr-hero-shift` in src/ui/gym.css. */
+export const HERO_SHIFT = Object.freeze({ share: 0.04, minWidth: 1100 });
+/** Pixels of air kept between the hero and the bar, and the hero and the stack, when the pose is pulled back to fit between them. */
+export const BAND_AIR = 8;
 /** The slow side-to-side drift: plus or minus this many degrees of yaw, one cycle in this many seconds. */
 export const DRIFT = { degrees: 6, seconds: 24 };
 /** Seconds a move between two poses takes. */
@@ -18,12 +40,13 @@ export const MOVE_SECONDS = 0.65;
 
 /**
  * Camera poses (spec 6.2). distance and height are metres for a 1.8 m fighter; drift says whether the slow yaw plays.
- * `full` says the pose shows the whole fighter, so fitPose may pull it back to fit. Only `gym` is used in step 1; the
- * rest are the table the later tabs and the Customize categories pick from.
+ * `full` says the pose shows the whole fighter, so fitPose may pull it back to fit. `gym` and `social` are 4.1 m since
+ * Lobby v2 (D62: 5.0 m made him 62 percent of the view in guard); the rest are the table the later tabs and the
+ * Customize categories pick from.
  */
 export const POSES = Object.freeze({
-  gym: { distance: 5.0, height: 1.0, drift: true, full: true },
-  social: { distance: 5.0, height: 1.0, drift: true, full: true },
+  gym: { distance: 4.1, height: 1.0, drift: true, full: true },
+  social: { distance: 4.1, height: 1.0, drift: true, full: true },
   career: { distance: 5.6, height: 1.0, drift: true, full: true },
   shop: { distance: 4.2, height: 1.0, drift: false, full: true },
   body: { distance: 4.2, height: 1.0, drift: false, full: true },
@@ -89,36 +112,73 @@ export function projectY(pose, y, viewportHeight, fighterHeight = REFERENCE_HEIG
 }
 
 /**
- * The screen rectangle that no panel covers, from the sizes of the bars: the top bar, the strip along the bottom
- * where the fighter's name sits, and any side a panel takes (the friends drawer, the item grid).
+ * The screen rectangle the fighter is placed in, from the sizes of the bars. `top`, `bottom`, `left` and `right` are
+ * how much of each edge is taken for certain: a panel's side, a sheet across the foot of a phone held upright, a top bar
+ * that must not be covered. `bar` and `stack` are taken only if there is room (Lobby v2, D63): the translucent top bar
+ * and the name and party stack lie over the picture, so a hero tall enough to need the room is not made smaller for
+ * them, and one that fits is kept clear of both. Both are 0 when a caller does not say.
  */
-export function freeRect(width, height, { top = 0, bottom = 0, left = 0, right = 0 } = {}) {
-  return { left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom) };
+export function freeRect(width, height, {
+  top = 0, bottom = 0, left = 0, right = 0, bar = 0, stack = 0,
+} = {}) {
+  return {
+    left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom), bar, stack,
+  };
+}
+
+/**
+ * The band the hero's `heroPx` of height is centred in: under the bar and above the stack if he fits between them, else
+ * up under the translucent bar (his head is never behind its words for long, the name strip over his shins would be worse),
+ * else the whole rectangle with the stack over his feet. A rectangle with no `bar` and `stack` is the band itself.
+ */
+export function heroBand(rect, heroPx) {
+  const bar = rect.bar ?? 0;
+  const stack = rect.stack ?? 0;
+  const tries = [[rect.top + bar, rect.bottom - stack], [rect.top, rect.bottom - stack], [rect.top, rect.bottom]];
+  for (const [top, bottom] of tries) if (bottom - top >= heroPx) return { top, bottom };
+  return { top: tries[2][0], bottom: tries[2][1] };
 }
 
 /**
  * How many pixels to slide the picture so the fighter, head to feet, is centred in the free rectangle (and the
  * middle of the view is centred sideways). Returned as { x, y } for camera.setViewOffset(w, h, -x, -y, w, h).
  * The pose is looked at from the front, so the head and the feet are on one vertical line through the screen centre.
- * A close-up shows only part of him: the part that is in the picture is what gets centred, so the point the camera
- * looks at (the hands, the hips) lands in the middle of the free rectangle, and a move from a full-body pose to a
- * close-up slides smoothly (the head and feet leave the picture one after the other).
+ * The head is the head in his guard (GUARD_FACTOR of his height), what the picture shows, and a full-body pose is
+ * centred in the band `heroBand` picks. A close-up shows only part of him: the part that is in the picture is what gets
+ * centred, in the rectangle less the bar and the stack, so the point the camera looks at (the hands, the hips) lands in
+ * the middle of the free rectangle, and a move from a full-body pose to a close-up slides smoothly (the head and feet
+ * leave the picture one after the other).
  */
 export function fitOffset(pose, width, height, rect, fighterHeight = REFERENCE_HEIGHT) {
-  const head = projectY(pose, fighterHeight, height, fighterHeight);
-  const feet = projectY(pose, 0, height, fighterHeight);
+  const { head, feet } = heroSpan(pose, height, fighterHeight);
+  const x = (rect.left + rect.right) / 2 - width / 2;
+  if (pose.full) {
+    const band = heroBand(rect, feet - head);
+    return { x, y: (band.top + band.bottom) / 2 - (head + feet) / 2 };
+  }
+  const top = rect.top + (rect.bar ?? 0);
+  const bottom = rect.bottom - (rect.stack ?? 0);
   const shownTop = Math.max(head, 0);
   const shownBottom = Math.min(feet, height);
-  return {
-    x: (rect.left + rect.right) / 2 - width / 2,
-    y: (rect.top + rect.bottom) / 2 - (shownTop + shownBottom) / 2,
-  };
+  return { x, y: (top + Math.max(top, bottom)) / 2 - (shownTop + shownBottom) / 2 };
 }
 
 /**
- * A full-body pose pulled back, when it has to be, so the fighter is no taller than `share` of the free rectangle: a
- * phone held upright has a tall, narrow picture and little room between the top bar and the rail. Close-ups and poses
- * that already fit come back as they are.
+ * Where the hero's highest point and lowest toe land on the screen, in pixels from the top before any view offset: the
+ * head in his guard (GUARD_FACTOR of his height) and the foot on his axis, pushed out by NEAR for what is nearer the lens.
+ */
+export function heroSpan(pose, viewportHeight, fighterHeight = REFERENCE_HEIGHT) {
+  const head = projectY(pose, fighterHeight * GUARD_FACTOR, viewportHeight, fighterHeight);
+  const feet = projectY(pose, 0, viewportHeight, fighterHeight);
+  const axis = feet - head;
+  return { head: head - (NEAR.head / pose.distance) * axis, feet: feet + (NEAR.feet / pose.distance) * axis };
+}
+
+/**
+ * A full-body pose pulled back, when it has to be, so the fighter in guard is no taller than `share` of the free
+ * rectangle's sure part (its `top` to `bottom`) and fits between the soft `bar` and `stack`: a phone held upright has a tall,
+ * narrow picture and little room between the top bar and the rail, and a laptop window that is short has no room for the
+ * hero and the name strip both. Close-ups and poses that already fit come back as they are.
  *
  * `span` is how wide, in metres at the pose's own scale, what must be in the picture is (0 for one fighter, whose width
  * never decides: he is far narrower than he is tall). Two fighters side by side are about 2.5 m across, and a free area
@@ -127,15 +187,35 @@ export function fitOffset(pose, width, height, rect, fighterHeight = REFERENCE_H
  */
 export function fitPose(pose, height, rect, share = 0.92, span = 0) {
   if (!pose.full) return pose;
-  const available = Math.max(1, rect.bottom - rect.top) * share;
-  const shown = (REFERENCE_HEIGHT / (2 * pose.distance * TAN)) * height; // the fighter's height in pixels
-  let distance = shown > available ? pose.distance * (shown / available) : pose.distance;
+  const shown = heroFraction(pose) * height; // the fighter in guard, in pixels
+  // Two limits: the sure part with a margin of `share`, and the room between the bar and the stack, which has no margin
+  // (they are only kept clear while he fits, and a hero that only just fits stands as tall as the pose says).
+  const sure = Math.max(1, rect.bottom - rect.top);
+  const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.stack ?? 0) - BAND_AIR);
+  let distance = pose.distance;
+  for (const available of [sure * share, between]) {
+    if (shown > available) distance = Math.max(distance, pose.distance * (shown / available));
+  }
   if (span > 0) {
     const room = Math.max(1, rect.right - rect.left) * share;
     // px per metre is height / (2 d TAN), so the span is span * height / (2 d TAN) wide: that must be at most `room`.
     distance = Math.max(distance, (span * height) / (2 * TAN * room));
   }
   return distance === pose.distance ? pose : { ...pose, distance };
+}
+
+/**
+ * The share of the view height a fighter in guard fills at a pose (D62), as a viewer sees him: 1.8 m times GUARD_FACTOR over
+ * the 2 d tan 15 the view spans at the pose's distance, widened by NEAR. It does not depend on the screen or on the fighter's height, since the pose
+ * scales with him. Pulling the pose back (fitPose) lowers it.
+ */
+export function heroFraction(pose) {
+  return ((REFERENCE_HEIGHT * GUARD_FACTOR) / (2 * pose.distance * TAN)) * (1 + (NEAR.head + NEAR.feet) / pose.distance);
+}
+
+/** How many pixels the hero is moved right of the middle of a screen `width` wide (0 below HERO_SHIFT.minWidth). */
+export function heroShift(width) {
+  return width >= HERO_SHIFT.minWidth ? Math.round(width * HERO_SHIFT.share) : 0;
 }
 
 /** Lens and view offset for a canvas of `width` x `height`: the gym's field of view, and the picture slid by `offset`. */
