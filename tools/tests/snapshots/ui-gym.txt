@@ -1,7 +1,7 @@
 ##### hidden
 focus: none
 <div>
-  <div class="cr-gym" aria-labelledby="cr-gym-#-title" hidden role="region">
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" data-tab="gym" hidden role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
@@ -72,7 +72,7 @@ focus: none
 ##### default
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 <div>
-  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" data-tab="gym" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
@@ -143,7 +143,7 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 ##### named with record, fighter ready
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 <div>
-  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" data-tab="gym" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
@@ -658,7 +658,7 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 ##### busy with label
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 <div>
-  <div class="cr-gym is-busy" aria-labelledby="cr-gym-#-title" role="region">
+  <div class="cr-gym is-busy" aria-labelledby="cr-gym-#-title" data-tab="gym" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
@@ -775,7 +775,7 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 ##### error with retry
 focus: button.cr-btn.cr-gym-retry
 <div>
-  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" data-tab="gym" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>

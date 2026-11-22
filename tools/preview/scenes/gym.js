@@ -15,6 +15,12 @@
 //                                                  &tabs=1 for the real page's four items), five bars one under the
 //                                                  other, one per connection state, the whole gym at Larger text (or
 //                                                  &size=large), the Settings dialog with its Text size row
+//   &show=customize | customize-skin | customize-shorts | customize-gloves | customize-error | customize-loading | customize-nocatalog
+//                                                  the Customize tab (Body, Skin, Shorts or Gloves), with an equip that
+//                                                  fails, a catalog that is still loading, one that did not load; the
+//                                                  cards are real ones over the fake inventory, and hovering one
+//                                                  previews it (the preview has no fighter; the caption says what it
+//                                                  would show). Add &touch=1 to act as a screen with no hover.
 //   &tabs=1|5                                      how many tabs the bar has (default 1, as the real page; topbar,
 //                                                  profile-menu and text-large use 5); &tab=customize marks one selected
 //   &status=local | online | connecting | offline | error     the connection state (default local)
@@ -31,7 +37,12 @@ import { applyTextSize } from '../../../src/ui/kit.js';
 import { createNameDialog } from '../../../src/ui/name-dialog.js';
 import { showNoWebgl } from '../../../src/shell/gym-shell.js';
 import { GAME_VERSION } from '../../../src/services/config.js';
-import { ok } from '../../../src/services/contract.js';
+import { fail, ok } from '../../../src/services/contract.js';
+import { createCustomize } from '../../../src/ui/gym-customize.js';
+import { createInventory } from '../../../src/services/fake/inventory.js';
+import { createStore } from '../../../src/services/fake/store.js';
+import { loadLook } from '../../../src/ui/look.js';
+import { SHAPE_KEYS } from '../../../src/shell/fight-contract.js';
 
 function addStyles(files) {
   return Promise.all(files.map((file) => new Promise((resolve) => {
@@ -62,6 +73,55 @@ const TABS = [
   { id: 'gym', label: 'Gym' }, { id: 'customize', label: 'Customize' }, { id: 'shop', label: 'Shop' },
   { id: 'career', label: 'Career' }, { id: 'social', label: 'Social' },
 ];
+// The real roster's tables, copied so the preview needs no fight module (the real page reads them from src/gameplay).
+const ROSTER = {
+  models: [{ id: 'Male', label: 'Male' }, { id: 'Female', label: 'Female' }],
+  skins: { Light: '#f1d2bb', Tan: '#d6a173', Olive: '#b08355', Brown: '#7d5236', Dark: '#4a2f22' },
+  colors: { Red: '#c0182b', Blue: '#1d4fd6', Black: '#1a1a1a', White: '#e8e8e8', Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' },
+  heights: { 'Short (172 cm)': '1.72', 'Average (180 cm)': '1.80', 'Tall (190 cm)': '1.90' },
+  weights: { Lightweight: {}, Middleweight: {}, Heavyweight: {} },
+  defaults: [{
+    model: 'Male', height: '1.80', weight: 'Middleweight', skin: '#d6a173', shorts: '#c0182b', gloves: '#1a1a1a',
+  }],
+  shape: SHAPE_KEYS,
+};
+
+// The Customize tab over the fake inventory (in memory), with the same wiring the page does in gym-shell.js, minus the
+// 3D fighter: a preview shows only its caption.
+async function customizePreview(gym, show, params) {
+  const inventory = createInventory({ store: createStore(null), roster: ROSTER });
+  const category = show.split('-')[1];
+  const failing = show === 'customize-error';
+  if (params.get('touch') === '1') {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query) => (query === '(hover: none)' ? { matches: true, addEventListener() {}, removeEventListener() {} } : real(query));
+  }
+  const customize = createCustomize({
+    roster: ROSTER,
+    catalog: () => (show === 'customize-loading' ? new Promise(() => {}) : show === 'customize-nocatalog'
+      ? Promise.resolve(fail('TIMEOUT', 'The service did not answer. Check your connection and try again.')) : inventory.catalog()),
+    equip: (slot, itemId) => (failing ? Promise.resolve(fail('STORAGE_UNAVAILABLE')) : inventory.equip(slot, itemId)),
+  });
+  gym.mount(customize.panel, { insets: () => customize.insets() });
+  customize.setHasInventory(true);
+  inventory.subscribe((state) => customize.setInventory(state));
+  customize.setBody(loadLook(ROSTER, null));
+  customize.onPreview((patch, item, line) => {
+    console.info(`[preview] preview ${JSON.stringify(patch)}`);
+    gym.setCaption(line);
+  });
+  customize.onCategory((id, pose) => console.info(`[preview] category ${id} pose ${pose}`));
+  customize.onBody((field, value) => console.info(`[preview] body ${field} ${value}`));
+  customize.onShape((shape) => console.info(`[preview] shape ${JSON.stringify(shape)}`));
+  gym.onTabChange((id) => customize.setActive(gym.isOpen && id === 'customize'));
+  gym.setTab('customize');
+  customize.setActive(true);
+  await new Promise((resolve) => { setTimeout(resolve, 0); }); // the catalog answers on the next tick; the cosmetic categories follow it
+  if (['skin', 'shorts', 'gloves'].includes(category)) customize.setCategory(category);
+  window.cageRivalsGymPreview.customize = customize;
+  window.cageRivalsGymPreview.inventory = inventory;
+}
+
 const KINDS = ['local', 'online', 'connecting', 'offline', 'error'];
 
 // Five top bars, one under the other, each in one connection state: the word and the dot of every kind side by side.
@@ -85,7 +145,7 @@ export async function build({ THREE }) {
   const params = new URLSearchParams(window.location.search);
   const show = params.get('show') ?? 'default';
 
-  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'settings.css']);
+  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'gym-customize.css', 'settings.css', 'menu.css']);
   const size = params.get('size') ?? (show === 'text-large' ? 'larger' : 'normal');
   applyTextSize(size);
 
@@ -122,7 +182,7 @@ export async function build({ THREE }) {
   });
 
   const fiveTabs = ['topbar', 'profile-menu', 'text-large'].includes(show) || params.get('tabs') === '5';
-  gym.setTabs(fiveTabs ? TABS : TABS.slice(0, 1));
+  gym.setTabs(fiveTabs ? TABS : TABS.slice(0, show.startsWith('customize') ? 2 : 1));
   if (params.get('tab')) gym.setTab(params.get('tab'));
   gym.onTab((id) => {
     console.info(`[preview] tab ${id}`);
@@ -145,6 +205,7 @@ export async function build({ THREE }) {
   window.cageRivalsGymPreview = { gym, nameDialog };
 
   gym.show();
+  if (show.startsWith('customize')) await customizePreview(gym, show, params);
   if (show === 'busy') gym.setBusy(true);
   if (show === 'error') gym.setError('The fight could not be loaded. Character_Male_45.fbx was not found (404).', { retry: true });
   if (show === 'errorlong') {

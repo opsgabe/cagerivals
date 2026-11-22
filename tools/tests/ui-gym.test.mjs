@@ -536,6 +536,114 @@ describe('gym, behaviour', () => {
   });
 });
 
+describe('gym, a tab\'s panel, the caption and the notice', () => {
+  const panelNode = () => {
+    const node = document.createElement('div');
+    node.className = 'test-panel';
+    return node;
+  };
+  const withWindow = (fn) => {
+    const real = globalThis.window;
+    globalThis.window = { innerHeight: 500, innerWidth: 900 };
+    try {
+      fn();
+    } finally {
+      if (real) globalThis.window = real; else delete globalThis.window;
+    }
+  };
+
+  test('the selected tab is on the root as data-tab, and a change of tab is announced once', () => {
+    const gym = made();
+    gym.setTabs(TABS);
+    const seen = [];
+    gym.onTabChange((id) => seen.push(id));
+    assert.equal(parent.children[0].dataset.tab, 'gym');
+    gym.setTab('customize');
+    gym.setTab('customize');
+    gym.setTab('nope');
+    gym.setTab('gym');
+    assert.deepEqual(seen, ['customize', 'gym']);
+    assert.equal(parent.children[0].dataset.tab, 'gym');
+  });
+
+  test('a mounted panel goes in right after the top bar, so Tab reaches it after the bar and before the rail', () => {
+    const gym = made();
+    const node = panelNode();
+    gym.mount(node, { insets: () => null });
+    const kids = parent.children[0].children;
+    assert.equal(kids[0].classList.contains('cr-gym-bar'), true);
+    assert.equal(kids[1], node);
+    assert.equal(kids[kids.length - 1].classList.contains('cr-gym-left'), true);
+  });
+
+  test('insets: with no panel, or a closed one, only the top and the bottom; with an open side panel the right, and the rail on the left', () => {
+    withWindow(() => {
+      const gym = made();
+      gym.show();
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      let taken = null;
+      gym.mount(panelNode(), { insets: () => taken });
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 }, 'closed');
+      taken = { right: 300, bottom: 0 };
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 500, right: 300, left: 100 });
+      taken = { right: 0, bottom: 650 };
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 650 }, 'a sheet across the window takes room at the bottom only');
+      taken = { right: 0, bottom: 300 };
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 300 }, 'and is the floor of the fighter\'s room even where the caption is lower');
+    });
+  });
+
+  test('the caption says what is previewed in place of the name, and the name comes back', () => {
+    const gym = made();
+    gym.show();
+    const name = byClass('cr-gym-caption-name');
+    assert.equal(name.textContent, 'Kai');
+    gym.setCaption('Previewing: Blue shorts');
+    assert.equal(name.textContent, 'Previewing: Blue shorts');
+    gym.setIdentity({ displayName: 'Rook' });
+    assert.equal(name.textContent, 'Previewing: Blue shorts', 'a rename does not end a preview');
+    assert.equal(byClass('cr-gym-caption-row').classList.contains('is-captioned'), true);
+    gym.setCaption('');
+    assert.equal(name.textContent, 'Rook');
+    assert.equal(byClass('cr-gym-caption-row').classList.contains('is-captioned'), false);
+  });
+
+  test('a caption with markup stays text', () => {
+    const gym = made();
+    gym.setCaption('<b>x</b>');
+    const name = byClass('cr-gym-caption-name');
+    assert.equal(name.children.length, 1);
+    assert.equal(name.children[0].tagName, '#text');
+  });
+
+  test('the notice shows in the fighter\'s note row, goes by itself, and a fighter that is not ready has the row first', async () => {
+    const gym = made();
+    gym.show();
+    gym.setFighterState('ready');
+    const note = byClass('cr-gym-note');
+    gym.setNotice('Your fighter now uses the body you set for online rooms.', 30);
+    assert.equal(note.textContent, 'Your fighter now uses the body you set for online rooms.');
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(note.textContent, '');
+    gym.setNotice('Said while loading.', 1000);
+    gym.setFighterState('failed');
+    assert.equal(note.textContent, 'Your fighter could not be shown. You can still fight.');
+    gym.setFighterState('ready');
+    assert.equal(note.textContent, 'Said while loading.');
+    gym.setNotice('');
+    assert.equal(note.textContent, '');
+  });
+
+  test('onBusy tells a panel when a fight starts and stops loading', () => {
+    const gym = made();
+    const seen = [];
+    gym.onBusy((busy) => seen.push(busy));
+    gym.setBusy(true);
+    gym.setBusy(false);
+    assert.deepEqual(seen, [true, false]);
+  });
+});
+
 describe('gym, what it must not say', () => {
   const text = (node) => allNodes(node).filter((n) => n.tagName === '#text').map((n) => n.textContent).join(' ');
 

@@ -6,18 +6,25 @@
 //   const gymShell = createGymShell({ ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
 //     onIdentity, go, fight, tour, settings, controls, retry });
 //   const gym = gymShell.gym;   // gym.setStatus(...), gym.setRoomBadge(room), gym.setBusy(...), gym.show(), gym.hide()
+//   gymShell.lookChoice();      // the player's own fighter as a FighterChoice: what a fight, a room and the gym all wear
 //
 // In the render loop: `if (gymShell.active) gymShell.frame(dt, now)` draws the gym's scene; otherwise the page draws
 // the arena as before.
 
 import { createGym } from '../ui/gym.js';
+import { createCustomize } from '../ui/gym-customize.js';
+import { loadShape, migrateFighters, saveShape } from '../ui/fighter-store.js';
+import { loadLook, lookToChoice, saveLook } from '../ui/look.js';
 import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
 import { TARGET_FPS } from '../quality.js';
 
-// The tabs this build has, in the order the strip draws them. A tab joins the list when its content exists (step 3
-// adds Customize); the strip itself is drawn only from two on, so today the bar shows none.
-const TABS = [{ id: 'gym', label: 'Gym' }];
+// The tabs this build has, in the order the strip draws them. A tab joins the list when its content exists; the strip is
+// drawn from two on. Customize is always there: Body needs no inventory.
+const TABS = [{ id: 'gym', label: 'Gym' }, { id: 'customize', label: 'Customize' }];
+
+// Said once, the first time the fighter is on screen, for what the migration of an older save changed (spec 5.4, M10).
+const MIGRATED = 'Your fighter now uses the body you set for online rooms. Your offline body is kept.';
 
 export function createGymShell({
   ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
@@ -25,6 +32,20 @@ export function createGymShell({
 }) {
   const gym = createGym(ui);
   gym.setTabs(TABS);
+
+  // ---- The player's look: body picks, sliders and equipped items, put together ----
+  // An older save gives its body to the new 'main' slot first (M5), before anything reads it.
+  const migrated = migrateFighters();
+  const inventory = service.capabilities?.inventory === false ? null : (service.inventory ?? null);
+  const notices = [...(migrated.hadRed ? [MIGRATED] : []), ...(inventory?.notices?.() ?? [])];
+  const lookChoice = () => lookToChoice({
+    roster,
+    body: loadLook(roster),
+    equipped: inventory?.current().equipped ?? {},
+    shape: Array.isArray(roster.shape) ? loadShape('main') : null,
+  });
+  // The setup menu's red corner is this same fighter, so a fight from there wears it too.
+  menu.setYours(lookChoice);
   const nameDialog = createNameDialog(ui, {
     async onSave(name) {
       const result = await service.identity.setDisplayName(name);
@@ -45,10 +66,14 @@ export function createGymShell({
     tier,
     roster,
     veilParent: container,
-    // The look is the red corner's choice in the setup menu, so the gym and the fight agree (spec 5.2, step 1).
-    getLook: () => menu.getChoices()[0],
+    // One look for the gym, an offline fight and a private room.
+    getLook: lookChoice,
     layout: () => gym.insets(),
-    onFighter: (state) => gym.setFighterState(state),
+    onFighter: (state) => {
+      gym.setFighterState(state);
+      // The lines that wait for the fighter to be on screen: a few seconds is long enough only once he is.
+      if (state === 'ready' && notices.length > 0) gym.setNotice(notices.splice(0).join(' '));
+    },
     onActive(on) {
       if (on) {
         restoreFps = governor.target;
@@ -60,8 +85,55 @@ export function createGymShell({
     },
   });
 
+  // ---- Customize ----
+  const customize = createCustomize({
+    roster,
+    catalog: () => inventory.catalog(),
+    equip: (slot, itemId) => inventory.equip(slot, itemId),
+  });
+  gym.mount(customize.panel, { insets: () => customize.insets() });
+  customize.setHasInventory(Boolean(inventory));
+  inventory?.subscribe((state) => {
+    customize.setInventory(state);
+    stage.setLook();
+  });
+  // The body picks and the sliders are saved the moment they change, then the fighter is rebuilt for them. A hover never is.
+  customize.onBody((field, value) => {
+    saveLook(roster, { ...loadLook(roster), [field]: value });
+    stage.setLook();
+  });
+  customize.onShape((shape) => {
+    saveShape('main', shape);
+    stage.setLook();
+  });
+  customize.onPreview((patch, item, line) => {
+    stage.preview(patch);
+    gym.setCaption(line);
+  });
+  customize.onCategory((id, pose) => stage.pose(pose));
+  gym.onBusy((busy) => customize.setBusy(busy));
+
+  // The tab says which panel is open and where the camera stands; a fight always comes back to the Gym tab.
+  const openCustomize = () => {
+    const on = gym.isOpen && gym.tab === 'customize';
+    if (on) {
+      customize.setBody(loadLook(roster));
+      customize.setShape(Array.isArray(roster.shape) ? loadShape('main') : null);
+    }
+    customize.setActive(on);
+    stage.pose(gym.tab === 'customize' ? customize.pose : 'gym');
+    gym.setCaption('');
+    if (gym.isOpen) stage.relayout();
+  };
+  gym.onTabChange(openCustomize);
+  menu.onCustomize(() => go('customize'));
+
   // The 3D scene lives exactly as long as the panel is on screen.
-  gym.onVisibility((visible) => (visible ? stage.enter() : stage.leave()));
+  gym.onVisibility((visible) => {
+    openCustomize(); // first: the stage measures the panel when it enters
+    if (visible) stage.enter();
+    else stage.leave();
+  });
   gym.onTaunt(() => stage.taunt());
   gym.onFighterRetry(() => stage.retry());
   gym.onFight((mode) => (mode === 'practice' ? fight() : go('lobby'))); // a room already open returns to its lobby; else the hub
@@ -76,6 +148,8 @@ export function createGymShell({
 
   return {
     gym,
+    /** The player's own fighter as a FighterChoice (null when the roster has no default fighter). */
+    lookChoice,
     /** The names of the tabs this build has, for the landing. */
     tabs: () => TABS.map((tab) => tab.id),
     /** True while the loop should draw the gym's scene instead of the arena's. */
@@ -93,6 +167,10 @@ export function createGymShell({
     },
     /** What the GPU holds, for the leak check: { geometries, textures }. */
     memory: () => stage.memory(),
+    /** The look in the three places it is read, for tests (read only): the choice, what an offline fight starts with, what the gym shows, where the camera is. */
+    look: () => ({
+      choice: lookChoice(), offline: menu.getChoices()[0], shown: stage.fighter?.look ?? null, camera: stage.debug().camera,
+    }),
     /** The stage, for tests and the preview. */
     stage,
   };

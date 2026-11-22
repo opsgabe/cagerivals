@@ -10,6 +10,9 @@
 //   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
 //   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
 //   gym.onFight((mode, button) => ...);     // mode is 'practice' or 'private'
+//   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize today)
+//   gym.setCaption('Previewing: Gold shorts');    // what stands under the fighter instead of his name; '' puts the name back
+//   gym.setNotice('...');                   // one status line for a few seconds (a body kept from an older build)
 //   gym.show();                             // focus goes to FIGHT
 //
 // Everything that can change after the first paint sits in a box that is already its full size, so nothing moves when
@@ -68,6 +71,8 @@ export function createGym(parent) {
     taunt: channel(),
     fighterRetry: channel(),
     visibility: channel(),
+    tabChange: channel(),
+    busy: channel(),
   };
   // Controls that are locked while a fight loads.
   const actions = [];
@@ -76,6 +81,7 @@ export function createGym(parent) {
   element.hidden = true;
   element.setAttribute('role', 'region');
   element.setAttribute('aria-labelledby', `${uid}-title`);
+  element.dataset.tab = 'gym'; // the selected tab, for styles that change with it (the caption under the fighter)
 
   // ---- Top bar ----
 
@@ -157,6 +163,10 @@ export function createGym(parent) {
   let room = null;
   let displayName = '';
   let fighterState = 'loading';
+  let captionText = '';
+  let noticeText = '';
+  let noticeTimer = 0;
+  let panel = null; // { insets() } of the tab panel mounted over the scene, if any
   let errorMessage = '';
   // The button that took the player to another panel (Match options, the room chip, FIGHT in Private Room), so focus
   // goes back to it when the gym is shown again.
@@ -233,12 +243,12 @@ export function createGym(parent) {
   }
 
   function renderIdentity() {
-    setText(captionName, displayName || 'You');
+    setText(captionName, captionText || displayName || 'You');
   }
 
   function renderFighter() {
     const ready = fighterState === 'ready';
-    setText(note, NOTES[fighterState] ?? '');
+    setText(note, NOTES[fighterState] || noticeText);
     toggleHolding(noteRetry, fighterState !== 'failed');
     setAttr(tauntButton, 'aria-disabled', ready ? null : 'true');
     setAttr(tauntButton, 'aria-describedby', ready ? null : tauntWhy.id);
@@ -253,6 +263,7 @@ export function createGym(parent) {
     element.classList.toggle('is-busy', busy);
     for (const action of actions) setAttr(action, 'aria-disabled', busy ? 'true' : null);
     setAttr(tauntButton, 'aria-disabled', busy || fighterState !== 'ready' ? 'true' : null);
+    channels.busy.emit(busy);
     setText(fightButton, busy ? BUSY_LABEL : FIGHT_LABEL);
     setAttr(fightButton, 'aria-busy', busy ? 'true' : null);
   }
@@ -316,7 +327,12 @@ export function createGym(parent) {
       topbar.setTabs(list);
       element.classList.toggle('has-tabs', topbar.tabsShown); // a phone held upright gives the strip a row of its own
     },
-    setTab: topbar.setTab,
+    setTab(id) {
+      const before = topbar.tab;
+      topbar.setTab(id);
+      element.dataset.tab = topbar.tab;
+      if (topbar.tab !== before) channels.tabChange.emit(topbar.tab);
+    },
     get tab() {
       return topbar.tab;
     },
@@ -371,12 +387,46 @@ export function createGym(parent) {
       setAttr(tauntButton, 'aria-disabled', busy || fighterState !== 'ready' ? 'true' : null);
     },
 
+    // A tab's panel over the scene (Customize): its element goes in after the bar, and `parts.insets()` says how much of
+    // the window it takes while it is open ({ right, bottom } in pixels, or null when it is closed), so the stage can
+    // keep the fighter clear of it.
+    mount(node, parts = {}) {
+      element.insertBefore(node, caption); // after the bar and before the rail, so Tab reaches it in that order
+      panel = parts;
+    },
+
+    // What stands under the fighter in place of his name: 'Previewing: Gold shorts'. An empty text puts the name back.
+    setCaption(text) {
+      captionText = text ? String(text) : '';
+      captionRow.classList.toggle('is-captioned', captionText !== '');
+      renderIdentity();
+    },
+
+    // One status line, spoken politely, that goes by itself after `ms` (10 seconds). It shares the fighter's note row, so
+    // a fighter that is loading, slow or failed has the row first.
+    setNotice(text, ms = 10000) {
+      clearTimeout(noticeTimer);
+      noticeText = text ? String(text) : '';
+      renderFighter();
+      if (noticeText) noticeTimer = setTimeout(() => { noticeText = ''; renderFighter(); }, ms);
+    },
+
     // The room the stage may use for the fighter, in pixels from the top and from the bottom of the window: under the
-    // top bar and above the caption. Measured, so it follows the real layout at any size.
+    // top bar and above the caption. Measured, so it follows the real layout at any size. While a tab's panel is open
+    // the fighter also keeps clear of it, and of the rail on the other side.
     insets() {
       const top = bar.getBoundingClientRect().bottom;
       const below = caption.getBoundingClientRect().top;
-      return { top: Math.max(0, top), bottom: Math.max(0, window.innerHeight - below) };
+      const out = { top: Math.max(0, top), bottom: Math.max(0, window.innerHeight - below) };
+      const taken = panel?.insets?.();
+      if (!taken) return out;
+      if (taken.right > 0) {
+        out.right = taken.right;
+        out.left = Math.max(0, rail.getBoundingClientRect().right);
+      }
+      // A sheet across the window (a phone held upright) is the floor of the fighter's room; the caption above it may overlap him.
+      if (taken.bottom > 0) out.bottom = taken.bottom;
+      return out;
     },
 
     // Each returns a function that removes the listener again. Every callback gets the clicked button, for focus to
@@ -394,5 +444,8 @@ export function createGym(parent) {
     onFighterRetry: (cb) => channels.fighterRetry.add(cb),
     // cb(true) when the gym is shown and cb(false) when it is hidden: the 3D scene lives exactly that long.
     onVisibility: (cb) => channels.visibility.add(cb),
+    // cb(id) when the selected tab changes, and cb(busy) when a fight starts or stops loading.
+    onTabChange: (cb) => channels.tabChange.add(cb),
+    onBusy: (cb) => channels.busy.add(cb),
   };
 }

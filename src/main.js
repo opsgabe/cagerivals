@@ -58,7 +58,7 @@ import { GAME_VERSION, parseRoomCode } from './services/contract.js';
 import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
 import { createRecordBook, formatRecord, outcomeFor } from './services/records.js';
 import { createMenu } from './ui/menu.js';
-import { loadShape, savedFighters } from './ui/fighter-store.js';
+import { savedFighters } from './ui/fighter-store.js';
 import { createGymShell, openRenderer } from './shell/gym-shell.js';
 import { createLanding } from './shell/landing.js';
 import { createOnlineHub } from './ui/online.js';
@@ -869,9 +869,7 @@ lobby.onLeave(async () => {
   if (flow.screen === 'menu') showLanding('online', null);
 });
 
-// A new seat starts with the roster's fighter for its corner, so Ready works
-// without touching a picker, wearing the body sliders the player last used
-// online when this fight module has sliders. Asked once per room and corner.
+// A new seat starts wearing the player's own look from Customize, so Ready works without touching a picker. Asked once per room and corner.
 const fighterAsked = new Set();
 function ensureFighter(room) {
   const me = room?.members?.find((m) => m.id === service.identity.get().id);
@@ -879,11 +877,7 @@ function ensureFighter(room) {
   const key = `${room.code}:${me.corner}`;
   if (fighterAsked.has(key)) return;
   fighterAsked.add(key);
-  const base = roster.defaults?.[me.corner === 'blue' ? 1 : 0];
-  if (!base) return;
-  const shape = Array.isArray(roster.shape) ? loadShape('online') : null;
-  const choice = shape ? { ...base, shape } : base;
-  lobbyCommand('fighter', () => service.rooms.setFighter(choice));
+  lobbyCommand('fighter', () => service.rooms.setFighter(gymShell.lookChoice()));
 }
 
 const onlineMatch = createOnlineMatch({
@@ -1065,6 +1059,7 @@ window.cageRivalsShell = {
   get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
   screens: () => ({ screen: flow.screen, landing: landing.name, online: flow.online }),
   gymMemory: () => gymShell.memory(), // geometries and textures on the GPU, for the leak check (read only)
+  gymLook: () => gymShell.look(), // the look the gym, a fight and a room wear (read only)
   // Lighting: the preset, the stage the levels follow and the exposure, for
   // tests; refreshLights() applies the preset again after a test changes it.
   get lights() { return { preset: lighting.preset, stage: lighting.stage, exposure: renderer.toneMappingExposure }; },
@@ -1084,7 +1079,7 @@ const firstScreen = ['menu', 'gym', 'tour', 'fight'].includes(asked)
   ? asked
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
-else if (firstScreen === 'fight') flow.startFight(savedFighters(roster), { skipWalk: true, rules: offlineRules() });
+else if (firstScreen === 'fight') flow.startFight(savedFighters(roster, undefined, gymShell.lookChoice()), { skipWalk: true, rules: offlineRules() });
 else {
   landing.start(params, Boolean(invitedCode)); // the tab a link names, or the online hub for an invite
   flow.toMenu();

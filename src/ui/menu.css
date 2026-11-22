@@ -236,6 +236,18 @@
   text-transform: uppercase;
 }
 
+/* The red corner is the player's own fighter, which Customize holds: a line and a button to it. */
+.cr-corner-note {
+  margin: 0 0 var(--cr-space-3);
+  color: var(--cr-dim);
+  font-size: var(--cr-step-0);
+  line-height: 1.4;
+}
+
+.cr-corner-customize {
+  min-height: 44px;
+}
+
 /* Two pickers per row where they fit, one where they do not, and a lone
    picker takes the whole row. */
 .cr-corner-fields {
