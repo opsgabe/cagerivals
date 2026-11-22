@@ -33,7 +33,7 @@ const SLOW_MS = 6000; // a fighter not ready after this long gets the "still loa
 const PARTY_POSES = ['gym', 'social'];
 const PARTNER_X = 0.9;
 const PARTNER_TURN = (15 * Math.PI) / 180;
-const PLATFORM_MIN = 0.5; // the smallest platform under one fighter, in metres: smaller than his feet would look like a plate
+const PLATFORM_MIN = 0.4; // the smallest platform under one fighter, in metres: smaller than his feet would look like a plate
 const PLATFORM_MIN_PAIR = 0.35; // and under each of two
 const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, added to the space between the two
 
