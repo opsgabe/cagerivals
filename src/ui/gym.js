@@ -263,6 +263,16 @@ export function createGym(parent) {
     else setHidden(node, false);
   }
 
+  // How the name and the party stand now: 'below' (default), 'side' or 'sheet', from the custom property the styles set.
+  function stripMode() {
+    try {
+      const word = globalThis.getComputedStyle?.(element).getPropertyValue('--cr-gym-strip').trim();
+      return word === 'side' || word === 'sheet' ? word : 'below';
+    } catch {
+      return 'below';
+    }
+  }
+
   function renderIdentity() {
     setText(captionName, captionText || displayName || 'You');
   }
@@ -460,13 +470,17 @@ export function createGym(parent) {
       if (noticeText) noticeTimer = setTimeout(() => { noticeText = ''; renderFighter(); }, ms);
     },
 
-    // The room the stage may use for the fighter, in pixels from the top and from the bottom of the window: under the
-    // top bar and above the caption. Measured, so it follows the real layout at any size. While a tab's panel is open
-    // the fighter also keeps clear of it, and of the rail on the other side.
+    // The room the stage may use for the fighter, in pixels from the top and from the bottom of the window. `top`, `bottom`,
+    // `left` and `right` are taken for certain (a panel's side, the sheet across a phone held upright); `bar` (the top bar)
+    // and `stack` (the name and the party under the fighter) are taken only while he fits, because both lie over the
+    // picture (Lobby v2, D63). Measured, so it follows the real layout at any size. Which of the three ways the name and
+    // the party stand is told by `--cr-gym-strip` (gym-social.css): under him ("below"), beside him ("side", a phone held
+    // sideways: no room under him) or in the sheet across the foot of a phone held upright ("sheet").
     insets() {
-      const top = bar.getBoundingClientRect().bottom;
-      const below = caption.getBoundingClientRect().top;
-      const out = { top: Math.max(0, top), bottom: Math.max(0, window.innerHeight - below) };
+      const barBottom = Math.max(0, bar.getBoundingClientRect().bottom);
+      const below = Math.max(0, window.innerHeight - caption.getBoundingClientRect().top);
+      const strip = stripMode();
+      const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
       const taken = panels.map((parts) => parts.insets?.()).find(Boolean);
       if (!taken) return out;
       if (taken.right > 0) {
@@ -474,7 +488,12 @@ export function createGym(parent) {
         out.left = Math.max(0, rail.getBoundingClientRect().right);
       }
       // A sheet across the window (a phone held upright) is the floor of the fighter's room; the caption above it may overlap him.
-      if (taken.bottom > 0) out.bottom = taken.bottom;
+      if (taken.bottom > 0) {
+        out.top = barBottom;
+        out.bottom = taken.bottom;
+        delete out.bar;
+        delete out.stack;
+      }
       return out;
     },
 

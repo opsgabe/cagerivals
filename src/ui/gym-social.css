@@ -1110,6 +1110,56 @@
   min-width: 3.2ch;
 }
 
+/* ---- Lobby v2: the name and the party stand under the hero, who is right of the middle, or beside him ---- */
+
+/* On the Gym tab with the friends panel shut the hero stands --cr-hero-shift right of the middle (gym.css), and the name and
+   the party stand under him, not under the middle of the screen. A panel at the side keeps the rules above: the picture
+   is centred in what is left. The party row is centred on the hero by moving its right edge twice the shift towards the left edge. */
+.cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+  left: calc(50% + var(--cr-hero-shift));
+}
+
+.cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+  right: calc(var(--cr-soc-free-left) - 2 * var(--cr-hero-shift));
+}
+
+/* A phone held sideways (844 x 390) has no room under a hero that fills three quarters of the height: the name and the
+   party stand in a column at the right edge, beside his legs, and the stage is told so (--cr-gym-strip, read by gym.js)
+   so it does not keep room for them under him. With the friends panel open they stand where they did. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
+    --cr-gym-strip: side;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+    right: var(--cr-soc-edge);
+    left: auto;
+    width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
+    transform: none;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+    right: var(--cr-soc-edge);
+    left: auto;
+    width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
+  }
+}
+
+/* A phone held upright: the rail is a sheet across the foot and the name and the party stand on it; the fighter is above all of it. */
+@media (max-width: 560px) and (orientation: portrait) {
+  .cr-gym {
+    --cr-gym-strip: sheet;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+    left: 50%;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+    right: 0;
+  }
+}
+
 /* ---- Reduced motion: nothing here moves by itself, but the hover fade goes ---- */
 
 @media (prefers-reduced-motion: reduce) {

@@ -11,6 +11,12 @@
   --cr-gym-fight-h: 64px;
   --cr-gym-gutter: max(var(--cr-space-4), env(safe-area-inset-left));
   --cr-gym-backing: rgba(var(--cr-shade-rgb), 0.88);
+  /* The top bar lies over the picture, so it is a scrim of the surface colour (Lobby v2, D63), at least 0.88 like every backing. */
+  --cr-surface-rgb: 17, 19, 24;
+  --cr-gym-bar-backing: rgba(var(--cr-surface-rgb), 0.88);
+  /* How far right of the middle the hero stands (4 percent of the width, from 1100 px up): the same numbers as HERO_SHIFT in
+     src/arena/gym/gym-camera.js, and the caption and the party stand under him, not under the middle (D65). */
+  --cr-hero-shift: 0px;
   --cr-gym-backdrop: #0f1013;
   /* The Settings gear: a ring with eight teeth, as a mask picture (an original drawing, nothing downloaded). */
   --cr-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='3'%3E%3Ccircle r='5.5'/%3E%3Cpath d='M0 -8V-11M0 8V11M-8 0H-11M8 0H11M5.7 5.7L7.8 7.8M-5.7 -5.7L-7.8 -7.8M5.7 -5.7L7.8 -7.8M-5.7 5.7L-7.8 7.8'/%3E%3C/g%3E%3C/svg%3E");
@@ -23,6 +29,12 @@
   }
 }
 
+@media (min-width: 1100px) {
+  :root {
+    --cr-hero-shift: 4vw;
+  }
+}
+
 @media (max-width: 900px) {
   :root {
     --cr-gym-bar: 44px;
@@ -31,7 +43,11 @@
   }
 }
 
+/* Where the name and the party stand, which src/ui/gym.js reads to tell the stage how much room the fighter has: "below"
+   him (the default), "side" of him (a phone held sideways, gym-social.css) or in the "sheet" across the foot of a phone
+   held upright (below). */
 .cr-gym {
+  --cr-gym-strip: below;
   position: fixed;
   inset: 0;
   z-index: var(--cr-z-menu);
@@ -52,7 +68,7 @@
   display: none !important;
 }
 
-/* ---- Top bar: solid, so everything in it has its contrast ---- */
+/* ---- Top bar: a scrim of the surface colour over the picture (at least 0.88), so everything in it has its contrast ---- */
 
 .cr-gym-bar {
   position: absolute;
@@ -66,7 +82,7 @@
   height: var(--cr-gym-bar);
   padding: 0 max(var(--cr-space-4), env(safe-area-inset-right)) 0 var(--cr-gym-gutter);
   border-bottom: 1px solid var(--cr-line);
-  background: var(--cr-surface);
+  background: var(--cr-gym-bar-backing);
   pointer-events: auto;
 }
 

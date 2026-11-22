@@ -138,9 +138,17 @@ describe('what sits over the 3D view has a backing (rule 3 and 7)', () => {
     assert.match(errorRule, /background:\s*var\(--cr-surface\)/);
   });
 
-  test('the top bar is solid', () => {
+  test('the top bar is a scrim of the surface colour over the picture, at least 0.88, and its text passes over pure white (Lobby v2, D63)', () => {
     const barRule = /\.cr-gym-bar\s*\{[^}]*\}/.exec(gymCss)[0];
-    assert.match(barRule, /background:\s*var\(--cr-surface\)/);
+    assert.match(barRule, /background:\s*var\(--cr-gym-bar-backing\)/);
+    const tokens = /--cr-surface-rgb:\s*(\d+),\s*(\d+),\s*(\d+)/.exec(gymCss);
+    const bar = /--cr-gym-bar-backing:\s*rgba\(var\(--cr-surface-rgb\),\s*([0-9.]+)\)/.exec(gymCss);
+    assert.ok(tokens && bar, 'the bar backing is made from --cr-surface-rgb');
+    assert.deepEqual(tokens.slice(1).map(Number), SURFACE, '--cr-surface-rgb is the surface colour');
+    assert.ok(Number(bar[1]) >= 0.88, `opacity ${bar[1]}`);
+    const scrim = over(SURFACE, Number(bar[1]), [255, 255, 255]);
+    // The bar carries the text, dim and gold tokens (no error text: that is on its own solid box, above).
+    for (const [name, color] of [['text', TEXT], ['dim', DIM], ['gold', GOLD]]) assert.ok(ratio(color, scrim) >= 4.5, `${name} over a white scene: ${ratio(color, scrim).toFixed(2)}`);
   });
 });
 

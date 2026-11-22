@@ -519,8 +519,8 @@ describe('gym, behaviour', () => {
     globalThis.window = { innerHeight: 500 };
     try {
       gym.show();
-      // the fake page gives every element the box top 0, bottom 100
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      // the fake page gives every element the box top 0, bottom 100: the bar is soft, and so is the stack under him (D63)
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
     } finally {
       if (real) globalThis.window = real; else delete globalThis.window;
     }
@@ -577,16 +577,39 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     assert.equal(kids[kids.length - 1].classList.contains('cr-gym-left'), true);
   });
 
-  test('insets: with no panel, or a closed one, only the top and the bottom; with an open side panel the right, and the rail on the left', () => {
+  test('insets: where the name and the party stand decides what is soft: beside him takes no room, a sheet across the foot of a phone is hard (D63)', () => {
+    const real = globalThis.getComputedStyle;
+    const strip = (word) => { globalThis.getComputedStyle = () => ({ getPropertyValue: (name) => (name === '--cr-gym-strip' ? ` ${word}` : '') }); };
+    try {
+      withWindow(() => {
+        const gym = made();
+        gym.show();
+        strip('below');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+        strip('side');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 0 }, 'the stack stands beside him: no room under him is kept');
+        strip('sheet');
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500 }, 'the sheet is the floor of his room and the bar is above it, both for certain');
+        strip('nonsense');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'a word it does not know is the default');
+        globalThis.getComputedStyle = () => { throw new Error('no styles here'); };
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'a page that cannot say is the default');
+      });
+    } finally {
+      if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
+    }
+  });
+
+  test('insets: with no panel, or a closed one, the soft bar and stack; with an open side panel the right, and the rail on the left', () => {
     withWindow(() => {
       const gym = made();
       gym.show();
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
       let taken = null;
       gym.mount(panelNode(), { insets: () => taken });
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 }, 'closed');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'closed');
       taken = { right: 300, bottom: 0 };
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 500, right: 300, left: 100 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, right: 300, left: 100 });
       taken = { right: 0, bottom: 650 };
       assert.deepEqual(gym.insets(), { top: 100, bottom: 650 }, 'a sheet across the window takes room at the bottom only');
       taken = { right: 0, bottom: 300 };
@@ -754,7 +777,7 @@ describe('gym, the social parts (step 4)', () => {
       let second = null;
       gym.mount(document.createElement('div'), { insets: () => first });
       gym.mount(document.createElement('div'), { insets: () => second });
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
       second = { right: 200, bottom: 0 };
       assert.equal(gym.insets().right, 200);
       first = { right: 320, bottom: 0 };
