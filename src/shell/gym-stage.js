@@ -6,6 +6,9 @@
 //   stage.enter();                     // the gym panel was shown: build the scene, load the fighter behind the veil
 //   stage.frame(dt);                   // each drawn frame while stage.active
 //   stage.leave();                     // the gym panel was hidden: dip, put the arena back, free the GPU resources
+//   stage.pose('skin');                // move the camera to a pose (the tab or Customize category on show)
+//   stage.setLook();                   // the committed look changed: ask getLook() again
+//   stage.preview({ shorts: '#d4a017' }); // a hover's patch over the look; null takes it off
 //
 // `active` is true from the moment the scene is built, its shaders are compiled and the first fighter is in it, until the
 // dip that ends it is over. Until then the page keeps drawing the arena, so no frame compiles a gym shader.
@@ -14,8 +17,9 @@ import * as THREE from 'three';
 import { createGymRoom, GYM_LIGHTING } from '../arena/gym/gym-room.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
-  GYM_FOV, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
+  GYM_FOV, MOVE_SECONDS, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
 } from '../arena/gym/gym-camera.js';
+import { easeInOut } from './walkout-camera.js';
 import { CLIPS } from '../arena/gym/idle-plan.js';
 import { el, reducedMotion } from '../ui/kit.js';
 
@@ -57,6 +61,7 @@ export function createGymStage({
   let fighterState = 'loading';
   let lost = false;
   let canvasSize = [0, 0];
+  let wantedPose = 'gym'; // the pose the page asked for; the camera moves there once the gym is drawing
   let framesDrawn = 0; // since the gym became active; the statistics line is written on the second
 
   const setFighterState = (state) => {
@@ -146,7 +151,7 @@ export function createGymStage({
     postFx.bloom.threshold = GYM_LIGHTING.bloomThreshold;
     seconds = 0;
     framesDrawn = 0;
-    track.moveTo('gym', 0, true);
+    track.moveTo(wantedPose, 0, true);
     postFx.setScene(current.scene);
     postFx.setCamera(camera);
     place(0);
@@ -190,21 +195,40 @@ export function createGymStage({
   }
 
   // ---- Camera ----
+  // The free rectangle (the view minus the bars and any panel) is moved to when the layout changes, and the picture
+  // slides to it over the same time a pose move takes, so the fighter glides to the middle left by a panel.
   let rect = freeRect(1, 1);
-  function relayout() {
+  let rectFrom = rect;
+  let rectStart = 0;
+  function relayout(animate = false) {
     const width = canvas.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || window.innerHeight;
     canvasSize = [width, height];
-    rect = freeRect(width, height, layout());
+    const next = freeRect(width, height, layout());
+    if (animate && phase === 'on' && !reducedMotion()) {
+      rectFrom = shownRect(seconds);
+      rectStart = seconds;
+    } else {
+      rectFrom = next;
+    }
+    rect = next;
+  }
+  function shownRect(now) {
+    const k = easeInOut(Math.min(1, Math.max(0, (now - rectStart) / MOVE_SECONDS)));
+    const mix = (a, b) => a + (b - a) * k;
+    return {
+      left: mix(rectFrom.left, rect.left), right: mix(rectFrom.right, rect.right), top: mix(rectFrom.top, rect.top), bottom: mix(rectFrom.bottom, rect.bottom),
+    };
   }
 
   function place(now) {
     if (!current) return;
     const [width, height] = canvasSize;
     const fighterHeight = current.fighter.bounds().top;
-    const pose = fitPose(track.at(now), height, rect);
+    const free = shownRect(now);
+    const pose = fitPose(track.at(now), height, free);
     placeGymCamera(camera, pose, now, { reduced: reducedMotion(), fighterHeight });
-    applyLens(camera, width, height, fitOffset(pose, width, height, rect, fighterHeight));
+    applyLens(camera, width, height, fitOffset(pose, width, height, free, fighterHeight));
     camera.updateMatrixWorld(true);
   }
 
@@ -251,13 +275,15 @@ export function createGymStage({
     setFighterState('ready');
   };
 
+  const onResize = () => relayout();
+
   function listen(on) {
     const method = on ? 'addEventListener' : 'removeEventListener';
     canvas[method]('pointerdown', onPointerDown);
     canvas[method]('pointermove', onPointerMove);
     canvas[method]('webglcontextlost', onLost);
     canvas[method]('webglcontextrestored', onRestored);
-    window[method]('resize', relayout);
+    window[method]('resize', onResize);
   }
 
   return {
@@ -346,8 +372,26 @@ export function createGymStage({
       compile(mine.scene).catch((error) => console.warn('[gym] shaders did not compile again:', error));
     },
 
-    /** Re-measures the bars; the shell calls it when the panel's size changes (text size, orientation). */
-    relayout,
+    /** Re-measures the bars and panels; the shell calls it when they change (a tab opens, text size, orientation). The picture slides to the new free area. */
+    relayout: () => relayout(true),
+
+    /** Moves the camera to a pose ('gym', 'body', 'skin', 'shorts', 'gloves', ...); a cut with reduced motion or before the gym draws. */
+    pose(name) {
+      if (name === wantedPose) return;
+      wantedPose = name;
+      if (phase === 'on') track.moveTo(name, seconds, reducedMotion());
+    },
+
+    /** The committed look changed (a pick, a slider, an equipped item): the fighter rebuilds for it if it differs. */
+    setLook() {
+      const look = getLook();
+      if (look) current?.fighter?.setLook(look);
+    },
+
+    /** A hover's patch over the committed look, or null to take it off. */
+    preview(patch) {
+      current?.fighter?.preview(patch);
+    },
 
     /** What the GPU holds, for the leak check: geometries and textures the renderer has made. */
     memory() {

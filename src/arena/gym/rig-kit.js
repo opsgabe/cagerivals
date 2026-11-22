@@ -7,8 +7,8 @@
 // When gameplay exports these from src/characters/rig-kit.js (Plan A, open question Q3), this file and its two tests
 // go, and gym-fighter.js imports them from there.
 //
-// Not copied yet: skinTexture (src/characters/base-character.js), which only a skin or shorts hover preview needs.
-// It arrives with Customize in step 3, together with its case in the parity test.
+// skinTexture (src/characters/base-character.js) is not copied: a skin or shorts preview rebuilds the body through
+// loadBody, which repaints the skin canvas itself, instead of repainting the canvas in place (docs/UI-GYM-HUB.md 9.7).
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { leatherNormalMap } from '../../characters/leather.js';
@@ -224,5 +224,5 @@ export function closeFists(bones) {
 }
 
 export {
-  V, WEIGHTS, modelFolder, boneKey, bulkUp, fitClip, buildGloves,
+  V, WEIGHTS, modelFolder, boneKey, bulkUp, fitClip, buildGloves, gloveMaterials,
 };

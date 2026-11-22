@@ -33,7 +33,7 @@ async function until(check, what, ms = 60000) {
 }
 
 // A renderer that records what the stage asks of it and draws nothing.
-function stand() {
+function stand(layout = () => ({ top: 48, bottom: 70 })) {
   const listeners = {};
   const canvas = {
     clientWidth: 1366, clientHeight: 768, style: {},
@@ -67,7 +67,7 @@ function stand() {
   const stage = createGymStage({
     renderer, arenaScene, postFx, tier: { label: 'medium' }, roster, veilParent,
     getLook: () => look,
-    layout: () => ({ top: 48, bottom: 70 }),
+    layout: () => layout(),
     onFighter: (state) => calls.fighter.push(state),
     onActive: (on) => calls.active.push(on),
   });
@@ -266,5 +266,132 @@ describe('the stage', () => {
     assert.ok(t.calls.compile > compiled);
     t.stage.leave();
     await wait(400);
+  });
+});
+
+describe('the stage for Customize: poses, the committed look and previews', () => {
+  const distance = (stage) => Math.hypot(stage.camera.position.x, stage.camera.position.z);
+
+  test('a pose asked for before the gym draws is where the camera starts, with no move', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.pose('skin');
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    t.stage.frame(1 / 60);
+    assert.ok(Math.abs(distance(t.stage) - 2.2 * (roster.defaults[0].height / 1.8)) < 0.01, 'the skin close-up, at once');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a pose asked for while it draws is a move over 650 ms, and a pose of the same name does nothing', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    t.stage.frame(1 / 60);
+    t.stage.pose('gloves');
+    t.stage.frame(0.05);
+    const early = distance(t.stage);
+    assert.ok(early < 5 && early > 2.2, `on its way, at ${early}`);
+    for (let i = 0; i < 20; i++) t.stage.frame(0.05);
+    assert.ok(Math.abs(distance(t.stage) - 2.2 * (roster.defaults[0].height / 1.8)) < 0.01, 'arrived');
+    t.stage.pose('gloves');
+    t.stage.frame(0.05);
+    assert.ok(Math.abs(distance(t.stage) - 2.2 * (roster.defaults[0].height / 1.8)) < 0.01, 'stays');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('the free area slides to the panel: the picture is offset sideways once the layout has a right side', { timeout: 120000 }, async () => {
+    let free = { top: 48, bottom: 70 };
+    const t = stand(() => free);
+    const { stage } = t;
+    stage.enter();
+    await until(() => stage.active, 'active');
+    stage.frame(1 / 60);
+    assert.ok(Math.abs(stage.camera.view?.offsetX ?? 0) < 1e-9, 'centred with nothing at the sides');
+    free = { top: 48, bottom: 70, left: 300, right: 420 };
+    stage.relayout();
+    for (let i = 0; i < 30; i++) stage.frame(0.05);
+    // the free middle is 300..946 of 1366, centre 623, so the picture moves 60 pixels to the left of the screen centre
+    assert.ok(Math.abs(stage.camera.view.offsetX - 60) < 1, `offset ${stage.camera.view.offsetX}`);
+    stage.leave();
+    await wait(400);
+  });
+
+  test('setLook asks for the committed look again; the last call wins and an unchanged look builds nothing', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighter = t.stage.fighter;
+    t.stage.setLook();
+    assert.equal(fighter.building, false, 'the same look is already on show');
+    t.setLook({ ...roster.defaults[0], shorts: roster.colors.Blue });
+    t.stage.setLook();
+    t.setLook({ ...roster.defaults[0], shorts: roster.colors.White });
+    t.stage.setLook();
+    await until(() => !fighter.building && fighter.look.shorts === roster.colors.White, 'the last look', 90000);
+    assert.equal(fighter.look.shorts, roster.colors.White);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a gloves preview is a material swap: no build, at once, and null puts the old ones back', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighter = t.stage.fighter;
+    const was = fighter.look.gloves;
+    t.stage.preview({ gloves: roster.colors.Blue });
+    assert.equal(fighter.building, false);
+    assert.equal(fighter.look.gloves, roster.colors.Blue);
+    t.stage.preview(null);
+    assert.equal(fighter.look.gloves, was);
+    assert.equal(fighter.building, false);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a shorts preview builds a body behind the one on show, which stays until it is ready; null restores the committed look', { timeout: 180000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighter = t.stage.fighter;
+    const was = fighter.look.shorts;
+    t.stage.preview({ shorts: roster.colors.Gold });
+    assert.equal(fighter.building, true);
+    assert.equal(fighter.look.shorts, was, 'the old body is still the one on show');
+    await until(() => !fighter.building && fighter.look.shorts === roster.colors.Gold, 'the preview', 90000);
+    t.stage.preview(null);
+    await until(() => !fighter.building && fighter.look.shorts === was, 'the committed look again', 90000);
+    assert.equal(t.stage.debug().fighter, 'ready');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a preview that moved on before its body was ready is thrown away without being shown', { timeout: 180000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighter = t.stage.fighter;
+    const was = fighter.look.shorts;
+    t.stage.preview({ shorts: roster.colors.Green });
+    t.stage.preview(null);
+    await until(() => !fighter.building, 'the build to end', 90000);
+    assert.equal(fighter.look.shorts, was, 'the green shorts never appeared');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('the gym is freed whole after a preview: nothing of the previews is left on the GPU side', { timeout: 180000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighter = t.stage.fighter;
+    t.stage.preview({ skin: roster.skins.Dark });
+    await until(() => !fighter.building && fighter.look.skin === roster.skins.Dark, 'the preview', 90000);
+    t.stage.leave();
+    await wait(400);
+    assert.equal(t.stage.fighter, null);
+    assert.equal(t.stage.scene, null);
   });
 });

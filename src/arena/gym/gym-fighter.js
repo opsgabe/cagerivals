@@ -4,7 +4,8 @@
 // (src/characters/*) and the copies in rig-kit.js, and plays a short idle plan and the four taunts on it.
 //
 //   const fighter = createGymFighter({ scene, roster, reduced: () => reducedMotion() });
-//   fighter.setLook(choice);                 // a FighterChoice; the last call wins
+//   fighter.setLook(choice);                 // the committed look, a FighterChoice; the last call wins
+//   fighter.preview({ shorts: '#d4a017' });  // lay a patch over it for a hover; preview(null) takes it off again
 //   await fighter.ready;                     // the first look is built; rejects if it could not be
 //   fighter.update(dt);                      // once per drawn frame
 //   fighter.play('taunt');                   // a click on the fighter
@@ -21,8 +22,8 @@ import {
 import { shapeBody } from '../../characters/body-shape.js';
 import { buildShorts, hidePaintedShorts } from '../../characters/fight-shorts.js';
 import {
-  ASSETS, V, WEIGHTS, boneKey, buildGloves, bulkUp, closeFists, disposeGloveMaterials, fitClip, loadClip, loader, modelFolder,
-  quietly, solveHipScale,
+  ASSETS, V, WEIGHTS, boneKey, buildGloves, bulkUp, closeFists, disposeGloveMaterials, fitClip, gloveMaterials, loadClip, loader,
+  modelFolder, quietly, solveHipScale,
 } from './rig-kit.js';
 import {
   CLIPS, CROSSFADE, TAUNTS, createIdlePlan, stepAt, tauntFor,
@@ -187,7 +188,8 @@ async function buildParts(cfg, firstClips) {
  * @typedef {object} GymFighter
  * @property {THREE.Group} group  already in the scene; move or turn this
  * @property {Promise<void>} ready  the first look is built; rejects if it could not be
- * @property {(look: object) => void} setLook  a FighterChoice; the last call wins
+ * @property {(look: object) => void} setLook  the committed look, a FighterChoice; the last call wins
+ * @property {(patch: { skin?: string, shorts?: string, gloves?: string }|null) => void} preview  a hover's patch over it; null takes it off
  * @property {(name: 'loop'|'taunt'|'pump'|'thump'|'battlecry') => boolean} play
  * @property {(dt: number) => void} update
  * @property {(raycaster: THREE.Raycaster) => boolean} hit
@@ -208,7 +210,10 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
   scene.add(group);
 
   let parts = null; // what is on show now
-  let token = 0; // changes with every setLook; a build that finished for an old token is thrown away
+  let committed = null; // the look setLook last gave
+  let patch = null; // what a hover lays over it
+  let target = null; // committed with the patch on top: what should be on show
+  let building = false; // one build at a time: a hover across five cards must not start five bodies at once
   let disposed = false;
   let time = 0; // seconds since the plan began
   let clipPath = null; // the clip the plan wants
@@ -231,7 +236,7 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     parts = next;
     group.add(next.root);
     if (old) release(old);
-    time = 0;
+    else time = 0; // a body that replaces another keeps the idle where it was
     clipPath = null;
     taunting = null;
     planReduced = reduced();
@@ -257,26 +262,61 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     disposeTree(old.root);
   }
 
-  function setLook(look) {
-    if (disposed) return;
-    const mine = ++token;
-    quietly(() => buildParts(toGymConfig(look, roster), FIRST_CLIPS)).then((built) => {
-      if (disposed || mine !== token) {
+  // The parts of a look that need a new body. Gloves are a material swap and cost nothing, so a glove preview never
+  // rebuilds; skin and shorts repaint the skin canvas and rebuild the cloth, and the model, build and sliders rebuild all.
+  const sameLook = (a, b) => ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'].every((key) => a[key] === b[key])
+    && JSON.stringify(a.shape ?? null) === JSON.stringify(b.shape ?? null);
+  const glovesOnly = (a, b) => sameLook({ ...a, gloves: null }, { ...b, gloves: null });
+
+  // Brings what is on show to `target`: nothing, a glove swap, or a new body built behind the old one, which stays on
+  // screen until the new one is ready. A build that ends for a look that is no longer wanted is thrown away.
+  function sync() {
+    if (disposed || !target || building) return;
+    if (parts && sameLook(parts.look, target)) return;
+    if (parts && glovesOnly(parts.look, target)) {
+      parts.gloveMesh.material = Object.values(gloveMaterials(target.gloves));
+      parts.look = target;
+      return;
+    }
+    const asked = target;
+    building = true;
+    quietly(() => buildParts(toGymConfig(asked, roster), FIRST_CLIPS)).then((built) => {
+      building = false;
+      if (disposed || !sameLook(asked, target)) {
         built.mixer.stopAllAction();
         built.shorts?.dispose();
         disposeTree(built.root);
+        sync();
         return;
       }
+      built.look = asked;
       show(built);
       if (!firstDone) {
         firstDone = true;
         settle();
       }
+      sync();
     }, (error) => {
-      if (disposed || mine !== token) return;
+      building = false;
+      if (disposed) return;
       if (!firstDone) fail(error);
       else console.error('[gym] the fighter could not be rebuilt:', error);
     });
+  }
+
+  function setLook(look) {
+    if (disposed) return;
+    committed = look;
+    target = { ...committed, ...patch };
+    sync();
+  }
+
+  function preview(next) {
+    if (disposed) return;
+    patch = next && Object.keys(next).length > 0 ? { ...next } : null;
+    if (!committed) return;
+    target = { ...committed, ...patch };
+    sync();
   }
 
   // Crossfades the mixer from whatever plays to `action`.
@@ -366,6 +406,7 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     group,
     ready,
     setLook,
+    preview,
     play,
     update,
     hit,
@@ -380,6 +421,10 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     get taunting() { return taunting !== null; },
     /** True once a look is on show. */
     get built() { return parts !== null; },
+    /** The look on show (committed plus any preview), or null before the first body; for tests and the preview. */
+    get look() { return parts?.look ?? null; },
+    /** True while a body is being built behind the one on show. */
+    get building() { return building; },
     /** The scale that fits the clips to this body's legs, for tests. */
     get hipScale() { return parts?.hipScale ?? null; },
     /** The fitted action of a clip, for tests; null while its file is still loading. */
@@ -387,7 +432,6 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      token++;
       if (parts) release(parts);
       parts = null;
       scene.remove(group);
