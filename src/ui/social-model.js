@@ -181,6 +181,8 @@ export function partySlots({
       connection: partner.connection,
       ready: Boolean(partner.ready),
       readyWord: partner.ready ? 'Ready' : 'Not ready',
+      // "Ready" for a partner who is simply online (the common case, short enough for a small chip), else "In lobby, ready".
+      stateLine: partner.presence === 'online' ? (partner.ready ? 'Ready' : 'Not ready') : `${PRESENCE_WORDS[partner.presence] ?? PRESENCE_WORDS.offline}, ${partner.ready ? 'ready' : 'not ready'}`,
       kick: isHost,
       lookLoaded: looked,
       note: looked ? '' : `${partner.person.displayName} (look not loaded)`,

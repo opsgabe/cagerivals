@@ -821,7 +821,7 @@ describe('the Social tab', () => {
 function partyBuilt() {
   const a = actions();
   const asks = [];
-  const ui = createGymParty({ actions: a.api, ask: { block: (person, returnTo) => asks.push([person, returnTo]) } });
+  const ui = createGymParty({ actions: a.api, ask: { block: (person, returnTo) => asks.push(['block', person, returnTo]), report: (person, returnTo) => asks.push(['report', person, returnTo]) } });
   parent.append(ui.element, ui.tabRow);
   ui.set({
     self: { id: 'kai', displayName: 'Kai' }, friends: [friend('mara vale', 'online'), friend('rook ames', 'offline')], roster: ROSTER, inRoom: false,
@@ -933,7 +933,9 @@ describe('the party slots', () => {
     assert.equal(one(toggle, 'cr-party-state').textContent, 'Not ready');
     const partner = one(ui.element, 'cr-party-member');
     assert.equal(one(partner, 'cr-party-name').textContent, 'Rook Ames');
-    assert.equal(one(partner, 'cr-party-state').textContent, 'Online, ready');
+    assert.equal(one(partner, 'cr-party-state').textContent, 'Ready', 'a partner who is just online is Ready or Not ready; the presence is said when it is something else');
+    ui.set({ party: party([member('kai', 0), member('rook ames', 1, { ready: false, presence: 'lobby', fighter: BLUE })]) });
+    assert.equal(one(one(ui.element, 'cr-party-member'), 'cr-party-state').textContent, 'In lobby, not ready');
     click(toggle);
     await tick();
     assert.deepEqual(a.calls.at(-1), ['setReady', true]);
@@ -954,7 +956,7 @@ describe('the party slots', () => {
     click(more);
     assert.equal(visible(menu), true);
     const items = byClass(menu, 'cr-party-menu-item').filter(visible);
-    assert.deepEqual(items.map((i) => i.textContent), ['Taunt', 'Fist pump', 'Chest thump', 'Battle cry', 'Kick Rook Ames', 'Leave party']);
+    assert.deepEqual(items.map((i) => i.textContent), ['Taunt', 'Fist pump', 'Chest thump', 'Battle cry', 'Kick Rook Ames', 'Report Rook Ames', 'Block Rook Ames', 'Leave party']);
     click(items[2]);
     await tick();
     assert.deepEqual(a.calls.at(-1), ['emote', 'thump']);
@@ -966,6 +968,21 @@ describe('the party slots', () => {
     click(byClass(menu, 'cr-party-menu-item').find((i) => i.textContent === 'Leave party'));
     await tick();
     assert.deepEqual(a.calls.at(-1), ['leave']);
+  });
+
+  test('Report and Block are on the partner in the party menu, and ask first with the menu button to come back to', () => {
+    const { ui, asks } = partyBuilt();
+    ui.set({ party: party([member('kai', 0), member('rook ames', 1, { fighter: BLUE })]) });
+    const menu = one(ui.element, 'cr-party-menu');
+    const more = one(ui.element, 'cr-party-more');
+    click(more);
+    click(one(menu, 'cr-party-report'));
+    same(asks.at(-1)[2], more, 'the report form gives focus back to the menu button');
+    assert.deepEqual(asks.at(-1).slice(0, 2), ['report', { id: 'rook ames', displayName: 'Rook Ames' }]);
+    click(more);
+    click(one(menu, 'cr-party-block'));
+    assert.deepEqual(asks.at(-1).slice(0, 2), ['block', { id: 'rook ames', displayName: 'Rook Ames' }]);
+    assert.equal(visible(menu), false, 'the menu closes first');
   });
 
   test('a guest has no Kick', () => {
@@ -1023,7 +1040,7 @@ describe('the party slots', () => {
     await tick();
     assert.deepEqual(a.calls.at(-1), ['declineInvite', 'iv-7']);
     click(one(row, 'cr-party-invite-block'));
-    assert.deepEqual(asks.at(-1)[0], { id: 'sam okoye', displayName: 'Sam Okoye' });
+    assert.deepEqual(asks.at(-1).slice(0, 2), ['block', { id: 'sam okoye', displayName: 'Sam Okoye' }]);
     ui.set({ incoming: [] });
     assert.equal(visible(one(ui.element, 'cr-party-invites')), false);
   });

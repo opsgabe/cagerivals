@@ -7,7 +7,7 @@
 // the calls to make, and every call resolves to a Result. A friend's name is only ever set as text. Styles are in
 // gym-social.css.
 //
-//   const party = createGymParty({ actions, ask });
+//   const party = createGymParty({ actions, ask });   // ask: { block(person, button), report(person, button) }
 //   gym.mountParty(party.element);  social.partyRow.append(party.tabRow);
 //   party.set({ party: partyState, self, friends, roster, inRoom: false });
 
@@ -57,7 +57,7 @@ const nameNode = (name) => {
 };
 
 /**
- * @param {{ actions: object, ask: { block(person: object, returnTo: HTMLElement): void } }} options
+ * @param {{ actions: object, ask: { block(person: object, returnTo: HTMLElement): void, report(person: object, returnTo: HTMLElement): void } }} options
  *   actions: { setReady, invite, cancelInvite, emote, kick, leave, joinRoom, addFriend, acceptInvite, declineInvite }
  */
 export function createGymParty({ actions, ask }) {
@@ -170,13 +170,20 @@ export function createGymParty({ actions, ask }) {
     kick.setAttribute('role', 'menuitem');
     kick.dataset.label = 'Kick';
     kick.tabIndex = -1;
+    // Block and Report are on every party member (spec 7.8), here as well as on the friend's own row.
+    const report = button('cr-party-menu-item cr-party-report', 'Report');
+    report.setAttribute('role', 'menuitem');
+    report.tabIndex = -1;
+    const block = button('cr-party-menu-item cr-party-block', 'Block');
+    block.setAttribute('role', 'menuitem');
+    block.tabIndex = -1;
     const leave = button('cr-party-menu-item cr-party-leave', 'Leave party');
     leave.setAttribute('role', 'menuitem');
     leave.dataset.label = 'Leave party';
     leave.tabIndex = -1;
-    menu.append(...emoteItems, kick, leave);
+    menu.append(...emoteItems, kick, report, block, leave);
     attachRoving(menu, {
-      items: () => [...emoteItems, kick, leave],
+      items: () => [...emoteItems, kick, report, block, leave],
       orientation: 'vertical',
       tabStop: false,
     });
@@ -312,6 +319,15 @@ export function createGymParty({ actions, ask }) {
       const result = await press(via, () => actions.leave());
       if (result && !result.ok) failed(result);
     };
+    const partner = () => ({ id: model.slot2.id, displayName: model.slot2.name });
+    report.addEventListener('click', () => {
+      closePopups({ restoreFocus: false });
+      ask.report(partner(), more);
+    });
+    block.addEventListener('click', () => {
+      closePopups({ restoreFocus: false });
+      ask.block(partner(), more);
+    });
     kick.addEventListener('click', () => doKick(kick));
     leave.addEventListener('click', () => doLeave(leave));
     kickRow.addEventListener('click', () => doKick(kickRow));
@@ -397,7 +413,7 @@ export function createGymParty({ actions, ask }) {
       }
       if (two.kind === 'member') {
         setText(memberName, two.name);
-        setText(memberState, `${two.presence}, ${two.readyWord.toLowerCase()}${two.note ? '. Look not loaded.' : ''}`);
+        setText(memberState, `${two.stateLine}${two.note ? '. Look not loaded.' : ''}`);
         member.classList.toggle('has-note', two.note !== '');
         if (room) {
           setText(roomName, room.text);
@@ -409,6 +425,8 @@ export function createGymParty({ actions, ask }) {
       if (!model.canLeave && !menu.hidden) morePopup.close({ restoreFocus: false });
       setText(kick, two.kind === 'member' ? `Kick ${two.name}` : 'Kick');
       setHidden(kick, !(two.kind === 'member' && two.kick));
+      setText(report, two.kind === 'member' ? `Report ${two.name}` : 'Report');
+      setText(block, two.kind === 'member' ? `Block ${two.name}` : 'Block');
       setHidden(leaveRow, !model.canLeave);
       setHidden(kickRow, !(two.kind === 'member' && two.kick));
       setText(kickRow, two.kind === 'member' ? `Kick ${two.name}` : 'Kick');

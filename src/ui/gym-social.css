@@ -69,7 +69,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
+  /* From the top, so a line that comes or goes (the requests) moves nothing above it. */
+  justify-content: flex-start;
   gap: 1px;
   width: 120px;
   height: 72px;
@@ -456,6 +457,11 @@
   letter-spacing: 0.1em;
 }
 
+/* The "..." stays at the right end of the row whatever else comes or goes (Invite, Join), so it never moves. */
+.cr-soc-view-panel .cr-soc-more {
+  margin-left: auto;
+}
+
 .cr-soc-menu {
   position: absolute;
   right: var(--cr-space-1);
@@ -721,8 +727,10 @@
 }
 
 .cr-party-more-box {
-  position: relative;
-  align-self: center;
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--cr-space-2));
+  transform: translateY(-50%);
   pointer-events: auto;
 }
 
@@ -842,6 +850,15 @@
 
 .cr-party-tab .cr-party-slots {
   flex-wrap: nowrap;
+}
+
+/* In the panel the slots fill the row, so the party menu button is a part of the row and not beside it. */
+.cr-party-tab .cr-party-more-box {
+  position: relative;
+  top: auto;
+  left: auto;
+  align-self: center;
+  transform: none;
 }
 
 .cr-party-tab .cr-party-slot {

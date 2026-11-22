@@ -124,7 +124,9 @@ describe('source scan: block and report are on every entry', () => {
     const invite = /function makeInvite[\s\S]*?\n  }\n/.exec(text)[0];
     assert.ok(/'Block'/.test(request) && /ask\.block/.test(request));
     assert.ok(/'Block'/.test(invite) && /ask\.block/.test(invite));
-    assert.ok(/cr-party-invite-block/.test(code(read('ui/gym-party.js'))), 'the invite toast under the fighter');
+    const partyCode = code(read('ui/gym-party.js'));
+    assert.ok(/cr-party-invite-block/.test(partyCode), 'the invite toast under the fighter');
+    assert.ok(/cr-party-block/.test(partyCode) && /cr-party-report/.test(partyCode), 'Block and Report on the party member, in the party menu');
   });
 });
 

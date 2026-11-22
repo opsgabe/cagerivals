@@ -167,6 +167,8 @@ describe('the party slots (spec 4.4, 5.7)', () => {
     assert.equal(slots.slot2.kind, 'member');
     assert.equal(slots.slot2.presence, 'In lobby');
     assert.equal(slots.slot2.readyWord, 'Not ready');
+    assert.equal(slots.slot2.stateLine, 'In lobby, not ready');
+    assert.equal(partySlots({ ...base, party: partyOf([member('kai', 0), member('rook', 1, { ready: true, fighter: BLUE })]) }).slot2.stateLine, 'Ready');
     assert.equal(slots.slot2.kick, true);
     assert.equal(slots.slot2.lookLoaded, true);
     assert.equal(slots.slot2.note, '');
