@@ -56,6 +56,15 @@ const nameNode = (name) => {
   return node;
 };
 
+// A label with two forms in one box: the full one, and a short one a phone shows (gym-social.css hides the one that does not
+// fit the screen, so a label is never cut or wrapped: "Kai (you)" or "You", "[+ Invite]" or "+ Invite", Lobby v2 repair D75).
+const twoForms = (node) => {
+  const long = el('span', 'cr-party-long');
+  const short = el('span', 'cr-party-short');
+  node.append(long, short);
+  return { long, short };
+};
+
 /**
  * @param {{ actions: object, ask: { block(person: object, returnTo: HTMLElement): void, report(person: object, returnTo: HTMLElement): void } }} options
  *   actions: { setReady, invite, cancelInvite, emote, kick, leave, joinRoom, addFriend, acceptInvite, declineInvite }
@@ -112,15 +121,18 @@ export function createGymParty({ actions, ask }) {
     // Slot 1: you.
     const you = el('div', 'cr-party-slot cr-party-you');
     const youName = nameNode('');
+    const youForms = twoForms(youName);
     const youState = el('span', 'cr-party-state');
     you.append(youName, youState);
     const youToggle = button('cr-party-slot cr-party-you cr-party-ready', '');
     const youToggleName = nameNode('');
+    const youToggleForms = twoForms(youToggleName);
     const youToggleState = el('span', 'cr-party-state');
     youToggle.append(youToggleName, youToggleState);
 
     // Slot 2.
     const empty = button('cr-party-slot cr-party-empty', '');
+    const emptyForms = twoForms(empty);
     // A whole chip is the button (a 44 px target): "Invited Rook" and the word Cancel, which takes the invite back.
     const invited = button('cr-party-slot cr-party-invited cr-party-cancel', '');
     const invitedName = nameNode('');
@@ -385,11 +397,13 @@ export function createGymParty({ actions, ask }) {
       const { slot1, slot2: two } = model;
       const hadFocus = root.contains(document.activeElement);
       const you1 = slot1.name;
-      setText(youName, `${you1} (you)`);
+      setText(youForms.long, `${you1} (you)`);
+      setText(youForms.short, 'You');
       setText(youState, '');
       setHidden(you, slot1.toggle);
       setHidden(youToggle, !slot1.toggle);
-      setText(youToggleName, `${you1} (you)`);
+      setText(youToggleForms.long, `${you1} (you)`);
+      setText(youToggleForms.short, 'You');
       setText(youToggleState, slot1.readyWord);
       setAttr(youToggle, 'aria-pressed', String(slot1.ready));
       youToggle.classList.toggle('is-on', slot1.ready);
@@ -400,7 +414,8 @@ export function createGymParty({ actions, ask }) {
       setHidden(member, two.kind !== 'member' || Boolean(room));
       setHidden(roomJoin, !room);
       if (two.kind === 'empty') {
-        setText(empty, two.label);
+        setText(emptyForms.long, two.label);
+        setText(emptyForms.short, two.action === 'invite' ? '+ Invite' : '+ Friend');
         empty.dataset.label = two.label;
         setAttr(empty, 'aria-haspopup', two.action === 'invite' ? 'true' : null);
         setAttr(empty, 'aria-expanded', two.action === 'invite' ? String(!picker.hidden) : null);

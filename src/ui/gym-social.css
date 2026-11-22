@@ -689,6 +689,21 @@
   border-color: var(--cr-gold);
 }
 
+/* A label is one line and never wider than its box: a long name or "[+ Add a friend]" is cut, not wrapped. A phone shows the
+   short form of the two labels that have one ("You", "+ Invite"); the other form is not drawn, so a screen reader hears one. */
+.cr-party-long,
+.cr-party-short {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-party-short {
+  display: none;
+}
+
 /* The invite picker and the party menu open upward from their button. */
 .cr-party-picker,
 .cr-party-menu {
@@ -988,6 +1003,20 @@
   .cr-party-slot .cr-party-name,
   .cr-party-state {
     font-size: var(--cr-step--1);
+  }
+
+  .cr-party-gym .cr-party-long {
+    display: none;
+  }
+
+  .cr-party-gym .cr-party-short {
+    display: block;
+  }
+
+  /* The slots and the name plate are one height, so they read as one row. */
+  .cr-gym-caption-row {
+    min-height: var(--cr-soc-slot-h);
+    padding-block: 0;
   }
 
   .cr-soc-panel,

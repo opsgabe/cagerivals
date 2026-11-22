@@ -853,9 +853,11 @@ describe('the party slots', () => {
   test('alone: your name, then [+ Invite]; no Ready toggle, no menu, nothing dead', () => {
     const { ui } = partyBuilt();
     const slots = state(ui);
-    assert.equal(one(slots.you, 'cr-party-name').textContent, 'Kai (you)');
+    assert.equal(one(slots.you, 'cr-party-long').textContent, 'Kai (you)');
+    assert.equal(one(slots.you, 'cr-party-short').textContent, 'You', 'a phone shows the short form (gym-social.css), so the label stays on one line');
     assert.equal(visible(slots.empty), true);
-    assert.equal(slots.empty.textContent, '[+ Invite]');
+    assert.equal(one(slots.empty, 'cr-party-long').textContent, '[+ Invite]');
+    assert.equal(one(slots.empty, 'cr-party-short').textContent, '+ Invite');
     assert.equal(visible(slots.ready), false);
     assert.equal(visible(slots.invited), false);
     assert.equal(visible(slots.member), false);
@@ -900,7 +902,8 @@ describe('the party slots', () => {
     const { ui, a } = partyBuilt();
     ui.set({ friends: [] });
     const empty = one(ui.element, 'cr-party-empty');
-    assert.equal(empty.textContent, '[+ Add a friend]');
+    assert.equal(one(empty, 'cr-party-long').textContent, '[+ Add a friend]');
+    assert.equal(one(empty, 'cr-party-short').textContent, '+ Friend');
     click(empty);
     assert.deepEqual(a.calls.at(-1), ['addFriend']);
     assert.equal(visible(one(ui.element, 'cr-party-picker')), false);
