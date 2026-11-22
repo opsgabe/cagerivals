@@ -39,7 +39,7 @@ const EYE_HEIGHT = 1;
 
 // Where the moon stands: its angular radius, its height above the horizon, and how far across the screen (0 the middle, 1 the
 // edge) it is, whatever the shape of the window.
-export const MOON = Object.freeze({ radius: 2.8, elevation: 6.2, across: 0.46, halo: 2.4 });
+export const MOON = Object.freeze({ radius: 2.8, elevation: 5.3, across: 0.46, halo: 2.4 });
 
 /** How far the camera is from the middle of the layers (its distance from the hero): the layers are seen from this far in front of their centre. */
 const CAMERA_BACK = 4.1;
