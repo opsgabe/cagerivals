@@ -158,6 +158,31 @@ describe('what sits over the 3D view has a backing (rule 3 and 7)', () => {
   });
 });
 
+describe('the party on a phone held sideways (Lobby v2 repair, D74 and D75)', () => {
+  const social = read('gym-social.css');
+
+  test('the side column is for a player alone: with a partner the strip is below, and the plate and the slots share a row from 840 px', () => {
+    assert.equal(social.match(/--cr-gym-strip: side;/g).length, 1, 'one place says side');
+    assert.match(social, /\.cr-gym\[data-tab="gym"\]:not\(\.is-friends-open\):not\(\.has-partner\) \{\s*--cr-gym-strip: side;/);
+    assert.match(social, /@media \(max-height: 500px\) and \(orientation: landscape\) and \(min-width: 840px\) \{[\s\S]*?\.cr-gym\.has-partner\[data-tab="gym"\]:not\(\.is-friends-open\) \.cr-party-gym \{[^}]*left: calc\(var\(--cr-soc-free-left\) \+ var\(--cr-pair-plate\)/);
+  });
+
+  test('a slot label has a short form a phone shows, the long form is not drawn there, and the name plate is as tall as a slot', () => {
+    assert.match(social, /\.cr-party-short \{\s*display: none;/);
+    assert.match(social, /\.cr-party-gym \.cr-party-long \{\s*display: none;/);
+    assert.match(social, /\.cr-party-gym \.cr-party-short \{\s*display: block;/);
+    assert.match(social, /\.cr-party-long,\s*\.cr-party-short \{[^}]*white-space: nowrap;/);
+    assert.match(social, /\.cr-gym-caption-row \{\s*min-height: var\(--cr-soc-slot-h\);/);
+  });
+
+  test('the friends handle is sized to its content: no fixed height, a width from a token, 8 px under the bar', () => {
+    const handle = /\.cr-soc-handle \{[^}]*\}/.exec(social)[0];
+    assert.doesNotMatch(handle, /\n\s*height:/);
+    assert.match(handle, /width: var\(--cr-soc-handle-w\)/);
+    assert.match(handle, /top: calc\(var\(--cr-gym-bar\) \+ var\(--cr-space-2\)\)/);
+  });
+});
+
 describe('the type scale follows the text size', () => {
   test('the four small steps are multiplied by --cr-text-scale, which defaults to 1', () => {
     for (const [step, px] of [['--cr-step--1', 13], ['--cr-step-0', 15], ['--cr-step-1', 18], ['--cr-step-2', 24]]) {

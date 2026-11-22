@@ -617,6 +617,31 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     });
   });
 
+  test('insets: with a partner on a narrow screen the pair gets the room between the rail and the friends card (D74)', () => {
+    withWindow(() => {
+      const gym = made();
+      gym.show();
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'alone: no side edge');
+      gym.element.classList.add('has-partner');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, left: 108 }, 'the rail ends at 100 on the fake page, and 8 px of air');
+      // The friends card is found by its class; its left edge at 700 of a 900 wide window leaves 200 + 8 on the right.
+      const find = gym.element.querySelector;
+      gym.element.querySelector = (selector) => (selector.includes('cr-soc-handle') ? { getBoundingClientRect: () => ({ left: 700 }) } : find.call(gym.element, selector));
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, left: 108, right: 208 });
+      // A wide screen keeps the shift of D65 instead, and a phone held upright (the sheet) keeps its hard edges.
+      globalThis.window.innerWidth = 1366;
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+      globalThis.window.innerWidth = 900;
+      const real = globalThis.getComputedStyle;
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => 'sheet' });
+      try {
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      } finally {
+        if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
+      }
+    });
+  });
+
   test('the caption says what is previewed in place of the name, and the name comes back', () => {
     const gym = made();
     gym.show();
