@@ -150,6 +150,12 @@ describe('what sits over the 3D view has a backing (rule 3 and 7)', () => {
     // The bar carries the text, dim and gold tokens (no error text: that is on its own solid box, above).
     for (const [name, color] of [['text', TEXT], ['dim', DIM], ['gold', GOLD]]) assert.ok(ratio(color, scrim) >= 4.5, `${name} over a white scene: ${ratio(color, scrim).toFixed(2)}`);
   });
+
+  test('on a phone (900 px and narrower) the bar is solid, so the room\'s banner cannot show through it as a ghost word', () => {
+    const compact = /@media \(max-width: 900px\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(gymCss);
+    assert.ok(compact, 'the 900 px block sets the root tokens');
+    assert.match(compact[1], /--cr-gym-bar-backing:\s*rgb\(var\(--cr-surface-rgb\)\)/);
+  });
 });
 
 describe('the type scale follows the text size', () => {

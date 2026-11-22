@@ -37,6 +37,9 @@
 
 @media (max-width: 900px) {
   :root {
+    /* On a phone the bar is solid: the room's banner ("CAGE RIVALS", on the back wall) lies right behind it at 844 x 390 and
+       390 x 844 and would show through a scrim as a ghost word between the tabs and the wallet. */
+    --cr-gym-bar-backing: rgb(var(--cr-surface-rgb));
     --cr-gym-bar: 44px;
     --cr-gym-fight-w: 220px;
     --cr-gym-fight-h: 52px;
