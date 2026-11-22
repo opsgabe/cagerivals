@@ -343,3 +343,30 @@ describe('applyTextSize', () => {
     }
   });
 });
+
+describe('buttonsIn and closestWithClass', () => {
+  test('buttonsIn lists every button under a node in tree order, the node itself when it is one', () => {
+    const outer = kit.el('div');
+    const a = kit.button('one', 'A');
+    const inner = kit.el('div');
+    const b = kit.button('two', 'B');
+    const text = kit.el('span', '', 'not a button');
+    inner.append(b, text);
+    outer.append(a, inner);
+    assert.deepEqual(kit.buttonsIn(outer), [a, b]);
+    assert.deepEqual(kit.buttonsIn(a), [a]);
+    assert.deepEqual(kit.buttonsIn(kit.el('div')), []);
+  });
+
+  test('closestWithClass finds the nearest ancestor, the node first, and null when there is none', () => {
+    const outer = kit.el('div', 'row');
+    const middle = kit.el('div', 'row inner');
+    const leaf = kit.el('span', 'leaf');
+    middle.append(leaf);
+    outer.append(middle);
+    assert.equal(kit.closestWithClass(leaf, 'row'), middle);
+    assert.equal(kit.closestWithClass(leaf, 'leaf'), leaf);
+    assert.equal(kit.closestWithClass(leaf, 'nothing'), null);
+    assert.equal(kit.closestWithClass(null, 'row'), null);
+  });
+});

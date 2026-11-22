@@ -79,6 +79,17 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
     tabNav.setCurrent(tabs.find((tab) => tab.id === selected)?.node ?? null);
   }
 
+  // How many are waiting on a tab ('(2)' after its name; 0 draws nothing but keeps the room).
+  const badges = new Map();
+  function paintBadge(tab) {
+    const n = badges.get(tab.id) ?? 0;
+    const [, , badge, said] = tab.node.children;
+    setText(badge, n > 0 ? `(${n})` : '');
+    setText(said, n > 0 ? `, ${n} waiting` : '');
+    if (n > 0) tab.node.dataset.badge = String(n);
+    else delete tab.node.dataset.badge;
+  }
+
   function setTabs(list) {
     const next = [];
     const seen = new Set();
@@ -99,13 +110,19 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
       const close = el('span', 'cr-gym-tab-mark', ']');
       open.setAttribute('aria-hidden', 'true');
       close.setAttribute('aria-hidden', 'true');
-      node.append(open, el('span', 'cr-gym-tab-label', label), close);
+      // A count in text, never only a dot (spec 3.1). Its box is always there, so a number arriving moves nothing.
+      const badge = el('span', 'cr-gym-tab-badge');
+      badge.setAttribute('aria-hidden', 'true');
+      const said = el('span', 'cr-visually-hidden');
+      node.append(open, el('span', 'cr-gym-tab-label', label), badge, said, close);
+
       node.addEventListener('click', guarded(() => {
         if (id !== selected) channels.tab.emit(id, node);
       }));
       return { id, label, node };
     });
     strip.replaceChildren(...tabNodes());
+    for (const tab of tabs) paintBadge(tab);
     if (!seen.has(selected)) selected = tabs[0]?.id ?? '';
     setHidden(strip, tabs.length < 2);
     renderTabs();
@@ -250,6 +267,14 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
       selected = id;
       renderTabs();
       reveal(tabs.find((tab) => tab.id === id).node);
+    },
+    /** The number waiting on a tab (friend requests and party invites on Social); 0 clears it. */
+    setBadge(id, count) {
+      const n = Number.isInteger(count) && count > 0 ? count : 0;
+      if ((badges.get(id) ?? 0) === n) return;
+      badges.set(id, n);
+      const tab = tabs.find((entry) => entry.id === id);
+      if (tab) paintBadge(tab);
     },
     get tab() { return selected; },
     get tabIds() { return tabs.map((tab) => tab.id); },

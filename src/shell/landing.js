@@ -71,7 +71,7 @@ export function escapeStep({ dialog = false, menu = false, drawer = false, landi
 /**
  * @param {object} parts
  * @param {{ show(target?: HTMLElement): void, hide(): void, setTab?(name: string): void, focusTab?(): boolean,
- *           dismiss?(): boolean, setBusy(busy: boolean, text?: string): void, setError(text: string, options?: object): void }} parts.gym
+ *           dismiss?(): boolean, dismissDrawer?(): boolean, setBusy(busy: boolean, text?: string): void, setError(text: string, options?: object): void }} parts.gym
  * @param {{ showSetup(): void, hide(): void, setBusy(...args: unknown[]): void, setError(...args: unknown[]): void }} parts.menu
  * @param {{ show(target?: HTMLElement | null): void, hide(): void, back(): void }} parts.onlineHub
  * @param {{ show(): void, hide(): void, back(): void }} parts.lobby
@@ -153,8 +153,10 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
      */
     escape() {
       const menuClosed = Boolean(gym.dismiss?.());
-      const step = escapeStep({ menu: menuClosed, landing: current });
-      if (step === 'menu') return true;
+      // The friends drawer is the next layer: it closes only when no small menu did.
+      const drawerClosed = !menuClosed && Boolean(gym.dismissDrawer?.());
+      const step = escapeStep({ menu: menuClosed, drawer: drawerClosed, landing: current });
+      if (step === 'menu' || step === 'drawer') return true;
       if (step === 'tab') {
         show('gym');
         gym.focusTab?.();

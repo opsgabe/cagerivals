@@ -6,6 +6,9 @@
 //   STATUS_WORDS                   what a connection strip calls each kind of service state
 //   setText / setHidden / setAttr / setData
 //                                  writers that touch the DOM only when the value really changes
+//   buttonsIn(root) / closestWithClass(node, name)
+//                                  the two tree walks a screen needs (every button under a node, the nearest ancestor with a class), written
+//                                  over children and parentNode so they work in the tests' bare page as in a browser
 //   reducedMotion()                true when the player asked for less motion, in settings or in the system
 //   applyTextSize(size)            sets the page-wide text scale the type tokens in base.css follow
 //
@@ -60,6 +63,32 @@ export function channel() {
       return listeners.size;
     },
   };
+}
+
+/**
+ * Every button under `root`, in tree order, `root` itself included when it is one.
+ * @param {HTMLElement} root
+ * @returns {HTMLElement[]}
+ */
+export function buttonsIn(root) {
+  const found = [];
+  const walk = (node) => {
+    if (String(node.tagName).toLowerCase() === 'button') found.push(node);
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(root);
+  return found;
+}
+
+/**
+ * The nearest element from `node` upward (the node itself first) that has the class, or null.
+ * @param {HTMLElement|null} node
+ * @param {string} className
+ * @returns {HTMLElement|null}
+ */
+export function closestWithClass(node, className) {
+  for (let n = node; n && n.classList; n = n.parentNode) if (n.classList.contains(className)) return n;
+  return null;
 }
 
 // What a connection strip calls each kind of service state. The word is always shown next to the dot, so the

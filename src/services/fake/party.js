@@ -137,6 +137,7 @@ export function createParty({
   function stateView() {
     return {
       party: partyView(),
+      selfId: meId(),
       incoming: incoming.map((i) => ({ id: i.id, partyId: i.partyId, person: { ...i.person }, expiresAt: i.expiresAt })),
     };
   }

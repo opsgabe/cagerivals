@@ -13,12 +13,13 @@ import { createSnapshots } from './snapshot.mjs';
 
 let root;
 let createGym;
+let gymFeatures;
 let parent;
 const snaps = createSnapshots('ui-gym');
 
 before(async () => {
   root = installFakeDom();
-  ({ createGym } = await import('../../src/ui/gym.js'));
+  ({ createGym, gymFeatures } = await import('../../src/ui/gym.js'));
 });
 after(() => {
   snaps.finish();
@@ -680,5 +681,95 @@ describe('gym, what it must not say', () => {
     gym.show();
     assert.doesNotMatch(text(parent), /quick match|ranked/i);
     assert.equal(allNodes().filter((n) => n.dataset?.mode).map((n) => n.dataset.mode).join(), 'practice,private');
+  });
+});
+
+describe('gym, the social parts (step 4)', () => {
+  const withWindow = (fn) => {
+    const real = globalThis.window;
+    globalThis.window = { innerHeight: 500, innerWidth: 900 };
+    try {
+      fn();
+    } finally {
+      if (real) globalThis.window = real; else delete globalThis.window;
+    }
+  };
+
+  test('gymFeatures: a part counts only with its flag and its namespace both, so a screen never checks one without the other', () => {
+    const everything = {
+      capabilities: { practiceGuest: true, quickMatch: false, social: 'local', party: true, wallet: true, inventory: true },
+      social: {}, party: {}, wallet: {}, inventory: {},
+    };
+    assert.deepEqual(gymFeatures(everything), { social: 'local', party: true, wallet: true, inventory: true, quickMatch: false });
+    assert.equal(gymFeatures({ ...everything, capabilities: { ...everything.capabilities, social: 'online' } }).social, 'online');
+    // The flag without the namespace, and the namespace without the flag, are both off.
+    assert.equal(gymFeatures({ ...everything, social: undefined }).social, 'none');
+    assert.equal(gymFeatures({ ...everything, capabilities: { ...everything.capabilities, social: 'none' } }).social, 'none');
+    assert.equal(gymFeatures({ ...everything, capabilities: { ...everything.capabilities, social: undefined } }).social, 'none');
+    assert.equal(gymFeatures({ ...everything, capabilities: { ...everything.capabilities, social: 'everywhere' } }).social, 'none');
+    assert.equal(gymFeatures({ ...everything, party: undefined }).party, false);
+    assert.equal(gymFeatures({ ...everything, capabilities: { ...everything.capabilities, party: false } }).party, false);
+    assert.equal(gymFeatures({ ...everything, social: undefined }).party, false, 'a party needs friends');
+    assert.equal(gymFeatures({ ...everything, wallet: undefined }).wallet, false);
+    assert.equal(gymFeatures({ ...everything, capabilities: { practiceGuest: true } }).wallet, false);
+    assert.equal(gymFeatures({ capabilities: { practiceGuest: true }, inventory: {} }).inventory, true, 'inventory is on unless the service says off');
+    assert.equal(gymFeatures({ capabilities: { inventory: false }, inventory: {} }).inventory, false);
+    assert.deepEqual(gymFeatures(null), { social: 'none', party: false, wallet: false, inventory: false, quickMatch: false });
+    assert.equal(gymFeatures({ capabilities: { quickMatch: true } }).quickMatch, true);
+  });
+
+  test('Escape\'s small steps: the profile menu first, then what a panel registered; the drawer is a layer of its own', () => {
+    const gym = made();
+    gym.show();
+    const log = [];
+    let menu = true;
+    let drawer = true;
+    gym.onDismiss(() => { log.push('menu'); const had = menu; menu = false; return had; });
+    gym.onDismissDrawer(() => { log.push('drawer'); const had = drawer; drawer = false; return had; });
+    assert.equal(gym.dismiss(), true);
+    assert.deepEqual(log, ['menu']);
+    assert.equal(gym.dismiss(), false);
+    assert.equal(gym.dismissDrawer(), true);
+    assert.equal(gym.dismissDrawer(), false);
+    // The profile menu beats a registered step.
+    click(byClass('cr-gym-chip'));
+    assert.equal(gym.dismiss(), true);
+    assert.deepEqual(log, ['menu', 'menu', 'drawer', 'drawer'], 'the registered step was not asked while the profile menu closed');
+  });
+
+  test('the party is mounted before the fighter\'s name, and marks the gym so its caption rises above it', () => {
+    const gym = made();
+    const slots = document.createElement('div');
+    gym.mountParty(slots);
+    const kids = parent.children[0].children;
+    assert.equal(kids[kids.indexOf(slots) + 1].classList.contains('cr-gym-caption'), true);
+    assert.equal(parent.children[0].classList.contains('has-party'), true);
+  });
+
+  test('several panels may be mounted: the first that is open speaks for the fighter\'s room', () => {
+    withWindow(() => {
+      const gym = made();
+      gym.show();
+      let first = null;
+      let second = null;
+      gym.mount(document.createElement('div'), { insets: () => first });
+      gym.mount(document.createElement('div'), { insets: () => second });
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+      second = { right: 200, bottom: 0 };
+      assert.equal(gym.insets().right, 200);
+      first = { right: 320, bottom: 0 };
+      assert.equal(gym.insets().right, 320);
+    });
+  });
+
+  test('the count on a tab is set through the gym, and the busy flag is readable', () => {
+    const gym = made();
+    gym.setTabs(TABS);
+    gym.setBadge('social', 3);
+    const tab = allNodes().find((n) => n.dataset?.tab === 'social' && n.tagName === 'button');
+    assert.equal(tab.dataset.badge, '3');
+    assert.equal(gym.busy, false);
+    gym.setBusy(true);
+    assert.equal(gym.busy, true);
   });
 });

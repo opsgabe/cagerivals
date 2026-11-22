@@ -10,7 +10,8 @@
 //   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
 //   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
 //   gym.onFight((mode, button) => ...);     // mode is 'practice' or 'private'
-//   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize today)
+//   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize, Social and the friends panel)
+//   gym.mountParty(party.element);          // the party under the fighter (Gym and Social tabs)
 //   gym.setCaption('Previewing: Gold shorts');    // what stands under the fighter instead of his name; '' puts the name back
 //   gym.setNotice('...');                   // one status line for a few seconds (a body kept from an older build)
 //   gym.show();                             // focus goes to FIGHT
@@ -32,6 +33,23 @@ const FIGHT_LINES = {
   practice: 'Practice: you vs CPU',
   private: 'Private Room: make or join a room',
 };
+/**
+ * What the service offers, as the screens read it (spec 8.6): a part counts only when its flag and its namespace are both
+ * there, so a screen never checks one without the other. `social` is 'none', 'local' or 'online'.
+ * @param {{ capabilities?: object, social?: object, party?: object, wallet?: object, inventory?: object }} service
+ */
+export function gymFeatures(service) {
+  const caps = service?.capabilities ?? {};
+  const level = caps.social === 'local' || caps.social === 'online' ? caps.social : 'none';
+  return {
+    social: level !== 'none' && service?.social ? level : 'none',
+    party: caps.party === true && Boolean(service?.party) && level !== 'none' && Boolean(service?.social),
+    wallet: caps.wallet === true && Boolean(service?.wallet),
+    inventory: caps.inventory !== false && Boolean(service?.inventory),
+    quickMatch: caps.quickMatch === true,
+  };
+}
+
 const FIGHT_LABEL = 'FIGHT';
 const BUSY_LABEL = 'Loading...'; // always this short, so FIGHT keeps its size while a fight loads
 // What the fighter's note line says while he is not ready.
@@ -166,7 +184,9 @@ export function createGym(parent) {
   let captionText = '';
   let noticeText = '';
   let noticeTimer = 0;
-  let panel = null; // { insets() } of the tab panel mounted over the scene, if any
+  const panels = []; // { insets() } of each panel mounted over the scene
+  const dismissers = []; // Escape's small steps, tried in order: each returns true when it closed something
+  const drawerDismissers = [];
   let errorMessage = '';
   // The button that took the player to another panel (Match options, the room chip, FIGHT in Private Room), so focus
   // goes back to it when the gym is shown again.
@@ -341,9 +361,10 @@ export function createGym(parent) {
     },
     focusTab: topbar.focusTab,
 
-    // Escape, the second step (spec 3.4): closes whatever small menu is open and says whether it did. The friends
-    // drawer joins it in step 4.
-    dismiss: () => topbar.dismiss(),
+    // Escape, the second step (spec 3.4): closes whatever small menu is open and says whether it did.
+    dismiss: () => topbar.dismiss() || dismissers.some((fn) => fn()),
+    // Escape, the third step: the friends drawer, when it is one (narrower than 1100 px).
+    dismissDrawer: () => drawerDismissers.some((fn) => fn()),
 
     // The private room the player is still in, or null. A closed room shows nothing, since there is nothing to return to.
     setRoomBadge(next) {
@@ -387,13 +408,36 @@ export function createGym(parent) {
       setAttr(tauntButton, 'aria-disabled', busy || fighterState !== 'ready' ? 'true' : null);
     },
 
-    // A tab's panel over the scene (Customize): its element goes in after the bar, and `parts.insets()` says how much of
-    // the window it takes while it is open ({ right, bottom } in pixels, or null when it is closed), so the stage can
-    // keep the fighter clear of it.
+    // A panel over the scene (Customize, the friends panel, the Social tab): its element goes in after the bar, and
+    // `parts.insets()` says how much of the window it takes while it is open ({ right, bottom } in pixels, or null when
+    // it is closed), so the stage can keep the fighter clear of it. Any number may be mounted; the first that is open
+    // speaks.
     mount(node, parts = {}) {
       element.insertBefore(node, caption); // after the bar and before the rail, so Tab reaches it in that order
-      panel = parts;
+      panels.push(parts);
     },
+
+    // The party under the fighter: after the panels and before the fighter's name, so Tab reaches it in that order.
+    mountParty(node) {
+      element.insertBefore(node, caption);
+      element.classList.add('has-party');
+    },
+
+    // Escape's small steps (spec 3.4): `fn()` closes a menu or popup and says whether it did; the profile menu is first.
+    onDismiss(fn) {
+      dismissers.push(fn);
+    },
+    // The friends drawer, a layer later: closed only when no small menu was.
+    onDismissDrawer(fn) {
+      drawerDismissers.push(fn);
+    },
+
+    get busy() {
+      return busy;
+    },
+
+    // The number on a tab (the friends requests and party invites on Social); 0 clears it.
+    setBadge: (id, n) => topbar.setBadge(id, n),
 
     // What stands under the fighter in place of his name: 'Previewing: Gold shorts'. An empty text puts the name back.
     setCaption(text) {
@@ -418,7 +462,7 @@ export function createGym(parent) {
       const top = bar.getBoundingClientRect().bottom;
       const below = caption.getBoundingClientRect().top;
       const out = { top: Math.max(0, top), bottom: Math.max(0, window.innerHeight - below) };
-      const taken = panel?.insets?.();
+      const taken = panels.map((parts) => parts.insets?.()).find(Boolean);
       if (!taken) return out;
       if (taken.right > 0) {
         out.right = taken.right;

@@ -353,26 +353,36 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
     <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="gym" role="tab" tabindex="-1" type="button">
       <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
       <span class="cr-gym-tab-label">"Gym"</span>
+      <span class="cr-gym-tab-badge" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
       <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
     </button>
     <button class="cr-btn cr-gym-tab is-on" aria-selected="true" data-tab="customize" role="tab" tabindex="0" type="button">
       <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
       <span class="cr-gym-tab-label">"Customize"</span>
+      <span class="cr-gym-tab-badge" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
       <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
     </button>
     <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="shop" role="tab" tabindex="-1" type="button">
       <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
       <span class="cr-gym-tab-label">"Shop"</span>
+      <span class="cr-gym-tab-badge" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
       <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
     </button>
     <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="career" role="tab" tabindex="-1" type="button">
       <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
       <span class="cr-gym-tab-label">"Career"</span>
+      <span class="cr-gym-tab-badge" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
       <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
     </button>
     <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="social" role="tab" tabindex="-1" type="button">
       <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
       <span class="cr-gym-tab-label">"Social"</span>
+      <span class="cr-gym-tab-badge" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
       <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
     </button>
   </div>

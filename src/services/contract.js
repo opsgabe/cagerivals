@@ -478,6 +478,8 @@ export { GAME_VERSION };
  * @typedef {object} PartyState
  * @property {Party|null} party
  * @property {PartyInvite[]} incoming  invites this player has received
+ * @property {string} [selfId]  the id this service uses for this player in `Party.members[].person.id` and `Party.hostId`,
+ *   so a screen can tell which member it is and whether it is the host (the fake uses the display name in lower case)
  */
 
 /**

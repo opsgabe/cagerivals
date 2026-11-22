@@ -430,3 +430,48 @@ describe('source rules', () => {
     assert.doesNotMatch(source, /[\u2013\u2014]/);
   });
 });
+
+describe('the count on a tab (spec 3.1)', () => {
+  const badgeOf = (id) => {
+    const tab = tabsOf().find((n) => n.dataset.tab === id);
+    return { shown: tab.children.find((c) => c.classList?.contains('cr-gym-tab-badge')).textContent, said: tab.children.find((c) => c.classList?.contains('cr-visually-hidden')).textContent, mark: tab.dataset.badge ?? null };
+  };
+
+  test('a count is text after the name, and said aloud as "2 waiting"; zero draws nothing', () => {
+    const bar = made();
+    assert.deepEqual(badgeOf('social'), { shown: '', said: '', mark: null });
+    bar.setBadge('social', 2);
+    assert.deepEqual(badgeOf('social'), { shown: '(2)', said: ', 2 waiting', mark: '2' });
+    bar.setBadge('social', 0);
+    assert.deepEqual(badgeOf('social'), { shown: '', said: '', mark: null });
+  });
+
+  test('only a whole number above zero counts, and a tab that does not exist is ignored', () => {
+    const bar = made();
+    for (const bad of [-1, 1.5, NaN, '3', null, undefined]) {
+      bar.setBadge('social', bad);
+      assert.equal(badgeOf('social').shown, '', String(bad));
+    }
+    bar.setBadge('nothing', 4);
+    bar.setBadge('shop', 3);
+    assert.equal(badgeOf('shop').shown, '(3)');
+    assert.equal(badgeOf('social').shown, '');
+  });
+
+  test('a count set before the tab exists is drawn when it does, and survives the tabs being set again', () => {
+    const bar = made(ALL.slice(0, 2));
+    bar.setBadge('social', 5);
+    bar.setTabs(ALL);
+    assert.equal(badgeOf('social').shown, '(5)');
+    bar.setTabs(ALL);
+    assert.equal(badgeOf('social').shown, '(5)');
+  });
+
+  test('the label of the tab is still its name alone for a screen reader reading the label span', () => {
+    const bar = made();
+    bar.setBadge('social', 7);
+    const tab = tabsOf().find((n) => n.dataset.tab === 'social');
+    assert.equal(tab.children.find((c) => c.classList?.contains('cr-gym-tab-label')).textContent, 'Social');
+    assert.equal(tab.children.find((c) => c.classList?.contains('cr-gym-tab-badge')).getAttribute('aria-hidden'), 'true', 'the visible count is not read twice');
+  });
+});

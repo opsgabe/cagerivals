@@ -13,9 +13,9 @@ const links = (query, options) => resolveLink(new URLSearchParams(query), option
 const ALL_TABS = ['gym', 'customize', 'shop', 'career', 'social'];
 
 // Panels that write what they were asked to do into one log.
-function panels({ room = true, tabs = ['gym'], menuOpen = false } = {}) {
+function panels({ room = true, tabs = ['gym'], menuOpen = false, drawerOpen = false } = {}) {
   const log = [];
-  const state = { room, menuOpen };
+  const state = { room, menuOpen, drawerOpen };
   const gym = {
     show: (target) => log.push(['gym.show', target ?? null]),
     hide: () => log.push(['gym.hide']),
@@ -25,6 +25,12 @@ function panels({ room = true, tabs = ['gym'], menuOpen = false } = {}) {
       if (!state.menuOpen) return false;
       state.menuOpen = false;
       log.push(['gym.dismiss']);
+      return true;
+    },
+    dismissDrawer: () => {
+      if (!state.drawerOpen) return false;
+      state.drawerOpen = false;
+      log.push(['gym.dismissDrawer']);
       return true;
     },
     setBusy: (...a) => log.push(['gym.setBusy', ...a]),
@@ -338,6 +344,28 @@ describe('escape, as the page runs it', () => {
     log.length = 0;
     assert.equal(landing.escape(), true, 'the next press leaves the tab');
     assert.equal(landing.name, 'gym');
+  });
+
+  test('the friends drawer is the layer after a menu: it closes on its own press, and the tab or the gym stays', () => {
+    const { landing, log, state } = panels({ tabs: ALL_TABS, menuOpen: true, drawerOpen: true });
+    assert.equal(landing.escape(), true);
+    assert.deepEqual(log, [['gym.dismiss']], 'the menu first, the drawer untouched');
+    assert.equal(state.drawerOpen, true);
+    log.length = 0;
+    assert.equal(landing.escape(), true);
+    assert.deepEqual(log, [['gym.dismissDrawer']]);
+    assert.equal(landing.name, 'gym');
+    log.length = 0;
+    assert.equal(landing.escape(), false, 'then the gym tab has nothing left');
+    const onTab = panels({ tabs: ALL_TABS, drawerOpen: true });
+    onTab.landing.show('social');
+    onTab.log.length = 0;
+    assert.equal(onTab.landing.escape(), true);
+    assert.deepEqual(onTab.log, [['gym.dismissDrawer']], 'a drawer that is open closes before the tab is left');
+    assert.equal(onTab.landing.name, 'social');
+    onTab.log.length = 0;
+    assert.equal(onTab.landing.escape(), true);
+    assert.equal(onTab.landing.name, 'gym');
   });
 
   test('on customize, shop, career and social it goes to the gym tab and puts focus on the Gym tab button', () => {

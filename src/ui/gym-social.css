@@ -1,0 +1,1116 @@
+/* The friends panel, the Social tab and the party under the fighter (src/ui/gym-social.js, gym-party.js). The panel is a
+   column at the right behind a 120 x 72 handle on the Gym tab; the Social tab is a wider panel at the right with every
+   action a button; the party is two slots under the fighter, in the free middle between the rail and whatever panel is
+   open. Every box has a size of its own, the lists scroll inside their panel, and each message has a line reserved for it,
+   so nothing moves when data arrives (spec 7.2). Everything over the 3D view has a backing of at least 0.88 (spec 7.7,
+   rule 3). Colours, type and spacing come from the tokens in base.css; the buttons are the shared ones in dialogs.css.
+   A presence is a dot AND a word: the dot differs in shape as well as colour. */
+
+:root {
+  --cr-soc-w: 300px;
+  --cr-soc-tab-w: 560px;
+  --cr-soc-slot-w: 180px;
+  --cr-soc-slot-h: 64px;
+  --cr-soc-edge: max(var(--cr-space-4), env(safe-area-inset-right));
+}
+
+/* These follow the top bar's height, which is 96 px on a phone held upright (the strip has a row of its own); a custom
+   property that names another is worked out where it is set, so they are set on the gym and not on the page. */
+.cr-gym {
+  --cr-soc-top: calc(var(--cr-gym-bar) + var(--cr-space-2));
+  --cr-soc-bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  /* Where the rail ends: the party stands to the right of it. */
+  --cr-soc-free-left: calc(var(--cr-gym-gutter) + var(--cr-gym-fight-w) + 16px + var(--cr-space-4));
+}
+
+@media (min-width: 1700px) {
+  :root {
+    --cr-soc-w: 320px;
+    --cr-soc-tab-w: 640px;
+    --cr-soc-slot-w: 200px;
+    --cr-soc-slot-h: 72px;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --cr-soc-w: 300px;
+    --cr-soc-tab-w: 400px;
+    --cr-soc-slot-w: 120px;
+    --cr-soc-slot-h: 44px;
+  }
+
+  .cr-gym {
+    --cr-soc-top: calc(var(--cr-gym-bar) + var(--cr-space-1));
+  }
+
+  :root[data-text-size="larger"] {
+    --cr-soc-slot-h: 56px;
+  }
+}
+
+.cr-soc {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cr-soc[hidden] {
+  display: none !important;
+}
+
+/* ---- The handle: Friends, 3 online, 2 requests ---- */
+
+.cr-soc-handle {
+  position: absolute;
+  top: var(--cr-soc-top);
+  right: var(--cr-soc-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  width: 120px;
+  height: 72px;
+  padding: var(--cr-space-1) var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+  text-align: left;
+}
+
+.cr-soc-handle-title {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-0);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-soc-handle-line {
+  max-width: 100%;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow: hidden;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  font-weight: 400;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-soc-handle-skeleton {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+/* ---- The panel and the Social tab: the same box, at a different width ---- */
+
+.cr-soc-panel,
+.cr-soc-tabpanel {
+  position: absolute;
+  top: var(--cr-soc-top);
+  right: var(--cr-soc-edge);
+  bottom: var(--cr-soc-bottom);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-2);
+  padding: var(--cr-space-3);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+}
+
+.cr-soc-panel {
+  width: var(--cr-soc-w);
+}
+
+.cr-soc-tabpanel {
+  z-index: 2;
+  width: var(--cr-soc-tab-w);
+}
+
+.cr-soc-tabpanel[hidden] {
+  display: none !important;
+}
+
+.cr-soc-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--cr-space-2);
+  min-height: 36px;
+}
+
+.cr-soc-title {
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-soc-where {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-soc-title {
+  grid-column: 1;
+}
+
+.cr-soc-close {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.cr-soc-close {
+  flex: none;
+  gap: var(--cr-space-1);
+  min-height: 36px;
+  padding-inline: var(--cr-space-3);
+}
+
+.cr-soc-close-arrow {
+  width: 6px;
+  height: 6px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+/* ---- The list inside ---- */
+
+.cr-soc-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: var(--cr-space-2);
+  min-height: 0;
+}
+
+.cr-soc-add {
+  flex: none;
+  display: flex;
+  gap: var(--cr-space-2);
+}
+
+.cr-soc-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+  font: inherit;
+  font-size: var(--cr-step-0);
+}
+
+.cr-soc-input:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-soc-input[aria-invalid="true"] {
+  border-color: var(--cr-danger);
+}
+
+.cr-soc-add-button {
+  flex: none;
+}
+
+.cr-soc-hint {
+  flex: none;
+  margin: 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.3;
+}
+
+/* One place for the field's words, two lines tall, so an error arriving moves nothing. */
+.cr-soc-lines {
+  flex: none;
+  position: relative;
+  min-height: 2.6em;
+  font-size: var(--cr-step--1);
+}
+
+.cr-soc-line {
+  margin: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cr-soc-line-error:not(:empty) {
+  padding-left: var(--cr-space-2);
+  border-left: 3px solid var(--cr-danger);
+}
+
+.cr-soc-line-error:not(:empty)::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+.cr-soc-line-note {
+  color: var(--cr-text);
+}
+
+.cr-soc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cr-soc-section {
+  margin-bottom: var(--cr-space-3);
+}
+
+.cr-soc-heading {
+  margin: 0 0 var(--cr-space-1);
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step--1);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-soc-disclosure {
+  min-height: 36px;
+  padding-inline: var(--cr-space-3);
+  gap: var(--cr-space-2);
+  justify-content: flex-start;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cr-soc-disclosure::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.cr-soc-disclosure.is-open::after {
+  transform: rotate(225deg);
+}
+
+.cr-soc-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cr-soc-list[hidden],
+.cr-soc-empty[hidden] {
+  display: none !important;
+}
+
+.cr-soc-empty {
+  margin: var(--cr-space-2) 0;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+  line-height: 1.4;
+}
+
+/* ---- A row ---- */
+
+.cr-soc-row {
+  position: relative;
+  display: grid;
+  gap: var(--cr-space-1);
+  padding: var(--cr-space-2) var(--cr-space-1);
+  border-top: 1px solid var(--cr-line);
+}
+
+.cr-soc-row:hover {
+  background: var(--cr-surface-2);
+}
+
+.cr-soc-who {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  min-width: 0;
+}
+
+/* A name is its own run: it never joins the text around it, and a long one is cut, never wider than the row. */
+.cr-soc-name,
+.cr-party-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--cr-step-0);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.cr-soc-presence {
+  flex: none;
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
+/* The dot, differently shaped for each presence so it is not colour alone; the word is beside it. */
+.cr-soc-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--cr-dim);
+  border-radius: 50%;
+}
+
+.cr-soc-row[data-presence="online"] .cr-soc-dot {
+  border-color: var(--cr-good);
+  background: var(--cr-good);
+}
+
+.cr-soc-row[data-presence="lobby"] .cr-soc-dot {
+  border-color: var(--cr-gold);
+  background: var(--cr-gold);
+  border-radius: 2px;
+}
+
+.cr-soc-row[data-presence="match"] .cr-soc-dot {
+  border-color: var(--cr-danger);
+  background: var(--cr-danger);
+  border-radius: 0;
+  transform: rotate(45deg) scale(0.85);
+}
+
+.cr-soc-row[data-presence="away"] .cr-soc-dot {
+  background: transparent;
+}
+
+.cr-soc-row[data-presence="offline"] .cr-soc-dot {
+  border-style: dashed;
+  background: transparent;
+}
+
+.cr-soc-row[data-presence="offline"] .cr-soc-name {
+  color: var(--cr-dim);
+}
+
+.cr-soc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-1) var(--cr-space-2);
+  min-width: 0;
+}
+
+.cr-soc-actions .cr-btn {
+  min-height: 36px;
+  padding-inline: var(--cr-space-2);
+  font-size: var(--cr-step--1);
+  letter-spacing: 0.04em;
+}
+
+.cr-soc-reason-text-inline {
+  color: var(--cr-dim);
+  font-size: var(--cr-step--1);
+}
+
+.cr-soc-row-error {
+  margin: 0;
+  padding-left: var(--cr-space-2);
+  border-left: 3px solid var(--cr-danger);
+  font-size: var(--cr-step--1);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cr-soc-row-error::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+/* The "..." menu: a real button; the menu hangs under it. */
+.cr-soc-more {
+  min-width: 44px;
+  letter-spacing: 0.1em;
+}
+
+.cr-soc-menu {
+  position: absolute;
+  right: var(--cr-space-1);
+  z-index: 4;
+  display: grid;
+  min-width: 140px;
+  padding: var(--cr-space-1);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+}
+
+.cr-soc-menu[hidden] {
+  display: none !important;
+}
+
+.cr-soc-menu-item {
+  justify-content: flex-start;
+  letter-spacing: 0;
+  text-transform: none;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.cr-soc-menu-item:hover,
+.cr-soc-menu-item:focus-visible {
+  border-color: var(--cr-line-strong);
+}
+
+/* Waiting on the first answer: rows of the right size where the real ones will be. */
+.cr-soc-skeleton {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.cr-soc-skeleton-row {
+  display: block;
+  height: 16px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+  opacity: 0.7;
+}
+
+.cr-soc-skeleton .cr-soc-skeleton-row {
+  height: 52px;
+}
+
+.cr-soc-skeleton[hidden] {
+  display: none !important;
+}
+
+/* ---- The Social tab: every action is a button, and the rows are wider ---- */
+
+@media (min-width: 901px) {
+  .cr-soc-view-tab .cr-soc-row {
+    grid-template-columns: minmax(120px, 0.45fr) minmax(0, 2fr);
+    align-items: center;
+  }
+
+  .cr-soc-view-tab .cr-soc-row-error {
+    grid-column: 1 / -1;
+  }
+
+  .cr-soc-view-tab .cr-soc-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* ---- The party: two slots under the fighter, in the free middle ---- */
+
+.cr-party-gym {
+  position: absolute;
+  bottom: var(--cr-soc-bottom);
+  left: var(--cr-soc-free-left);
+  right: var(--cr-soc-edge);
+  z-index: 2;
+  height: var(--cr-soc-slot-h);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* A panel at the right takes its width from the free middle. */
+.cr-gym.is-friends-open .cr-party-gym {
+  right: calc(var(--cr-soc-w) + 2 * var(--cr-soc-edge));
+}
+
+.cr-gym[data-tab="social"] .cr-party-gym {
+  right: calc(var(--cr-soc-tab-w) + 2 * var(--cr-soc-edge));
+}
+
+.cr-gym:not([data-tab="gym"]):not([data-tab="social"]) .cr-party-gym {
+  display: none;
+}
+
+.cr-party-slots {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--cr-space-2);
+  pointer-events: none;
+}
+
+.cr-party-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  width: var(--cr-soc-slot-w);
+  height: var(--cr-soc-slot-h);
+  min-height: 0;
+  padding: var(--cr-space-1) var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  color: var(--cr-text);
+  pointer-events: auto;
+  text-align: left;
+}
+
+.cr-party-slot[hidden],
+.cr-party-slot2 [hidden] {
+  display: none !important;
+}
+
+.cr-party-slot .cr-party-name {
+  max-width: 100%;
+  font-size: var(--cr-step-0);
+  line-height: 1.2;
+}
+
+.cr-party-state {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step--1);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.cr-party-ready.is-on {
+  border-color: var(--cr-gold);
+}
+
+.cr-party-ready.is-on .cr-party-state {
+  color: var(--cr-gold);
+}
+
+.cr-party-ready .cr-party-state::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.cr-party-ready.is-on .cr-party-state::before {
+  background: currentColor;
+}
+
+.cr-party-slot2 {
+  position: relative;
+  display: flex;
+}
+
+.cr-party-empty {
+  align-items: center;
+  border-style: dashed;
+  border-color: var(--cr-line-strong);
+}
+
+.cr-party-invited,
+.cr-party-member {
+  gap: 2px;
+}
+
+.cr-party-cancel,
+.cr-party-join {
+  min-height: 28px;
+  padding: 0 var(--cr-space-2);
+  font-size: var(--cr-step--1);
+}
+
+.cr-party-invited .cr-party-state {
+  display: none;
+}
+
+.cr-party-invited {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--cr-space-2);
+}
+
+.cr-party-invited .cr-party-name {
+  flex: 1 1 100%;
+}
+
+/* The invite picker and the party menu open upward from their button. */
+.cr-party-picker,
+.cr-party-menu {
+  position: absolute;
+  bottom: calc(100% + var(--cr-space-1));
+  z-index: 3;
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  max-width: min(280px, 90vw);
+  padding: var(--cr-space-1);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  pointer-events: auto;
+}
+
+.cr-party-picker {
+  left: 0;
+}
+
+.cr-party-menu {
+  right: 0;
+}
+
+.cr-party-picker[hidden],
+.cr-party-menu[hidden] {
+  display: none !important;
+}
+
+.cr-party-picker-list {
+  display: grid;
+  gap: 2px;
+}
+
+.cr-party-pick,
+.cr-party-menu-item {
+  justify-content: flex-start;
+  letter-spacing: 0;
+  text-transform: none;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.cr-party-pick:hover,
+.cr-party-menu-item:hover,
+.cr-party-menu-item:focus-visible {
+  border-color: var(--cr-line-strong);
+}
+
+.cr-party-picker-none {
+  margin: 0;
+  padding: var(--cr-space-2);
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+}
+
+.cr-party-more-box {
+  position: relative;
+  align-self: center;
+  pointer-events: auto;
+}
+
+.cr-party-more {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 var(--cr-space-2);
+  background: var(--cr-gym-backing);
+  letter-spacing: 0.1em;
+}
+
+/* What is above the slots: the invites that came in, and what went wrong. They hang upward, so the slots never move. */
+.cr-party-above {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--cr-space-2));
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--cr-space-1);
+  pointer-events: none;
+}
+
+.cr-party-invites {
+  display: grid;
+  gap: var(--cr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A party invite is news: on the Gym tab, with the panel shut, it stands at the top right beside the handle, where it covers
+   neither the fighter nor his name. The panel and the Social tab list the invite themselves. */
+.cr-party-gym .cr-party-invites {
+  position: fixed;
+  top: var(--cr-soc-top);
+  right: calc(var(--cr-soc-edge) + 120px + var(--cr-space-2));
+  z-index: 3;
+  justify-items: end;
+  pointer-events: none;
+}
+
+.cr-gym.is-friends-open .cr-party-gym .cr-party-invites,
+.cr-gym[data-tab="social"] .cr-party-gym .cr-party-invites,
+.cr-party-tab .cr-party-invites {
+  display: none;
+}
+
+.cr-party-invites[hidden] {
+  display: none !important;
+}
+
+.cr-party-invite,
+.cr-party-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-1) var(--cr-space-2);
+  max-width: min(420px, 90vw);
+  padding: var(--cr-space-1) var(--cr-space-2);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  font-size: var(--cr-step--1);
+  pointer-events: auto;
+}
+
+.cr-party-invite .cr-btn {
+  min-height: 32px;
+  padding-inline: var(--cr-space-3);
+}
+
+.cr-party-line {
+  margin: 0;
+  border-left: 3px solid var(--cr-danger);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cr-party-line::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+.cr-party-line[hidden] {
+  display: none !important;
+}
+
+/* The Gym tab and the Social tab raise the fighter's name above the party. */
+.cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
+.cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+  bottom: calc(var(--cr-soc-bottom) + var(--cr-soc-slot-h) + var(--cr-space-2));
+}
+
+/* The caption sits in the free middle too, so a panel at the right does not cover it. */
+.cr-gym.has-party.is-friends-open .cr-gym-caption {
+  left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-w) - 2 * var(--cr-soc-edge)) / 2);
+  width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-w) - 2 * var(--cr-soc-edge)));
+}
+
+.cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+  left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)) / 2);
+  width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)));
+}
+
+/* ---- The party as the first row of the Social panel: for a screen with no room under the fighter ---- */
+
+.cr-soc-partyrow {
+  flex: none;
+}
+
+.cr-party-tab {
+  position: relative;
+  display: none;
+}
+
+.cr-party-tab .cr-party-slots {
+  flex-wrap: nowrap;
+}
+
+.cr-party-tab .cr-party-slot {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.cr-party-tab .cr-party-above {
+  position: static;
+  justify-items: stretch;
+  margin-bottom: var(--cr-space-2);
+}
+
+.cr-party-tab .cr-party-invite,
+.cr-party-tab .cr-party-line {
+  max-width: none;
+}
+
+.cr-party-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-space-2);
+  margin-top: var(--cr-space-2);
+}
+
+.cr-party-row-actions .cr-btn {
+  min-height: 36px;
+}
+
+.cr-party-row-actions .cr-btn[hidden] {
+  display: none !important;
+}
+
+.cr-party-tab .cr-party-picker {
+  top: calc(100% + var(--cr-space-1));
+  bottom: auto;
+}
+
+.cr-party-tab .cr-party-menu {
+  top: calc(100% + var(--cr-space-1));
+  bottom: auto;
+}
+
+/* A short screen (a phone held sideways): the panel's title and its "On this device" share a line, the field's rules are
+   spoken (aria-describedby) instead of drawn until a name fails, and the field's words need one line. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .cr-soc-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: 32px;
+  }
+
+  .cr-soc-title,
+  .cr-soc-where {
+    grid-row: 1;
+  }
+
+  .cr-soc-title {
+    grid-column: 1;
+  }
+
+  .cr-soc-where {
+    grid-column: 2;
+  }
+
+  .cr-soc-close {
+    grid-column: 3;
+    grid-row: 1;
+    min-height: 32px;
+  }
+
+  .cr-soc-hint {
+    display: none;
+  }
+
+  .cr-soc-lines {
+    min-height: 1.3em;
+  }
+
+  .cr-gym[data-tab="social"] .cr-gym-taunt {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  /* The Social tab holds the party itself; the one under the fighter is not drawn on it. */
+  .cr-gym[data-tab="social"] .cr-party-gym {
+    display: none;
+  }
+
+  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .cr-party-tab {
+    display: block;
+  }
+
+  .cr-party-gym {
+    gap: var(--cr-space-1);
+  }
+
+  .cr-party-slot {
+    padding: 2px var(--cr-space-2);
+  }
+
+  .cr-party-slot .cr-party-name,
+  .cr-party-state {
+    font-size: var(--cr-step--1);
+  }
+
+  .cr-party-cancel,
+  .cr-party-join {
+    min-height: 22px;
+    font-size: 12px;
+  }
+
+  .cr-party-row-actions .cr-btn {
+    min-height: 32px;
+  }
+
+  .cr-soc-panel,
+  .cr-soc-tabpanel {
+    padding: var(--cr-space-2);
+  }
+
+  .cr-soc-tabpanel {
+    z-index: 3;
+  }
+}
+
+/* A phone held upright: the party stands above the full-width rail, and the panels are sheets. */
+@media (max-width: 560px) and (orientation: portrait) {
+  :root {
+    --cr-soc-edge: 0px;
+  }
+
+  .cr-gym {
+    --cr-soc-free-left: 0px;
+  }
+
+  .cr-gym.is-friends-open .cr-party-gym {
+    display: none;
+  }
+
+  .cr-party-gym {
+    bottom: calc(224px + env(safe-area-inset-bottom) + var(--cr-space-2));
+    left: 0;
+    right: 0;
+  }
+
+  .cr-gym.is-friends-open .cr-party-gym {
+    right: 0;
+  }
+
+  .cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
+  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+    bottom: calc(224px + env(safe-area-inset-bottom) + var(--cr-soc-slot-h) + 2 * var(--cr-space-2));
+    left: 50%;
+    width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  }
+
+  .cr-soc-handle {
+    right: var(--cr-space-2);
+  }
+
+  .cr-party-gym .cr-party-invites {
+    top: calc(var(--cr-soc-top) + 72px + var(--cr-space-2));
+    right: var(--cr-space-2);
+    left: var(--cr-space-2);
+    justify-items: stretch;
+  }
+
+  .cr-soc-panel,
+  .cr-soc-tabpanel {
+    top: var(--cr-soc-top);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  /* A sheet across the whole screen is solid: what is behind it (the rail, the fighter's name) must not show through. */
+  .cr-soc-panel,
+  .cr-soc-tabpanel {
+    background: var(--cr-surface);
+  }
+}
+
+/* ---- The block and report dialogs ---- */
+
+.cr-soc-reasons {
+  display: grid;
+  gap: var(--cr-space-1);
+}
+
+.cr-soc-reason {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-3);
+  min-height: 44px;
+  padding: 0 var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  cursor: pointer;
+}
+
+.cr-soc-reason input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cr-gold);
+}
+
+.cr-soc-reason:has(input:checked) {
+  border-color: var(--cr-gold);
+}
+
+.cr-soc-reason:has(input:focus-visible) {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: 2px;
+}
+
+.cr-soc-dialog-why,
+.cr-soc-dialog-state,
+.cr-soc-dialog-problem {
+  margin: var(--cr-space-2) 0 0;
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+}
+
+.cr-soc-dialog-why {
+  color: var(--cr-dim);
+}
+
+.cr-soc-dialog-problem:not(:empty) {
+  padding-left: var(--cr-space-2);
+  border-left: 3px solid var(--cr-danger);
+}
+
+.cr-soc-dialog-problem:not(:empty)::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+/* ---- The badge on the Social tab ---- */
+
+.cr-gym-tab-badge {
+  display: none;
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+/* The Social tab keeps the room for its count all the time, so a number arriving moves nothing. */
+.cr-gym-tab[data-tab="social"] .cr-gym-tab-badge {
+  display: inline-block;
+  min-width: 3.2ch;
+}
+
+/* ---- Reduced motion: nothing here moves by itself, but the hover fade goes ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-soc-row,
+  .cr-party-slot {
+    transition: none;
+  }
+}
