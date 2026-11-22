@@ -159,6 +159,7 @@ export function createEnv({ channels = 'fake' } = {}) {
       clearTimer: timers.clear,
       gameVersion: options.gameVersion,
       pageEvents: null,
+      hidden: options.hidden,
     });
     const handle = {
       name,

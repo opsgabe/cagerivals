@@ -29,6 +29,12 @@ export const STALE_AFTER_MS = 3500;
 // A request that gets no answer in this time fails with TIMEOUT.
 export const REQUEST_TIMEOUT_MS = 6000;
 
+// Friends and parties (Gym Hub, issue 11). A friends list holds at most FRIENDS_MAX people (and as many waiting
+// requests); a party is the host and one friend; an invite stops working PARTY_INVITE_TTL_SECONDS after it was sent.
+export const FRIENDS_MAX = 50;
+export const PARTY_SIZE = 2;
+export const PARTY_INVITE_TTL_SECONDS = 60;
+
 // Display names: what a player may call themselves.
 export const NAME_MIN = 3;
 export const NAME_MAX = 16;

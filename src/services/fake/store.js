@@ -18,6 +18,7 @@ export const KEYS = {
   registry: (code) => `cage-rivals.rooms.${code}`, // localStorage: what a joiner can check before asking the host
   history: (id) => `cage-rivals.history.${id}`,    // localStorage: finished matches for one player
   inventory: 'cage-rivals.inventory.v1',           // localStorage: what the player owns and wears, per device (not per tab)
+  social: (personId) => `cage-rivals.social.${personId}`, // localStorage: one person's friends, requests, blocks and reports; keyed by the lower-case display name, not the tab id
 };
 
 export function createStore(backing) {

@@ -469,6 +469,9 @@ export { GAME_VERSION };
  * @property {'open'|'room'|'match'} status
  * @property {string|null} roomCode   set when the host made a private room; members join it by themselves
  * @property {PartyInvite[]} invites  outgoing invites still waiting (host only)
+ * @property {{ seq: number, from: string, emote: EmoteId }|null} [emote]
+ *   the latest emote either member sent; `seq` goes up by one each time, so a screen plays an emote it has not seen
+ *   (the number is how it tells). Absent or null before the first.
  */
 
 /**

@@ -23,17 +23,25 @@
 //
 // There is no netcode: each tab runs its own fight against the CPU, and only
 // the host's result counts. The screens say so.
+//
+// Friends and parties (presence.js, social.js, party.js) ride a second channel
+// shared by every tab: who is here, friend requests, party invites. They are
+// real between tabs of one browser and nothing else; there are no invented
+// friends.
 
 import {
   GAME_VERSION, HEARTBEAT_MS, RECONNECT_GRACE_SECONDS, REQUEST_TIMEOUT_MS, ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH, ROOM_SIZE, STALE_AFTER_MS,
 } from '../config.js';
 import {
-  applyRules, defaultRules, fail, ok, parseRoomCode,
+  applyRules, checkDisplayName, defaultRules, fail, ok, parseRoomCode,
 } from '../contract.js';
 import { KEYS, createStore } from './store.js';
 import { createIdentity, makeId } from './identity.js';
 import { createInventory } from './inventory.js';
+import { createParty } from './party.js';
+import { createPresence } from './presence.js';
+import { createSocial, personIdOf } from './social.js';
 import {
   applyCommand, createRoom, isNewer, markConnected, markReconnecting, memberTimedOut, practiceReady,
   practiceWantsReady, takeOver,
@@ -68,6 +76,7 @@ export function createFakeService({
   clearTimer,
   gameVersion = GAME_VERSION,
   pageEvents = null,
+  hidden = () => false,
 }) {
   const local = createStore(storage);
   const tab = createStore(session);
@@ -97,6 +106,34 @@ export function createFakeService({
   const inflight = new Map(); // command key -> the promise already running for it
   const subscribers = new Set();
 
+  // --- friends, presence and party ---------------------------------------
+
+  // What this tab is doing, in the words the friends list shows (Online, In lobby, In match, Away).
+  function ownPresence() {
+    if (room && room.status !== 'closed') return room.status === 'match' ? 'match' : 'lobby';
+    return hidden() ? 'away' : 'online';
+  }
+  let party = null; // made below, once presence and social exist; the first presence message already asks it a question
+  const me = () => ({ tabId: myId(), personId: personIdOf(identity.get().displayName), displayName: identity.get().displayName });
+  const presence = createPresence({
+    channelFactory,
+    now,
+    random,
+    setTimer,
+    clearTimer,
+    self: me,
+    state: () => ({
+      presence: ownPresence(),
+      // A lobby with a free seat is one a friend may join.
+      room: room && room.status === 'lobby' && room.members.length < ROOM_SIZE ? { code: room.code, open: true } : null,
+      party: party?.openInfo() ?? null,
+    }),
+  });
+  const social = createSocial({ store: local, presence, identity, now, random, onBlocked: (id) => party.handleBlock(id) });
+  party = createParty({
+    presence, social, identity, roster, now, random, setTimer, clearTimer, ownPresence,
+  });
+
   // --- what the screens see -------------------------------------------
 
   function current() {
@@ -120,6 +157,9 @@ export function createFakeService({
   }
 
   function notify() {
+    // A room made, started or closed changes what friends see and what the party carries.
+    party?.attachRoom(room);
+    presence.publish();
     const view = current();
     for (const cb of [...subscribers]) {
       try {
@@ -595,8 +635,12 @@ export function createFakeService({
 
   function onPageHide() {
     if (room) post({ type: 'away', from: myId() });
+    presence.bye();
   }
+  // A page that goes to the background says so at once, so friends see Away without waiting for the next heartbeat.
+  const onVisibility = () => presence.publish();
   pageEvents?.addEventListener?.('pagehide', onPageHide);
+  pageEvents?.addEventListener?.('visibilitychange', onVisibility);
 
   Promise.resolve().then(() => {
     if (!disposed && !room && !joiningCode) return resume();
@@ -605,11 +649,23 @@ export function createFakeService({
 
   return {
     kind: 'local',
-    capabilities: { practiceGuest: true, quickMatch: false, inventory: true },
+    capabilities: {
+      practiceGuest: true, quickMatch: false, inventory: true, social: 'local', party: true,
+    },
     identity: {
       get: () => ({ ...identity.get() }),
       async setDisplayName(name) {
+        const before = identity.get().displayName;
+        const clean = checkDisplayName(name);
+        // A party and a friends list know a person by name, so a new name steps out of the party first (a name that only
+        // changes in capitals is still the same person).
+        if (clean && personIdOf(clean) !== personIdOf(before) && party.current().party) await party.leave();
         const result = identity.set(name);
+        if (result.ok) {
+          // Another tab that still uses the old name keeps the friends: the new name is a new person.
+          social.rename(before, result.value.displayName, { carry: !presence.find(personIdOf(before)) });
+          presence.publish();
+        }
         if (result.ok && room) await command('setName', { displayName: result.value.displayName });
         return result;
       },
@@ -641,6 +697,8 @@ export function createFakeService({
       addPracticeGuest: () => command('addPracticeGuest'),
     },
     inventory,
+    social,
+    party,
     history: {
       async list() {
         const list = local.read(KEYS.history(myId()));
@@ -649,6 +707,7 @@ export function createFakeService({
     },
     dispose() {
       if (disposed) return;
+      party.leave();
       if (room) {
         if (isAuthority) applyLocal(myId(), 'leave', {});
         else post({ type: 'leave', from: myId() });
@@ -663,6 +722,10 @@ export function createFakeService({
       pending.clear();
       subscribers.clear();
       pageEvents?.removeEventListener?.('pagehide', onPageHide);
+      pageEvents?.removeEventListener?.('visibilitychange', onVisibility);
+      party.dispose();
+      social.dispose();
+      presence.dispose();
       disposed = true;
     },
   };
