@@ -360,7 +360,7 @@ describe('the stage for Customize: poses, the committed look and previews', () =
         assert.ok(hero.worldTop > 1.5 && hero.worldTop < 1.62, `his head is ${hero.worldTop} m high in guard (GUARD_FACTOR is measured on this)`);
       }
       for (const { box, radius } of platforms) {
-        assert.ok(radius > 0.5 && radius <= 0.72, `the platform is ${radius} m`);
+        assert.ok(radius >= 0.5 && radius <= 0.66, `the platform is ${radius} m`);
         assert.ok(box.bottom <= height - floor - air + 1, `the platform ends at ${box.bottom}; what lies under it starts at ${height - floor} (${air} px clear)`);
         assert.ok(box.bottom > seen[0].bottom, 'and reaches below his toes');
         const leftLimit = layout.left > 0 ? layout.left + 24 : 12;

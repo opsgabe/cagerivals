@@ -24,7 +24,7 @@ export const GYM_LIGHTING = Object.freeze({
 /** The roof: where the floor is (a little under the platform's top, which is the fighter's floor) and where the parapet stands. */
 export const ROOF = Object.freeze({ floorY: -0.08, parapetZ: -9, parapetTop: 0.7, size: 44 });
 /** The platforms: the hero's, and the smaller one under each party member (largest radius in metres; the stage makes them smaller when the free width is narrow, D85). */
-export const PLATFORM = Object.freeze({ hero: 0.72, pair: 0.58 });
+export const PLATFORM = Object.freeze({ hero: 0.66, pair: 0.54 });
 
 const COLOR = {
   concrete: '#293050', parapet: '#141830', metal: '#1a1f3c', trim: '#a8232b', rimLight: '#6fe8ff',

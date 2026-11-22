@@ -381,7 +381,7 @@ const FOOTED = [
 
 // Fits the gym pose the way the stage does and returns where the hero's head and toes, and every point of his platform's rim and
 // skirt, land on the screen through the real camera, in pixels.
-function seen(size, { radius = 0.72, inset = size.inset } = {}) {
+function seen(size, { radius = 0.66, inset = size.inset } = {}) {
   const rect = cam.freeRect(size.width, size.height, inset);
   const fit = cam.fitHero(cam.POSES.gym, size.width, size.height, rect, { maxRadius: radius });
   const camera = new THREE.PerspectiveCamera();
@@ -426,7 +426,7 @@ describe('the platform is part of the fit (D85)', () => {
 
   test('footingFront is where the lowest point of the rim and the skirt really lands, through the real camera', () => {
     const pose = cam.POSES.gym;
-    for (const [height, radius, fighterHeight] of [[1080, 0.72, 1.8], [390, 0.6, 1.8], [844, 0.7, 1.95], [768, 0.72, 1.65]]) {
+    for (const [height, radius, fighterHeight] of [[1080, 0.66, 1.8], [390, 0.6, 1.8], [844, 0.7, 1.95], [768, 0.66, 1.65]]) {
       const camera = new THREE.PerspectiveCamera();
       cam.placeGymCamera(camera, pose, 0, { fighterHeight });
       cam.applyLens(camera, height * 1.5, height, { x: 0, y: 0 });
@@ -483,24 +483,24 @@ describe('the platform is part of the fit (D85)', () => {
 
   test('a narrow free width makes the platform smaller, never below a pedestal, and a wide one lets it be as big as it may', () => {
     const pose = cam.POSES.gym;
-    const wide = cam.footingRadius(pose, 1920, 1080, cam.freeRect(1920, 1080, { left: 154 }), 1.8, 0.72);
-    assert.equal(wide, 0.72);
+    const wide = cam.footingRadius(pose, 1920, 1080, cam.freeRect(1920, 1080, { left: 154 }), 1.8, 0.66);
+    assert.equal(wide, 0.66);
     const rect = (free) => cam.freeRect(844, 390, { left: 252, right: 844 - 252 - free });
-    const roomy = cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.72);
-    const tight = cam.footingRadius(pose, 844, 390, rect(280), 1.8, 0.72);
-    const tiny = cam.footingRadius(pose, 844, 390, rect(60), 1.8, 0.72);
-    assert.equal(roomy, 0.72);
+    const roomy = cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.66);
+    const tight = cam.footingRadius(pose, 844, 390, rect(280), 1.8, 0.66);
+    const tiny = cam.footingRadius(pose, 844, 390, rect(60), 1.8, 0.66);
+    assert.equal(roomy, 0.66);
     assert.ok(tight < roomy && tight > 0.5, `${tight}`);
     assert.equal(tiny, 0.5, 'a plate smaller than his feet is not a platform');
     // A party's second platform takes its share of the width.
-    assert.ok(cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.72, 0.5, 0.9) < roomy);
+    assert.ok(cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.66, 0.5, 0.9) < roomy);
   });
 
   test('a taller or shorter fighter has the whole platform in the picture just the same', () => {
     for (const fighterHeight of [1.65, 1.95]) {
       const size = FOOTED[1];
       const rect = cam.freeRect(size.width, size.height, size.inset);
-      const fit = cam.fitHero(cam.POSES.gym, size.width, size.height, rect, { fighterHeight, maxRadius: 0.72 });
+      const fit = cam.fitHero(cam.POSES.gym, size.width, size.height, rect, { fighterHeight, maxRadius: 0.66 });
       const span = cam.heroSpan(fit.pose, size.height, fighterHeight, fit.radius * (cam.POSES.gym.platform ?? 0));
       const bottom = span.base + fit.offset.y;
       assert.ok(bottom <= size.height - size.inset.stack - cam.FOOTING.panel + 0.5, `${fighterHeight} m: ends at ${bottom.toFixed(1)}`);

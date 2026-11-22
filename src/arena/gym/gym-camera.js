@@ -248,7 +248,10 @@ export function fitPose(pose, height, rect, share = 0.92, span = 0, radius = 0, 
   // (they are only kept clear while he fits, and a hero that only just fits stands as tall as the pose says).
   const sure = Math.max(1, rect.bottom - rect.top);
   const air = radius > 0 ? rect.air ?? 0 : 0; // clear of the stack below the platform's front, when there is a platform
-  const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.stack ?? 0) - air - (radius > 0 ? BAND_AIR * 0.75 : BAND_AIR));
+  // What is kept between his head and the bar, over his platform's front and the air: the model of his head is within about 5 px
+  // of the real one alone and about 8 px when he is turned toward a partner, so a little more than BAND_AIR, and more for two.
+  const margin = radius > 0 ? BAND_AIR * (span > 0 ? 2.25 : 1.25) : BAND_AIR;
+  const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.stack ?? 0) - air - margin);
   let distance = pose.distance;
   if (radius > 0) {
     // He and his platform: how tall they are together shrinks as the pose goes back, so the distance that fits is found by halving.
