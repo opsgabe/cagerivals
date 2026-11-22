@@ -13,7 +13,7 @@ import {
 } from '../characters/base-character.js';
 import { boneGain, shapeBody } from '../characters/body-shape.js';
 import * as sfx from '../audio/audio.js';
-import { keepInside, nearestNormal } from '../arena/cage-bounds.js';
+import { keepInCage, keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { planRecovery, stepRecovery } from './round-recovery.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
@@ -101,12 +101,26 @@ const BODY_SKIN = 0.01;
 // A strike can land from ACTIVE_BEFORE before its peak until ACTIVE_AFTER after; the striker sphere is
 // swept along its real path each frame of that window against the opponent's hurtboxes.
 const ACTIVE_BEFORE = 0.05, ACTIVE_AFTER = 0.07;
+// A strike that is within this many seconds of its hit window opening (or past it) is not knocked out of the swing by a hit: it
+// lands, and the reaction to the hit it took plays once it has. So two strikes in flight at the same time both land (a trade).
+// Earlier in the wind-up a hit still stops it. (Measured from where a strike can first touch, not its nominal hit time: kicks land up
+// to 0.1 s before it. tools/strike-harness/trade-probe.mjs.)
+const TRADE_WINDOW = 0.1;
+const tradeFrom = mv => mv.hit - (mv.activeBefore ?? ACTIVE_BEFORE) - TRADE_WINDOW;
 const AIM_COMMIT = 0.15;   // seconds before impact the aim locks onto the target's position
 // Guard: while blocking, IK brings both gloves in front of the face, toward the attacker.
 const GUARD = { forward: 0.17, apart: 0.065, drop: 0.02 };
-// stepIn: a knee or an elbow reaches 0.2 to 0.4 m less than a punch does, so it brings the fighter forward by the
-// distance it falls short of the target, up to this many metres (startMove), as a real one is thrown with a step.
+// stepIn: the most a strike steps in behind itself, in metres (startMove). A knee or an elbow reaches 0.2 to 0.4 m less than a
+// punch does, so it brings the fighter forward by the distance it falls short of the target, as a real one is thrown with a step.
 const STEP_IN = 0.3;
+// A punch steps the same way, by the distance its fist would fall short of where it is aimed (wherever the target stands, however
+// tall, and backing away at its own pace), up to STEP_PUNCH. A kick carries a smaller step, and only when the target is out of reach.
+// (STEP_PUNCH stays under STEP_IN: a step of STEP_IN or more is clinch work and lowers the spacing barrier, see closeWork.)
+const STEP_PUNCH = 0.28, STEP_KICK = 0.25;
+const STEP_DEAD = 0.1;  // metres past a kick's reach before it steps at all
+const LUNGE_MARGIN = 0.03; // a lunging fist or elbow is taken this far past where the arm is estimated to give out (the estimate is the clip's pose; the real arm sits a little back)
+const LEAD_SAFETY = 1.25;  // a lunge leads a backing-off target by a quarter more than its average pace: a stride is not even
+const VEL_AVG = 0.25;      // seconds the opponent's pace is averaged over (backingAway)
 // limb: the striker sphere that lands (hand, elbow = ForeArm joint, knee = Leg joint, foot).
 // target: the hurtbox zone it's thrown at; aim: a finer IK target on the legs (thigh/calf).
 // heavy: snaps the head harder on a clean head hit.
@@ -138,6 +152,11 @@ const MOVES = {
 // through it on the second punch; any other move drops the guard.
 const guarding = f => !f.move || f.move === HITS.guard;
 const isLegStrike = mv => !!mv?.limb && /Foot|Leg$/.test(mv.limb);
+for (const mv of Object.values(MOVES)) if (mv.limb && mv.stepIn === undefined) mv.stepIn = isLegStrike(mv) ? STEP_KICK : STEP_PUNCH;
+// A hook swings in an arc and can brush a backing-away target up to 0.1 s before its peak, so its hit window opens earlier.
+for (const name of ['hook', 'rearHook', 'bodyHook', 'overhand']) MOVES[name].activeBefore = 0.1;
+// The same for a high or swinging kick: with the step it brings the foot to a head or body about 0.1 s early.
+for (const name of ['headKick', 'bodyKick', 'spinKick', 'frontKick']) MOVES[name].activeBefore = 0.12;
 // Where a strike lands decides damage and reaction. Body shots also drain stamina; arm hits are mostly absorbed.
 const ZONE = {
   head: { dmg: 1.0, stamina: 0.3 },
@@ -171,6 +190,10 @@ const DODGE = { dur: 0.4, peak: 0.35, head: 0.2, lean: 0.4, twist: 0.25, drop: 0
 // TD_RANGE: how far apart (root to root) a takedown can start; the shot closes the rest. The CPU still shoots only
 // from CPU_TD_RANGE, as before.
 const TD_SPEED = 1.5, TD_RANGE = 1.35, CPU_TD_RANGE = 1.15, TD_DAMAGE = 11;
+// A takedown costs COST.takedown (about a third of the bar; more than that must be left, so the shot never empties it) and cannot be
+// tried again for COOLDOWN.takedown. A stuffed shot costs the attacker TD_STUFFED more on top, taken when the defender shoves him off.
+const TD_STUFFED = 15;
+const TD_SLAM_COST = 16; // the old takedown cost; slam damage still reads stamina after this much, so the cost rise does not change it
 // Footwork playback speed (root motion scales with it, so feet stay planted at any speed).
 const WALK_PACE = 1.6, EXHAUSTED_PACE = 0.8;
 // Run clips are real full-speed mocap (forward is 5.4 m/s); slowed to about 2.5-3 m/s to suit the cage.
@@ -181,7 +204,7 @@ const RUN_PACE = { runFwd: 0.55, runBack: 1.2, runLeft: 0.85, runRight: 0.75 };
 const STAMINA = { sprintDrain: 24, regenRest: 16, regenWalk: 8, regenBlock: 3, exhaustCut: 10, minCap: 40, recover: 0.2 };
 // Seconds before the same move can be thrown again, so big committed moves can't be spammed.
 const COOLDOWN = {
-  takedown: 4, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
+  takedown: 8, bodyKick: 1.4, headKick: 1.8, thighKick: 1, calfKick: 1, frontKick: 1.2, spinKick: 2.5,
   knee: 1.3, leadKnee: 1.3, leadElbow: 0.8, rearElbow: 0.8, overhand: 1, parry: 0.6, check: 0.8,
 };
 const ready = (f, name) => !(simTime < (f.cooldowns?.[name] ?? 0));
@@ -190,7 +213,7 @@ const COST = {
   jab: 4, bodyJab: 4, cross: 7, bodyCross: 7, hook: 9, rearHook: 9, bodyHook: 8, uppercut: 9, overhand: 10,
   leadElbow: 7, rearElbow: 8, knee: 10, leadKnee: 9,
   bodyKick: 12, headKick: 13, thighKick: 9, calfKick: 8, frontKick: 9, spinKick: 16,
-  takedown: 16, dodge: 6, check: 4, parry: 3,
+  takedown: 30, dodge: 6, check: 4, parry: 3,
 };
 // Strike variants: a strike key sometimes throws another clip of the same kind instead, chosen at random among the clips that fit
 // the distance at that moment. The pressed move still pays the cost and cooldown and decides the key; the variant only replaces
@@ -242,12 +265,15 @@ const KNOCKDOWN = { count: 5, presses: 10, decay: 0.08, backOff: 2.5, staminaAft
 // the top fighter's presses push it up, the bottom fighter's pull it down, and it drifts back toward `rest` (the
 // top has the edge). Full = a ground-and-pound burst (damage, and a stoppage if it finishes them); empty = the
 // bottom fighter scrambles free. If neither wins in `max` seconds the ref stands them up.
-const GROUND = { start: 0.6, rest: 0.6, pull: 0.2, press: 0.085, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3] };
+// press and pull set how hard the contest is: a person mashing 5 times a second wins about 97 percent of holds as the top
+// fighter and 86 percent as the bottom one, 4 a second about 80 and 46, 3 a second 32 and 6, and not mashing never wins
+// (modelled with these numbers and the CPU's rates below). cpu: the CPU's mash rate per second, [base, spread].
+const GROUND = { start: 0.6, rest: 0.6, pull: 0.15, press: 0.1, settle: 0.5, max: 9, burst: 5, afterBurst: 0.5, drain: [2.5, 3], cpuTop: [2.5, 1.5], cpuBottom: [2.2, 1.8] };
 // How much the held pose moves (radians): breathe at rest, heave at `rate` rad/s scaled by the work each side is doing.
 const GROUND_WORK = { top: 0.35, bottom: 0.7, breathe: 0.07, heave: 0.16, rate: 8 };
 // A ground-and-pound burst is punches thrown by IK on top of the held pose (there is no ground-punch clip):
 // the fist cocks over the shoulder and drives into the head, hands alternating, each landing at `land`.
-const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.62, end: 0.14 };
+const GNP = { punches: 3, every: 0.28, land: 0.55, cock: 0.5, cockOut: 0.3, end: 0.14, ease: 0.2, lead: 0.8, pull: 1.55, out: 0.45, bend: 0.1, settle: 14 };
 const KNOCK_DECAY = 9; // 1/s: knockback velocity falls off this fast (travel = speed / decay)
 const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // A standing knockout is a hybrid: a knockout clip plays for `handoff` seconds (the knees give out, the hips
@@ -255,10 +281,14 @@ const KO_HOLD = 3; // seconds the knockout plays before the phase turns 'over'
 // pose and motion and goes from stiff to limp as it falls. Head shots fall back (the `knockdown` clip), turned
 // with the blow so the fall follows the shot; body shots fold forward (`koFront`).
 // speed: clip playback; push: metres the shot carries the body; snap: radians the head and neck are rocked.
-// fling: m/s the shot still carries at head height when the ragdoll takes over (less toward the feet), so the body
-// keeps going the way it was hit. twist: share of the angle between straight back and the shot's line the body
+// fling: m/s the shot gives the whole body at the moment of impact; it drags on (the body keeps going the way it was
+// hit) and fades at `carry` per second, and whatever is left when the ragdoll takes over goes on with it, because the
+// ragdoll starts from the bones' own speed (averaged over the last `smooth` seconds: 3 frames at 30 fps), clip travel included.
+// tumble: share of the body's spin (bone speed relative to its centre) the ragdoll starts with, so a folded body slumps
+// instead of cartwheeling. shove: m/s at most that the standing winner gives way to the falling body (yieldToBody).
+// twist: share of the angle between straight back and the shot's line the body
 // turns through (in the first `twistTime` s). spin: share of the clip's own turn while falling that is kept.
-const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, twist: 0.7, twistTime: 0.3, spin: 0.5 };
+const KO_FALL = { handoff: 0.5, speed: 1.25, push: 0.3, snap: 0.75, fling: 1.3, carry: 2.5, smooth: 0.1, tumble: 0.6, shove: 2.5, twist: 0.7, twistTime: 0.3, spin: 0.5 };
 // Every landed strike rocks the target on top of its hit clip: the head and neck snap along the shot, body shots
 // fold the torso, leg kicks buckle the leg. A quick out and a ~0.25 s spring back with a little overshoot.
 // head, body: radians at full size (a clean heavy shot); leg: metres the hips drop (the pelvis tips 2.5 rad per
@@ -538,6 +568,17 @@ function measure(f, hipsName) {
       const reach = bones[mv.limb].getWorldPosition(p).z;
       if (reach > best.reach) best = { t, reach };
     });
+    // The arm that throws it at that peak: where its root joint is, and how far the striking point (the knuckles, not the
+    // wrist) can get from there at full stretch. The lunge in startMove works from these.
+    const chain = HAND_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb];
+    if (chain) {
+      const a = actions[mv.anim];
+      mixer.stopAllAction(); a.reset().play(); a.time = best.t; mixer.update(0); root.updateMatrixWorld(true);
+      const pts = chain.map(n => bones[n].getWorldPosition(V()));
+      if (HAND_CHAINS[mv.limb]) pts.push(strikerPosition(f, mv.limb, V()));
+      best.pivot = pts[0];
+      best.arm = pts.slice(1).reduce((len, pt, i) => len + pt.distanceTo(pts[i]), 0);
+    }
     f.peaks[mv.anim] = best;
   }
   let ground = Infinity, hipYaw = 0;
@@ -594,7 +635,7 @@ let practice = null, lastOutcome = null, inputOn = true, slowMo = 0, hitStop = 0
 // Animation variety, all on top of the same controls (set to 0 / false to get the old fight back): circle is the chance that a
 // burst of A/D steps uses the strafe clips; on plays the extra hit, break and victory clips; strikes lets a strike key throw a
 // range-fitting variant of itself (VARIANTS).
-const footwork = { circle: 0.5 }, variety = { on: true, strikes: true };
+const footwork = { circle: 0.5 }, variety = { on: true, strikes: true, victory: false }; // victory: the winner's other clips; off, because the win pose and the referee's raised hand are fitted to Victory (tools/tests/win-pose)
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until then (spacing.js); pressIn: seconds the player has pushed against the barrier
 // The page shows messages; the fight only reports them. text '' clears the current message.
@@ -643,7 +684,7 @@ function flash(text, callout = false) {
 }
 
 // Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
-const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
+const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), velAvg: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
   sprinting: false, down: null, ground: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
 const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
 function toSpawn(f, i) {
@@ -750,7 +791,8 @@ function updateStamina(f, dt) {
 const fatigue = f => 0.6 + 0.4 * Math.min(1, f.stamina / 100); // strikes and takedowns weaken when tired
 function setMove(f, move, fade = 0.12) {
   if (tracer && f.move?.limb && !f.hitDone && f.move !== move) trace('replaced', { fighter: slot(f), moveId: f.moveId, by: move.anim, at: f.t });
-  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
+  f.pendingHit = null;
+  f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.lunging = false; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
     play(f, move.anim, true, STRIKE_SPEED, fade);
@@ -776,13 +818,19 @@ function strikePoint(mv, opp) {
   }
   return B.Spine1.getWorldPosition(V());
 }
+// How fast the opponent has been moving straight away from f lately (m/s, 0 when it is not backing off). Steps speed it up and
+// slow it down within a stride, so the average over the last quarter second is what a strike leads it by.
+function backingAway(f, opp) {
+  const line = V().subVectors(opp.root.position, f.root.position).setY(0).normalize();
+  return Math.max(0, opp.velAvg.dot(line));
+}
 const busy = f => f.ko || f.move || f.dodge || f.check || over;
 // Variety: the break and the finish play other clips under the keys the fight already uses. While the fighters rest in
 // their corners 'idle' is wiping sweat, and the winner's 'win' is a random victory or fist pump. The clip under the key is
 // swapped and faded by hand (play() sees an unchanged key and leaves it alone), then swapped back when the state ends.
 const WIN_VARIANTS = ['win2', 'fistPump'];
 function restVariety(f) {
-  const want = f.ko || f.move || !variety.on ? null : over && f.won ? 'win' : resting() && !f.locomotion && !over ? 'idle' : null;
+  const want = f.ko || f.move || !variety.on ? null : over && f.won ? (variety.victory ? 'win' : null) : resting() && !f.locomotion && !over ? 'idle' : null;
   const have = f.restAlias?.key ?? null;
   if (want === have) return;
   const fade = 0.4, swap = (key, action) => {
@@ -814,8 +862,29 @@ function startMove(f, name) {
   if (alt) { f.move = null; setMove(f, alt); } // f.move = null: swapping the clip is not a 'replaced' strike in the trace
   const mv = MOVES[name];
   if (mv.stepIn) { // short of the target: step in behind the strike (a lunge that dies away, like the counter's)
-    const opp = opponentOf(f), short = f.root.position.distanceTo(opp.root.position) - (reachOf(f, mv) - 0.08);
-    if (short > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(short + 0.04, mv.stepIn) * KNOCK_DECAY);
+    const opp = opponentOf(f), toward = V().subVectors(opp.root.position, f.root.position).setY(0), dist = toward.length();
+    toward.normalize();
+    if (HAND_CHAINS[mv.limb] || ELBOW_CHAINS[mv.limb]) {
+      // A fist or an elbow goes to the point it is aimed at (applyLimbs) as far as the arm lets it. The step is how far that
+      // point, as it will be when the strike lands, lies past the arm's reach at the peak of the clip (the shoulder, and how
+      // far the arm stretches from it at that height and side), whatever the target's size. It is delivered by the hit (the
+      // lunge dies away at KNOCK_DECAY) and capped. A target backing away keeps going meanwhile: it is led by its average pace.
+      const { pivot, arm } = f.peaks[mv.anim];
+      const at = strikePoint(mv, opp).addScaledVector(V().subVectors(f.root.position, opp.root.position).setY(0).normalize(), AIM.punch)
+        .sub(f.root.position).applyAxisAngle(UP, -f.root.rotation.y); // in the fighter's own frame, +z ahead
+      const ahead = pivot.z + Math.sqrt(Math.max(0, arm * arm - (at.x - pivot.x) ** 2 - (at.y - pivot.y) ** 2));
+      const reach = at.z + backingAway(f, opp) * mv.hit * LEAD_SAFETY - ahead + LUNGE_MARGIN;
+      f.lunging = reach > 0; // the spacing barrier gives way for the strike (closeWork): a short fighter's jab at a tall one has to close in past it
+      if (reach > 0) (f.knock ??= V()).addScaledVector(toward, (Math.min(reach, mv.stepIn) / (1 - Math.exp(-KNOCK_DECAY * mv.hit))) * KNOCK_DECAY);
+      return true;
+    }
+    // A target backing away keeps going while a kick is on its way: lead it by how far it will get by the hit.
+    const lead = mv.stepIn < STEP_IN ? Math.max(0, opp.vel.dot(toward)) * mv.hit : 0;
+    const short = dist + lead - (reachOf(f, mv) - 0.08);
+    // The small step of a kick has a dead zone: a target already in reach is not stepped into (that overshoots
+    // and grazes); one clearly out of reach is.
+    const need = mv.stepIn < STEP_IN ? short - STEP_DEAD : short;
+    if (need > 0) (f.knock ??= V()).addScaledVector(V().subVectors(opp.root.position, f.root.position).setY(0).normalize(), Math.min(need + 0.04, mv.stepIn) * KNOCK_DECAY);
   }
   return true;
 }
@@ -1018,8 +1087,8 @@ function knockOut(att, def, alreadyDown, impact, method = 'ko') {
     // The shot carries the body a little way (harder shots and heavier hitters further): the legs go, it doesn't fly.
     const hard = THREE.MathUtils.clamp((impact ?? 1.4) / 1.4, 0.7, 1.3), push = KO_FALL.push * hard;
     def.koFall = {
-      prev: null, last: null, dt: 1 / 60, yaw: lineYaw(def.bones.LeftUpLeg, def.bones.RightUpLeg), twist,
-      fling: shot.clone().multiplyScalar(front ? 0 : KO_FALL.fling * hard), // a body shot folds them where they stand
+      track: [], yaw: lineYaw(def.bones.LeftUpLeg, def.bones.RightUpLeg), twist,
+      carry: shot.clone().multiplyScalar(front ? 0 : KO_FALL.fling * hard), // a body shot folds them where they stand
     };
     (def.knock ??= V()).addScaledVector(shot.clone().lerp(away, 0.5).normalize(), push * KNOCK_DECAY);
     if (def.rock) Object.assign(def.rock, { ko: true, amp: KO_FALL.snap * (def.rock.zone === 'head' ? 1 : 0.6) });
@@ -1033,22 +1102,23 @@ function knockOut(att, def, alreadyDown, impact, method = 'ko') {
 }
 // The clip's part of the knockout is over: the ragdoll starts from the pose the body is in, moving as it was moving.
 function handToRagdoll(f) {
-  const k = f.koFall;
+  const k = f.koFall, from = k.track[0], to = k.track[k.track.length - 1];
+  const span = from && to ? to.t - from.t : 0;
   f.root.updateMatrixWorld(true);
-  const headY = f.bones.Head.getWorldPosition(V()).y - FLOOR;
   f.ragdoll = new Ragdoll(f.bones, {
-    velocity: (n, p) => (k.prev?.[n] && k.last?.[n] ? k.last[n].clone().sub(k.prev[n]).divideScalar(k.dt) : V())
-      .addScaledVector(k.fling, THREE.MathUtils.clamp((p.y - FLOOR) / headY, 0, 1) ** 2),
-    fence: FENCE - 0.05, floor: FLOOR,
+    velocity: n => (span > 1e-6 && from.pos[n] && to.pos[n] ? to.pos[n].clone().sub(from.pos[n]).divideScalar(span) : V()),
+    fence: FENCE, floor: FLOOR, tumble: KO_FALL.tumble,
     onImpact: (part, speed) => { if (part === 'Hips' || part === 'Head' || part === 'Spine2') sfx.fall(speed); },
   });
   f.rock = null;
 }
-// Remember where each joint was this frame and the last, for the ragdoll's starting speeds.
+// Remember where each joint was over the last KO_FALL.smooth seconds, for the ragdoll's starting speeds (one frame's
+// difference is noisy, and depends on the frame rate).
 function trackFall(f, dt) {
   const k = f.koFall;
-  k.prev = k.last; k.dt = Math.max(dt, 1e-3);
-  k.last = Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())]));
+  k.t = (k.t ?? 0) + dt;
+  k.track.push({ t: k.t, pos: Object.fromEntries(Object.entries(f.bones).map(([n, b]) => [n, b.getWorldPosition(V())])) });
+  while (k.track.length > 2 && k.track[1].t <= k.t - KO_FALL.smooth + 1e-6) k.track.shift();
 }
 
 // Sweep the active strike's sphere (and the limb behind it) along this frame's path; the first hurtbox it touches
@@ -1056,6 +1126,7 @@ function trackFall(f, dt) {
 // crosses its end is swept too, up to the point where the window ends, so a slow frame cannot step over the contact.
 function checkStrike(att, def) {
   const mv = att.move;
+  if (mv?.limb && att.hitDone && att.pendingHit) return setMove(att, att.pendingHit); // the strike has landed: now the hit it took shows
   if (!mv?.limb || att.hitDone) return;
   const now = strikerPosition(att, mv.limb);
   const from = att.strikePrev ?? now;
@@ -1064,7 +1135,7 @@ function checkStrike(att, def) {
   att.strikePrev = now; att.strikeT = att.t; att.trailPrev = trailNow;
   if (tracer) trace('swing', { att, def, mv, from, now, tPrev });
   const voided = def.ko || def.move?.immune || def.down || (att.countered === att.moveId && def.dodge); // a read strike sails past the dodge that is under way
-  if (att.t < mv.hit - ACTIVE_BEFORE) {
+  if (att.t < mv.hit - (mv.activeBefore ?? ACTIVE_BEFORE)) {
     // A punch or an elbow thrown from close range gets to the other fighter's guard well before the window opens, and
     // would be through it by then: the guard is an obstacle for the whole swing, the first thing it touches stops it.
     if (!isLegStrike(mv) && def.blocking && !voided && !att.contact) {
@@ -1142,8 +1213,8 @@ function resolveHit(att, def, contact) {
     || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
       : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
   const countered = !!att.counterStrike;
-  // A strike already past its hit time has reached its target: being hit now trades with it instead of cancelling it.
-  const finishing = !!(def.move?.limb && def.move.dmg && !def.hitDone && def.t >= def.move.hit);
+  // A strike this close to landing (or past its hit time) has reached its target: being hit now trades with it instead of cancelling it.
+  const finishing = !!(def.move?.limb && def.move.dmg && !def.hitDone && def.t >= tradeFrom(def.move));
   const graze = !guarded && contact.graze && !countered;
   const clean = !guarded && !graze && contact.zone !== 'arm';
   report(att, guarded || contact.zone === 'arm' ? 'GUARD' : graze ? 'GRAZE' : countered ? 'COUNTER!' : 'CLEAN');
@@ -1171,16 +1242,19 @@ function resolveHit(att, def, contact) {
   hitStop = Math.max(hitStop, guarded || contact.zone === 'arm' ? HIT_STOP.guard : !clean ? HIT_STOP.light : mv.heavy || countered ? HIT_STOP.heavy : HIT_STOP.clean);
   if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def), clean ? 'ko' : 'tko'); // ~1-1.6 m/s: the legs go, they don't fly
   if (clean && def.exhausted) return knockDown(def, att);
-  if (finishing) { trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) }); return; } // it takes the hit and finishes its own
+  // The reaction: none for an unguarded arm hit, which is absorbed without a flinch.
+  const reaction = guarded ? HITS.guard : graze ? GRAZED
+    : contact.zone === 'head' ? (mv.heavy || countered ? HITS.headHeavy : HITS.headLight)
+    : contact.zone === 'body' ? HITS.body : contact.zone === 'leg' ? HITS.leg : null;
+  if (finishing) { // it takes the hit and finishes its own strike first; the reaction plays when that has landed (checkStrike)
+    trace('trade', { fighter: slot(def), moveId: def.moveId, by: slot(att) });
+    def.pendingHit = reaction;
+    return;
+  }
   if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
   def.dodge = null;
-  if (guarded) setMove(def, HITS.guard);
-  else if (graze) setMove(def, GRAZED);
-  else if (contact.zone === 'head') setMove(def, mv.heavy || countered ? HITS.headHeavy : HITS.headLight);
-  else if (contact.zone === 'body') setMove(def, HITS.body);
-  else if (contact.zone === 'leg') setMove(def, HITS.leg);
+  if (reaction) setMove(def, reaction);
   const alt = hitVariety(def, mv, contact, guarded || graze || !clean); if (alt) setMove(def, alt); // variety: another reaction clip for the same hit
-  // An unguarded arm hit is absorbed without a flinch.
 }
 
 // Hit variety: a clean hit on a new situation plays another reaction clip, never one of HITS. A reaction keeps the
@@ -1227,7 +1301,7 @@ function knockDown(f, by) {
 // that pose (the clips are frozen at their last frame) and let the two fight for it: see GROUND.
 function beginGround(top, bottom) {
   if (top.ko || bottom.ko || over || resting()) return standFrom(top, STAND_UP, 1.3);
-  const G = { top, bottom, c: GROUND.start, t: 0, bursts: 0, rate: { top: 3.5 + Math.random() * 2, bottom: 3 + Math.random() * 2.4 } };
+  const G = { top, bottom, c: GROUND.start, t: 0, bursts: 0, rate: { top: GROUND.cpuTop[0] + Math.random() * GROUND.cpuTop[1], bottom: GROUND.cpuBottom[0] + Math.random() * GROUND.cpuBottom[1] } };
   top.ground = bottom.ground = G;
   for (const f of [top, bottom]) { f.move.dur = Infinity; f.whiff = 0; f.actions[f.move.anim].timeScale = 0; }
   // A bell (or anything else that ends the move) stands each one up on their own.
@@ -1372,8 +1446,9 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
   if (busy(att) || def.ko || def.move?.immune || def.down) return;
   const range = Math.hypot(def.root.position.x - att.root.position.x, def.root.position.z - att.root.position.z);
   if (range > TD_RANGE) { if (att === fighters[0]) flash('TOO FAR'); return; }
-  if (!ready(att, 'takedown')) return denied(att, 'takedown');
+  if (!ready(att, 'takedown') || att.exhausted || att.stamina <= COST.takedown) return denied(att, 'takedown'); // COOLDOWN or LOW STAMINA on screen
   const finishes = Math.random() < takedownChance(att, def);
+  const slamDmg = TD_DAMAGE * massFactor(att, def) * (0.6 + 0.4 * Math.min(1, Math.max(0, att.stamina - TD_SLAM_COST) / 100)); // tiredness as it was read when the shot cost 16, so the slam hits exactly as hard as before the cost rise
   if (!spend(att, COST.takedown)) return denied(att, 'takedown');
   useCooldown(att, 'takedown');
   // The shot starts where the clip's hips separation matches the real range, so the pair only closes what is left.
@@ -1403,7 +1478,7 @@ function attemptTakedown(att, def, pairKey = TD_DEFAULT) {
     });
     setMove(def, {
       anim: pair.vic, speed: TD_SPEED, dur: length + 0.7, locked: true, immune: true, slam: impact, paired: true,
-      dmg: TD_DAMAGE * massFactor(att, def) * fatigue(att), attacker: att, onEnd: f => standFrom(f, GET_UP),
+      dmg: slamDmg, attacker: att, onEnd: f => standFrom(f, GET_UP),
     });
     tally('takedowns', att);
   } else {
@@ -1444,7 +1519,7 @@ function shovedOff(f, by) {
   f.pair = { from: f.root.position.clone(), to: fence(f.root.position.clone().addScaledVector(away, 0.45), 0.1), yaw: f.root.rotation.y, t: 0, dur: 0.35, release: true };
   setMove(f, STUFFED, 0);
   f.poseBlend = { from, t: 0, dur: POSE_BLEND * 0.6 };
-  f.stamina = Math.max(0, f.stamina - 6);
+  f.stamina = Math.max(0, f.stamina - TD_STUFFED);
 }
 
 // After a root-motion clip, move the fighter's root to where the body ended up, then cut to the next clip.
@@ -1491,7 +1566,7 @@ const _stopC1 = V(), _stopC2 = V(), _stopA = V(), _stopB = V(), _stopS = V();
 // what landed, only where the limb is drawn.
 const PUSH_LIMBS = ['LeftHand', 'RightHand', 'LeftFoot', 'RightFoot'];
 function pushLimbs(f, o) {
-  if (!CONTACT.limbs || f.ragdoll || o.ragdoll) return;
+  if (!CONTACT.limbs || f.ragdoll || o.ragdoll || f.ground || o.ground) return; // the ground game has its own contact (arena)
   let moved = false;
   f.obj.updateMatrixWorld(true);
   for (const limb of PUSH_LIMBS) {
@@ -1518,7 +1593,7 @@ function pushLimbs(f, o) {
 // fence) is bent back inside with the same IK chains, instead of the whole fighter being slid. Roots are not touched.
 const _fence = { x: 0, z: 0 }, _fenceP = V();
 function pushFence(f) {
-  if (!CONTACT.cage || f.ragdoll) return;
+  if (!CONTACT.cage || f.ragdoll || f.ground) return;
   let moved = false;
   for (const limb of PUSH_LIMBS) {
     if (f.move?.limb === limb && (!f.hitDone || f.pin?.move === f.move)) continue;
@@ -1573,7 +1648,7 @@ function recordInertia(f, dt) {
   f.inertLast2 = f.inertLast; f.inertLast = rec; f.inertDt = dt;
 }
 function startInertia(f, name) {
-  if (!CONTACT.inertia || !f.inertLast || f.ragdoll || f.intro) return;
+  if (!CONTACT.inertia || !f.inertLast || f.ragdoll || f.intro || over) return; // once the fight is decided the winner's pose is fitted to the fallen body (knockdown test)
   const from = { q: {}, hips: f.inertLast.hips.clone(), vq: {}, vh: V() };
   const dt = f.inertDt || 1 / 60, prev = f.inertLast2;
   for (const n of inertNames(f)) {
@@ -1622,7 +1697,7 @@ function applyInertia(f, dt) {
   f.bones.Hips.updateMatrixWorld(true);
 }
 function limitPops(f) {
-  if (!CONTACT.pops || f.ragdoll || f.intro || (f.ko && f.koFall)) { f.popPrev = null; return; }
+  if (!CONTACT.pops || f.ragdoll || f.intro || f.ground || (f.ko && f.koFall) || f.move?.limb) { f.popPrev = null; return; } // a strike in flight keeps its arm: the reach tests (tools/tests/strike-reach) judge where it ends
   const prev = f.popPrev, key = `${f.current}|${f.moveId}`;
   f.popAge = prev && f.popKey === key ? f.popAge + 1 : 0; f.popKey = key;
   const floor = POP.tight && f.popAge < POP.frames && !f.move?.limb ? POP.deg : POP.hard;
@@ -1643,7 +1718,7 @@ function limitPops(f) {
 // across the chest, an uppercut's hand through the ribs) is brought out to the skin by the hand's IK chain, with the radii scaled
 // by bulk like the hurtboxes (a heavy chest is thicker). A strike in flight keeps its arm: its timing was tuned to its clip.
 function pushSelf(f) {
-  if (!CONTACT.self || f.ragdoll || f.down || f.ground) return;
+  if (!CONTACT.self || f.ragdoll || f.down || f.ground || opponentOf(f).ground) return;
   let moved = false;
   for (const limb of ['LeftHand', 'RightHand']) {
     if (f.move?.limb && (!f.hitDone || f.pin?.move === f.move)) continue;
@@ -1801,7 +1876,8 @@ function cpuThink(cpu, you, dt) {
     return;
   }
   // Shoots mostly when you're tired, like a real wrestler waiting for the gas tank to empty.
-  if (d < CPU_TD_RANGE && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
+  // (Only when it can pay and is off cooldown: otherwise it gets on with striking instead of wasting the think.)
+  if (d < CPU_TD_RANGE && ready(cpu, 'takedown') && !cpu.exhausted && cpu.stamina > COST.takedown && Math.random() < 0.04 + 0.3 * (1 - you.stamina / you.staminaCap)) { attemptTakedown(cpu, you); return; }
   // Weighted like real MMA striking: mostly jabs and head punches, then leg kicks, body work, and the
   // occasional big kick. Elbows, knees and the short punches only during a clinch.
   const options = clinching ? CPU_CLINCH_MOVES : CPU_OPEN_MOVES;
@@ -1832,6 +1908,7 @@ function turnTowards(f, yaw, dt) {
 }
 
 function updateFighter(f, opp, dt, input) {
+  f.shorts?.tick(dt); // game time for the weighted hem (slow motion slows its swing, hit-stop holds it)
   if (f.koFall && !f.ragdoll && f.t >= KO_FALL.handoff) handToRagdoll(f);
   if (f.ragdoll) { f.ragdoll.step(dt); return; }
   if (!f.move && !f.down && !f.intro) f.standHips = Math.max(f.standHips ?? 0, f.bones.Hips.getWorldPosition(V()).y - f.root.position.y); // stance hip height
@@ -1955,7 +2032,10 @@ function updateFighter(f, opp, dt, input) {
   } else if (r0 <= LIMIT - FENCE_ZONE) { f.fenceSide = 0; }
   f.root.position.add(moved);
   if (f.knock) { f.root.position.addScaledVector(f.knock, dt); f.knock.multiplyScalar(Math.exp(-KNOCK_DECAY * dt)); }
+  const carry = f.koFall?.carry; // the knockout shot drags the body on; whatever speed is left goes to the ragdoll
+  if (carry) { f.root.position.addScaledVector(carry, (1 - Math.exp(-KO_FALL.carry * dt)) / KO_FALL.carry); carry.multiplyScalar(Math.exp(-KO_FALL.carry * dt)); }
   f.vel.copy(moved).divideScalar(Math.max(dt, 1e-4));
+  f.velAvg.lerp(f.vel, 1 - Math.exp(-dt / VEL_AVG));
   keepInside(f.root.position, FENCE, ROOT_MARGIN);
   // The feet reach past the root (a back step plants ~0.4 m behind) and the head leans: push the whole fighter
   // along the flat if a foot crosses, or the head goes more than HEAD_LEAN past the fence.
@@ -1980,20 +2060,90 @@ function bodyInside(points) {
   return { x: sx, z: sz };
 }
 
-// During a takedown the hips travel with the clip (root motion), so the root clamp above cannot see them. Here the
-// pair is kept inside as one body: whatever the hips, feet or head of either fighter would take past the fence is
-// taken off both roots, so the travel stops at the flat, the victim ends lying against the fence, and the two stay
-// lined up. Nothing is moved when the pair has room.
-function pairFence(a, b) {
-  if (!(a.move?.paired && b.move?.paired && a.pair && b.pair)) return;
-  const points = [];
-  for (const f of [a, b]) points.push([f, 'Hips', HIP_MARGIN], [f, 'LeftFoot', GRAPPLE_FOOT_MARGIN], [f, 'RightFoot', GRAPPLE_FOOT_MARGIN], [f, 'Head', -HEAD_LEAN]);
-  const { x, z } = bodyInside(points);
-  if (x === 0 && z === 0) return;
-  for (const f of [a, b]) {
-    f.root.position.x += x; f.root.position.z += z;
-    for (const key of ['from', 'to']) { f.pair[key].x += x; f.pair[key].z += z; }
+// A knocked down or knocked out fighter plays a lying clip whose body reaches a metre or more from the root (the head
+// falls back past the fence at the cage). Whatever bone would go through the fence is taken back by moving the whole
+// fighter along the flat (the fall slides along the fence instead of through it); nothing moves when there is room.
+// Runs after the pose each frame, so it sees the bones as they are drawn. The ragdoll collides with the fence itself.
+const LYING_BONES = ['Hips', 'Spine2', 'Head', 'HeadTop_End', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
+const LYING_MARGIN = 0.08; // a bone keeps its own thickness off the fence line
+function keepLyingInside(f) {
+  if (f.ragdoll || f.pair || f.ground || f.poseBlend || !(f.koFall || f.ko || f.down)) return; // (a takedown, the ground game and a pose blend place the body themselves)
+  f.root.updateMatrixWorld(true);
+  let sx = 0, sz = 0;
+  for (const name of LYING_BONES) {
+    const bone = f.bones[name];
+    if (!bone) continue;
+    const p = bone.getWorldPosition(V());
+    _pt.x = p.x + sx; _pt.z = p.z + sz;
+    keepInCage(_pt, FENCE, LYING_MARGIN, _mv);
+    sx += _mv.x; sz += _mv.z;
   }
+  if (sx === 0 && sz === 0) return;
+  f.root.position.x += sx; f.root.position.z += sz;
+  f.root.updateMatrixWorld(true);
+}
+
+// The winner of a knockout gives way to the falling body instead of standing in it: whatever part of his (hips, chest,
+// head, feet) the body overlaps pushes him away from it (slides, rate limited), never past the fence.
+const YIELD_BONES = [['Hips', 0.26], ['Spine2', 0.22], ['Head', 0.14], ['LeftFoot', 0.13], ['RightFoot', 0.13]];
+function yieldToBody(f, loser, dt) {
+  if (!loser.ragdoll || f.ko || f.down || f.ragdoll) return;
+  let mx = 0, mz = 0, deepest = 0;
+  for (const [name, radius] of YIELD_BONES) {
+    const at = f.bones[name].getWorldPosition(V());
+    for (const q of Object.values(loser.ragdoll.p)) {
+      if (q.pos.y > FLOOR + 1.9) continue;
+      const dx = at.x - q.pos.x, dz = at.z - q.pos.z, d = Math.hypot(dx, dz), over = radius + q.r - d;
+      if (over <= deepest || d <= 1e-6) continue;
+      deepest = over;
+      // A bone right on top of a point (a winner's foot in the win pose over the fallen body's foot) has no usable direction
+      // from that point: push away from the fallen body's hips instead, or the pushes flip toward and away from the body.
+      let ux = dx / d, uz = dz / d;
+      const hips = loser.ragdoll.p.Hips;
+      if (d < 0.05 && hips) { const hx = at.x - hips.pos.x, hz = at.z - hips.pos.z, hd = Math.hypot(hx, hz); if (hd > 1e-6) { ux = hx / hd; uz = hz / hd; } }
+      mx = ux * over; mz = uz * over;
+    }
+  }
+  if (deepest < 1e-6) return;
+  const k = Math.min(1, KO_FALL.shove * dt / deepest);
+  f.root.position.x += mx * k; f.root.position.z += mz * k;
+  keepInside(f.root.position, FENCE, ROOT_MARGIN);
+}
+
+// During a takedown the hips travel with the clip (root motion), so the root clamp above cannot see them. Here the
+// pair is kept inside as one body: whatever the hips, feet, head or hands of either fighter would take past the fence is
+// taken off both roots (the same keepInCage clamp as a knockdown, flats and padded posts), so the travel stops at the
+// flat, the victim ends lying against the fence, and the two stay lined up. The stand-up and the get-up that follow
+// (a locked clip the root clamp skips) are kept inside the same way, each fighter on his own. It runs after the pose is
+// final (the hand IK, the ground hold's heave and the ground and pound move bones after the clip); the victim lies head
+// toward the fence. The hips and feet stay inside; the head and the hands may lean GRAPPLE_LEAN over the line.
+// Nothing moves when there is room.
+const GRAPPLE_LEAN = 0.05;
+const GRAPPLE_BONES = [['Hips', HIP_MARGIN], ['LeftFoot', GRAPPLE_FOOT_MARGIN], ['RightFoot', GRAPPLE_FOOT_MARGIN], ['LeftToeBase', 0], ['RightToeBase', 0],
+  ...['Head', 'HeadTop_End', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand'].map(name => [name, -GRAPPLE_LEAN])];
+function slideInside(group) {
+  let sx = 0, sz = 0;
+  for (let pass = 0; pass < 2; pass++) { // (the second pass settles what the first one's later bones moved at a post)
+    for (const f of group) {
+      for (const [name, margin] of GRAPPLE_BONES) {
+        const p = f.bones[name].getWorldPosition(V());
+        _pt.x = p.x + sx; _pt.z = p.z + sz;
+        keepInCage(_pt, FENCE, margin, _mv);
+        sx += _mv.x; sz += _mv.z;
+      }
+    }
+  }
+  if (sx === 0 && sz === 0) return;
+  for (const f of group) {
+    f.root.position.x += sx; f.root.position.z += sz;
+    for (const key of ['from', 'to']) if (f.pair) { f.pair[key].x += sx; f.pair[key].z += sz; }
+    if (f.poseBlend) { f.poseBlend.from.hips.x += sx; f.poseBlend.from.hips.z += sz; } // the blend starts from where the hips were
+    f.root.updateMatrixWorld(true);
+  }
+}
+function pairFence(a, b) {
+  if (a.move?.paired && b.move?.paired && a.pair && b.pair) return slideInside([a, b]);
+  for (const f of [a, b]) if (f.move?.upright && !f.ko && !f.ragdoll) slideInside([f]);
 }
 
 function travelAt(tr, t) {
@@ -2051,9 +2201,12 @@ function bodyMotion(f, opp, dt, forward) {
   const fade = (value, on) => THREE.MathUtils.clamp(value + (on ? dt : -dt) * 5, 0, 1);
   const free = !mv?.locked && !f.ko;
   // A knockout eases out of the stance instead of popping (the knockout clip fades in over the same time).
-  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb) : f.koFall ? fade(f.squareWeight, false) : 0;
+  // The winner's celebration is the win clip as authored: the fight stance's squared chest, guard hands and elbow tuck
+  // are for fighting, and over a victory pose they drive the gloves back into the face and the arms through the chest.
+  const celebrating = over && f.won && !mv;
+  f.squareWeight = free ? fade(f.squareWeight, !mv?.limb && !celebrating) : f.koFall ? fade(f.squareWeight, false) : 0;
   // Footwork clips step along the clip's own forward, so the hips stay in the clip's stance while stepping.
-  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion) : 0;
+  f.hipSquare = free ? fade(f.hipSquare, !mv?.limb && !f.locomotion && !celebrating) : 0;
   if (f.koFall) {
     // The knockout clips start squarer than the fight stance and turn as they fall (a long way): start the clip
     // from the hips' facing at the knockout, keep only part of its turn, and turn with the blow.
@@ -2179,7 +2332,7 @@ function startSprawl(def, att, kind) {
 function startStuffed(att, def) {
   const away = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
   startDefence(att, def, 'stuffed', { anim: 'hitBody', dur: DEFENCE.stuffed, onEnd: resetStance }, away, true);
-  att.stamina = Math.max(0, att.stamina - 6);
+  att.stamina = Math.max(0, att.stamina - TD_STUFFED);
 }
 // Converts a shot in progress into the defended exchange now; false when there is no shot to defend. With the switch off it is the
 // old cut (shovedOff and defends), kept so the two can be compared.
@@ -2498,7 +2651,14 @@ function applyLimbs(f, opp, dt) {
       if (punch && mv.target === 'head') target.y += AIM.up;
       // Leg kicks keep tracking: the target leg barely moves unless it's lifted to check, and then
       // the kick should land on that shin rather than whiff.
-      if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') f.aimPoint = target;
+      if (f.t >= mv.hit - AIM_COMMIT && mv.target !== 'leg') { f.aimPoint = target; f.aimRoot = opp.root.position.clone(); }
+    } else if (punch && f.aimRoot) {
+      // The aim is where the head was when it committed, but a target that has walked backward since (its feet, not a slip or a
+      // lean of the body) is followed: the punch goes to where the head has got to along the line, so a retreating step does not
+      // make it miss. A slip, a duck or a pull back moves the bones, not the root, and still beats it.
+      const line = V().subVectors(opp.root.position, f.root.position).setY(0).normalize();
+      const back = V().subVectors(opp.root.position, f.aimRoot).setY(0).dot(line);
+      if (back > 0) target = target.clone().addScaledVector(line, back);
     }
     const chain = HAND_CHAINS[mv.limb] ?? FOOT_CHAINS[mv.limb] ?? ELBOW_CHAINS[mv.limb]; // knees: the clip drives them
     if (fist) fistIK(f, mv.limb, chain.map(n => B[n]), target, w);
@@ -2567,13 +2727,54 @@ function applyLimbs(f, opp, dt) {
     // across the body, a little in each segment, and the head stays on the victim.
     const side = V().crossVectors(UP, V().subVectors(f.ground.bottom.bones.Hips.getWorldPosition(V()), B.Hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize()).normalize();
     for (const [n, a] of [['Spine', 0.16], ['Spine1', 0.2], ['Spine2', 0.2]]) rotateWorld(B[n], qTmp.setFromAxisAngle(side, a * w));
-    const i = Math.min(GNP.punches - 1, Math.floor(burst.t / GNP.every)), p = (burst.t - i * GNP.every) / GNP.every;
-    const s = i % 2 ? 'Left' : 'Right';
-    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), shoulder = B[`${s}Arm`].getWorldPosition(V());
-    const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(V().subVectors(shoulder, head).setY(0).normalize(), 0.1);
-    const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, 1);
-    twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], cock.lerp(head, reach), w, UP);
+    // Each hand has its own weight and path, so no fist ever jumps: it eases in to the cocked fist before its first punch, stays
+    // cocked between its punches while the other hand throws, and eases out after its last one. The fist rides a shell about the
+    // shoulder (see sweepFist), never cutting through it, where the arm has no steady direction to fold along.
+    const head = f.ground.bottom.bones.Head.getWorldPosition(V()), chest = V().addVectors(B.LeftArm.getWorldPosition(V()), B.RightArm.getWorldPosition(V())).multiplyScalar(0.5);
+    const back = V().subVectors(chest, head).setY(0).normalize();
+    for (const s of ['Right', 'Left']) {
+      const mine = []; for (let n = s === 'Left' ? 1 : 0; n < GNP.punches; n += 2) mine.push(n);
+      const first = mine[0], final = mine[mine.length - 1];
+      const i = mine.find(n => burst.t < GNP.every * (n + GNP.pull)) ?? final, u = burst.t / GNP.every - i;
+      // A hand eases in before its first punch (the first hand to go has no time, and starts from the held pose), and eases out from the landing of its last.
+      const from = GNP.every * (first - GNP.lead), landed = GNP.every * (final + GNP.land);
+      const wh = (from < 0 ? 1 : smoothstep(burst.t, from, from + GNP.ease)) * (1 - smoothstep(burst.t, landed, Math.min(landed + GNP.out, whole)));
+      if (wh <= 0) continue;
+      const p = THREE.MathUtils.clamp(u, 0, GNP.pull), shoulder = B[`${s}Arm`].getWorldPosition(V()), elbow = B[`${s}ForeArm`].getWorldPosition(V()), hand = B[`${s}Hand`].getWorldPosition(V());
+      const out = V().subVectors(shoulder, chest).setY(0).normalize(), arm = shoulder.distanceTo(elbow) + elbow.distanceTo(hand);
+      const cock = shoulder.clone().addScaledVector(UP, GNP.cock).addScaledVector(out, GNP.cockOut).addScaledVector(back, 0.1);
+      const reach = p < GNP.land ? smoothstep(p, 0, GNP.land) : 1 - smoothstep(p, GNP.land, GNP.pull);
+      // The fist's weight blends where it is held with where it is going, not the two arm poses, so the arm follows one smooth path.
+      const aim = sweepFist(shoulder, hand, sweepFist(shoulder, from < 0 && i === first && p < GNP.land ? hand : cock, head, reach, arm), wh, arm);
+      // The elbow keeps the way it points from one frame to the next (a fixed direction goes through a point where the arm
+      // lines up with it and the elbow whips round), eases toward out and back while the fist is away and back to the held
+      // pose's bend as it returns. The bend is the elbow's offset from the line shoulder to hand: a few centimetres in the held pose.
+      const keep = (burst.elbow ??= {}), axis0 = V().subVectors(hand, shoulder).normalize(), held = V().subVectors(elbow, shoulder);
+      held.addScaledVector(axis0, -held.dot(axis0));
+      twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], aim, 1, UP, keep[s] ?? held, smoothstep(wh, 0, 0.3));
+      const along = V().subVectors(B[`${s}Hand`].getWorldPosition(V()), shoulder).normalize(), bend = V().subVectors(B[`${s}ForeArm`].getWorldPosition(V()), shoulder);
+      bend.addScaledVector(along, -bend.dot(along));
+      if (bend.lengthSq() > 1e-8 && held.lengthSq() > 1e-8) {
+        const want = out.addScaledVector(back, 0.5).normalize().lerp(held.applyQuaternion(qTmp.setFromUnitVectors(axis0, along)).normalize(), 1 - smoothstep(wh, 0, 1));
+        want.addScaledVector(along, -want.dot(along));
+        keep[s] = want.lengthSq() > 1e-8 ? bend.normalize().lerp(want.normalize(), 1 - Math.exp(-GNP.settle * dt)).normalize() : bend.normalize();
+      }
+    }
   }
+}
+
+// Where a fist is `k` of the way from the point `from` to the point `to`: the direction from the shoulder turns the short
+// way between the two and the distance runs between theirs, held a little under the arm's length in the middle so the elbow
+// bends a touch. A straight line between them passes close beside the shoulder, and a two-bone arm reaching a point that
+// close has no steady elbow plane, so it twisted through half a turn in a frame (a hand jumping 0.8 m). The two must not be
+// opposite sides of the shoulder either (the short way is then not defined): the cocked fist is up and out, never over the
+// hip the held hand rests by.
+function sweepFist(shoulder, from, to, k, arm) {
+  const a = V().subVectors(from, shoulder), b = V().subVectors(to, shoulder);
+  const r = THREE.MathUtils.lerp(a.length(), b.length(), k);
+  a.normalize(); b.normalize();
+  const dir = a.applyQuaternion(new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(a, b), k));
+  return shoulder.clone().addScaledVector(dir, Math.min(r, arm * (1 - GNP.bend * Math.sin(Math.PI * k))));
 }
 
 // ---------- Broadcast camera ----------
@@ -2665,7 +2866,10 @@ function broadcastCamera(you, cpu, dt, grappling) {
   // Zoom with the lens to fit both fighters plus the style's margin (wider for knockdowns, never stuck there).
   const dist = camera.position.distanceTo(look);
   const width = spread + CAMERA_STYLES[cameraStyle] + (someoneDown ? 1.2 : 0);
-  const fitWidth = 2 * Math.atan(width / 2 / dist / camera.aspect);
+  // A page with no size yet (a tab that is not showing) leaves the aspect 0 / 0 = NaN, and the lens is smoothed from this
+  // frame on: one NaN would stay in it, and the picture black, for the whole fight.
+  const aspect = camera.aspect > 0 && Number.isFinite(camera.aspect) ? camera.aspect : 16 / 9;
+  const fitWidth = 2 * Math.atan(width / 2 / dist / aspect);
   const fitHeight = 2 * Math.atan(1.3 / dist);
   const fit = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.max(fitWidth, fitHeight)) * FOV_WIDEN, 12, 75);
   camFov = camSnap ? fit : THREE.MathUtils.lerp(camFov, fit, 1 - Math.exp(-dt * CAM.zoomRate));
@@ -2951,6 +3155,7 @@ function measureContacts(f) {
   }
 }
 function walkIn(f, opp, dt) {
+  f.shorts?.tick(dt);
   const w = f.intro, step = w.plan[w.i];
   w.t += dt;
   f.breath = (f.breath ?? 0) + dt * (0.28 + 0.12 * (w.moving ?? 0));
@@ -3026,7 +3231,7 @@ function walkInCamera(f, dt) {
 // ends the CPU backs off and the barrier eases the bodies apart.
 // A knee, an elbow or an uppercut is close work (it steps in): while one is being thrown the barrier gives the clinch
 // gap, so it does not push back against the step-in lunge.
-const closeWork = f => !!f.move?.stepIn;
+const closeWork = f => (f.move?.stepIn ?? 0) >= STEP_IN || (!!f.move && f.lunging); // the long step of knees, elbows and uppercuts, or a punch that has to step in to reach
 function updateClinch(you, cpu, dt) {
   const was = simTime < clinchUntil;
   const d = you.root.position.distanceTo(cpu.root.position);
@@ -3061,8 +3266,8 @@ function simulate(dt) {
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
     updateFighter(cpu, you, dt, false);
+    for (const f of fighters) yieldToBody(f, opponentOf(f), dt);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
-    if (!walking) pairFence(you, cpu);
     stepHead(you, cpu, dt); stepHead(cpu, you, dt);
     applyPosture(cpu, you, dt);
     if (!walking) applyPosture(you, cpu, dt);
@@ -3073,6 +3278,8 @@ function simulate(dt) {
     recordInertia(you, dt); recordInertia(cpu, dt);
     poseBody(you);
     poseBody(cpu);
+    for (const f of fighters) keepLyingInside(f);
+    if (!walking) pairFence(you, cpu);
     if (!ALIVE.autoDefend) { applyHead(you, true); applyHead(cpu, true); }
     for (const f of fighters) if (f.koFall && !f.ragdoll) trackFall(f, dt);
     if (!resting() && !decided) { checkStrike(you, cpu); checkStrike(cpu, you); } // nothing lands after the bell
@@ -3363,6 +3570,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const downed = fighters.find(f => f.down);
       const grounded = fighters.find(f => f.ground)?.ground;
       const hipsXZ = f => { const h = f.bones.Hips.getWorldPosition(V()); return { x: h.x, z: h.z }; };
+      const wristsOf = f => { const [l, r] = [f.bones.LeftHand, f.bones.RightHand].map(b => b.getWorldPosition(V())); return { left: { x: l.x, y: l.y, z: l.z }, right: { x: r.x, y: r.y, z: r.z } }; };
       const winner = fighters.find(f => f.won);
       return {
         walkIn: !!fighters[0]?.intro,
@@ -3376,6 +3584,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
           name: picks[i].name ?? (i ? 'CPU' : 'You'), label: picks[i].body ?? 'Fighter', height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
           ...hipsXZ(f), down: !!f.down || f.ko, // the hips' mat position (m: x, z) and on the canvas, for the referee
+          ...(f.won && (phase === 'ko' || phase === 'over') ? { wrists: wristsOf(f) } : {}), // the winner's wrists, for the referee to hold
         })),
       };
     },

@@ -128,8 +128,9 @@ test('close range kicks, knees and elbows land at the smallest gap the fighters 
   for (const name of ['knee', 'leadKnee', 'leadElbow', 'rearElbow']) assert.equal(outcome(name, 0.9), 'CLEAN', `${name} at 0.9 m`);
   // and the step has a limit: nothing lands from across the cage
   for (const name of ['knee', 'leadKnee', 'leadElbow', 'rearElbow']) assert.equal(outcome(name, 1.5), 'MISS', `${name} at 1.5 m`);
-  // a punch is not given a step
-  assert.equal(outcome('jab', 1.25), 'MISS');
+  // a punch carries a small step of its own (STEP_PUNCH): it lands a little past its plain reach, not from across the cage
+  assert.ok(['CLEAN', 'GRAZE'].includes(outcome('jab', 1.25)), `a jab at 1.25 m: ${hooks.lastOutcome()}`);
+  assert.equal(outcome('jab', 1.5), 'MISS', 'a jab at 1.5 m');
 });
 
 test('crosses, uppercuts and hooks at close range are clean, not grazes', () => {
@@ -183,7 +184,8 @@ test('the words on screen: MISS, GUARD, GRAZE, CLEAN and COUNTER! are sent as ca
   assert.deepEqual(callouts(run('jab', { range: 0.7 })), ['CLEAN']);
   assert.deepEqual(callouts(run('jab', { range: 0.7, practice: 'block' })), ['GUARD']);
   let graze = null;
-  for (let range = 0.9; range <= 1.1 && !graze; range += 0.01) { const c = callouts(run('jab', { range })); if (c[0] === 'GRAZE') graze = range; }
+  // the step carries a jab out to about 1.2 m before it only grazes
+  for (let range = 0.9; range <= 1.4 && !graze; range += 0.01) { const c = callouts(run('jab', { range })); if (c[0] === 'GRAZE') graze = range; }
   assert.ok(graze, 'a jab at the end of its reach grazes');
   // the counter: hold X and press a punch key in the opponent's wind-up; the return shot lands as COUNTER!
   const counter = run('jab', { range: 1.0, hold: ['KeyX'], seconds: 2, before: () => { hooks.startMove(cpu, 'hook'); lab.run(0.05); } });

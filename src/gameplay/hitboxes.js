@@ -150,8 +150,11 @@ export function sweepStrike(from, to, radius, def, aimZone = null, trail = null,
   if (hits.length) {
     first = earliest(hits);
     if (aimZone && first.zone !== aimZone && first.zone !== 'arm') {
-      const aimed = hits.find(h => h.zone === aimZone && h.s - hits[0].s < GRAZE);
-      if (aimed) first = hits.filter(h => h.zone === aimZone).reduce((best, h) => (h.depth < best.depth ? h : best), aimed);
+      // Against an open body, whatever the fist brushed on the way does not take it off its target: a fist that climbs past the
+      // chest or shoulder into the face (a short fighter's jab at a tall one's head) is scored on the face wherever along the
+      // path it was touched. Against a guard only a hair earlier counts, so a punch onto a raised guard still lands on it.
+      const aimed = hits.filter(h => h.zone === aimZone);
+      if (aimed.length && (!def.blocking || aimed.some(h => h.s - hits[0].s < GRAZE))) first = aimed.reduce((best, h) => (h.depth < best.depth ? h : best), aimed[0]);
     }
   }
   if (limbHits.length && (!first || (first.zone !== aimZone && first.zone !== 'arm'))) return earliest(limbHits);
@@ -163,7 +166,7 @@ function contactOf(box, s, dist, r, from, c1, c2) {
   if (out.lengthSq() < 1e-8) out.subVectors(from, c2);
   return { box, zone: box.zone, s, depth: dist - r, point: c2.clone().addScaledVector(out.normalize(), r) };
 }
-const GRAZE = 0.25; // share of this frame's swing path
+const GRAZE = 0.25; // share of this frame's swing path: how much later than the first thing touched the aimed zone may be and still win over a guard
 
 // ---------- Debug view (H): wireframe capsules and striker spheres that track the bones ----------
 const ZONE_COLORS = { head: 0xff4040, body: 0xffa020, arm: 0x40a0ff, leg: 0x40ff80 };

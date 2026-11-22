@@ -24,7 +24,10 @@ export function setWorldQuaternion(bone, q) {
 
 // Bend upper→lower→end so `end` reaches `target`. Keeps the animation's bend plane;
 // `poleHint` (world direction the joint should point) is only used when the limb is straight.
-export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null) {
+// `elbow` (optional, a world direction) turns the whole limb about the line from the shoulder to the end so the bend
+// points that way: the animation's own bend plane carries no steady direction once the target swings far from where
+// the animation had the end, and the limb then twists half a turn in a frame. `elbowWeight` (0..1) is how far it turns.
+export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null, elbow = null, elbowWeight = 1) {
   if (weight <= 0.001) return;
   _qu.copy(upper.quaternion); _ql.copy(lower.quaternion);
   upper.getWorldPosition(A); lower.getWorldPosition(B); end.getWorldPosition(C);
@@ -41,6 +44,16 @@ export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null
   rotateWorld(lower, _d.setFromAxisAngle(axis.normalize(), wanted - current));
   end.getWorldPosition(C);
   rotateWorld(upper, _d.setFromUnitVectors(t1.subVectors(C, A).normalize(), t2.subVectors(target, A).normalize()));
+  if (elbow) {
+    lower.getWorldPosition(B); end.getWorldPosition(C);
+    t1.subVectors(C, A).normalize();
+    ab.subVectors(B, A); ab.addScaledVector(t1, -ab.dot(t1));
+    cb.copy(elbow); cb.addScaledVector(t1, -cb.dot(t1));
+    if (ab.lengthSq() > 1e-8 && cb.lengthSq() > 1e-8) {
+      axis.crossVectors(ab, cb);
+      rotateWorld(upper, _d.setFromAxisAngle(t1, Math.atan2(axis.dot(t1), ab.dot(cb)) * elbowWeight));
+    }
+  }
   if (weight < 1) {
     upper.quaternion.copy(_keep.copy(_qu).slerp(upper.quaternion, weight));
     lower.quaternion.copy(_keep.copy(_ql).slerp(lower.quaternion, weight));

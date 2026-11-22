@@ -1,0 +1,110 @@
+// The small helpers every screen in src/ui builds on, in one place so a new screen does not copy them again:
+//
+//   el(tag, className, text)       an element, with its class and its text (set as text, never as HTML)
+//   button(className, text)        a .cr-btn button that never submits a form
+//   channel()                      the listeners behind one on...(cb) method of a screen
+//   STATUS_WORDS                   what a connection strip calls each kind of service state
+//   setText / setHidden / setAttr / setData
+//                                  writers that touch the DOM only when the value really changes
+//   reducedMotion()                true when the player asked for less motion, in settings or in the system
+//
+// No state lives here, and nothing here touches the page until a helper is called, so any module can import it.
+
+/**
+ * A new element. `text` is set with textContent, so it is never read as markup; leave it out to add no text.
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElement}
+ */
+export function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * A button in the shared .cr-btn style, with `className` after it. It is type=button so it never submits a form
+ * around it; make a submit button with el() and set its type.
+ * @param {string} className  more classes, e.g. 'cr-btn-primary cr-gym-fight'
+ * @param {string} [text]
+ * @returns {HTMLButtonElement}
+ */
+export function button(className, text) {
+  const node = el('button', `cr-btn ${className}`, text);
+  node.type = 'button';
+  return node;
+}
+
+/**
+ * A set of listeners behind one on...(cb) method, which hands back the function that removes the listener again.
+ * emit() calls every listener that was there when it started, so a listener that removes itself (or another)
+ * does not make the next one skip its turn, and one added during an emit waits for the next.
+ * @returns {{ add(cb: Function): () => boolean, emit(...args: unknown[]): void, readonly size: number }}
+ */
+export function channel() {
+  const listeners = new Set();
+  return {
+    add(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    // A copy, so a listener that unsubscribes itself does not skip the next one.
+    emit(...args) {
+      for (const listener of [...listeners]) listener(...args);
+    },
+    // How many listeners there are now; a screen can tell whether anything is listening before it acts.
+    get size() {
+      return listeners.size;
+    },
+  };
+}
+
+// What a connection strip calls each kind of service state. The word is always shown next to the dot, so the
+// state never rests on colour alone.
+export const STATUS_WORDS = Object.freeze({
+  local: 'No server',
+  online: 'Online',
+  connecting: 'Connecting',
+  offline: 'Offline',
+  error: 'Not connected',
+});
+
+// Writers that touch the DOM only when the value really changes, so a render with nothing new costs a few
+// comparisons and no layout.
+export function setText(node, text) {
+  const value = text ?? '';
+  if (node.textContent !== value) node.textContent = value;
+}
+
+export function setHidden(node, hidden) {
+  if (node.hidden !== Boolean(hidden)) node.hidden = Boolean(hidden);
+}
+
+// null, undefined and false remove the attribute; anything else is written as text.
+export function setAttr(node, name, value) {
+  if (value === null || value === undefined || value === false) {
+    if (node.hasAttribute(name)) node.removeAttribute(name);
+  } else if (node.getAttribute(name) !== String(value)) {
+    node.setAttribute(name, String(value));
+  }
+}
+
+export function setData(node, name, value) {
+  if (node.dataset[name] !== value) node.dataset[name] = value;
+}
+
+/**
+ * True when motion should be cut: the Reduce motion setting says on (data-reduce-motion="true" on <html>), or it
+ * follows the system and the system asks for less motion. The setting says off wins over the system, as base.css does.
+ * Code that moves things from script (a camera drift, a count-up, a fade timer) asks this; CSS has the same rule in base.css.
+ * @returns {boolean}
+ */
+export function reducedMotion() {
+  const setting = globalThis.document?.documentElement?.dataset?.reduceMotion;
+  if (setting === 'true') return true;
+  if (setting === 'false') return false;
+  const query = globalThis.window?.matchMedia;
+  return typeof query === 'function' && Boolean(query.call(globalThis.window, '(prefers-reduced-motion: reduce)')?.matches);
+}

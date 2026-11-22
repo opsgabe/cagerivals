@@ -27,7 +27,7 @@ if (!url || !out) {
   let problems = 0;
   page.on('console', (m) => {
     const text = m.text();
-    if (text.startsWith('[arena]') || text.startsWith('[preview]')) console.log(text);
+    if (text.startsWith('[arena]') || text.startsWith('[preview]') || text.startsWith('[gym]')) console.log(text);
     else if (m.type() === 'error' || m.type() === 'warning') {
       problems++;
       console.log(`[${m.type()}] ${text.slice(0, 400)}`);
@@ -43,6 +43,10 @@ if (!url || !out) {
     await page.waitForFunction(() => document.documentElement.dataset.ready === 'true', null, { timeout: 300000 });
     if (!url.includes('/tools/preview/')) {
       await page.waitForFunction(() => document.documentElement.dataset.people === 'ready', null, { timeout: 300000 });
+      // On the gym, the 3D scene fades in behind a veil once the fighter is loaded; wait for it to lift.
+      if (await page.evaluate(() => Boolean(document.querySelector('.cr-gym:not([hidden])')))) {
+        await page.waitForFunction(() => document.querySelector('.cr-gym-veil') && !document.querySelector('.cr-gym-veil.is-on'), null, { timeout: 300000 });
+      }
       await page.waitForTimeout(1500);
     }
     await page.waitForTimeout(500);

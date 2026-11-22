@@ -1,0 +1,270 @@
+// The gym's 3D stage (src/shell/gym-stage.js) run against a stand-in renderer and composer: it makes its scene, loads
+// the real fighter from the real files, becomes active only once that fighter is built and compiled, dips between
+// scenes, puts the arena's scene, exposure and glow back, frees what it made one task after leaving, survives a
+// leave in the middle of a load, and can try again after a fighter that did not load. What the GPU does cannot be
+// checked here; the leak count on a real renderer is read with window.cageRivalsShell.gymMemory() (docs/UI-GYM-HUB.md 6.7).
+
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { installNodeEnv } from '../strike-harness/node-env.mjs';
+import { installFakeDom, restoreDom } from './fake-dom.mjs';
+
+installNodeEnv();
+const warn = console.warn;
+console.warn = (...args) => { if (!String(args[0]).startsWith('THREE.FBXLoader')) warn(...args); };
+const THREE = await import('three');
+const { roster } = await import('../../src/gameplay/fight-shell.js');
+let createGymStage;
+let root;
+before(async () => {
+  root = installFakeDom();
+  ({ createGymStage } = await import('../../src/shell/gym-stage.js'));
+});
+after(restoreDom);
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+async function until(check, what, ms = 60000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    await wait(20);
+  }
+}
+
+// A renderer that records what the stage asks of it and draws nothing.
+function stand() {
+  const listeners = {};
+  const canvas = {
+    clientWidth: 1366, clientHeight: 768, style: {},
+    addEventListener: (type, fn) => { (listeners[type] ??= new Set()).add(fn); },
+    removeEventListener: (type, fn) => { listeners[type]?.delete(fn); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1366, height: 768 }),
+  };
+  const calls = { compile: 0, setScene: [], setCamera: 0, active: [], fighter: [] };
+  const renderer = {
+    domElement: canvas,
+    toneMappingExposure: 1.0,
+    shadowMap: { enabled: false },
+    extensions: { has: () => false },
+    info: { memory: { geometries: 0, textures: 0 }, programs: [], render: { calls: 0, triangles: 0 }, autoReset: true, reset() {} },
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    compile() { calls.compile++; },
+    compileAsync() { calls.compile++; return Promise.resolve(); },
+  };
+  const arenaScene = new THREE.Scene();
+  const postFx = {
+    bloom: { strength: 0.5, radius: 0.5, threshold: 1.4 },
+    enabled: false,
+    setScene: (s) => calls.setScene.push(s),
+    setCamera() { calls.setCamera++; },
+    render() {},
+  };
+  const veilParent = document.createElement('div');
+  root.append(veilParent);
+  let look = roster.defaults[0];
+  const stage = createGymStage({
+    renderer, arenaScene, postFx, tier: { label: 'medium' }, roster, veilParent,
+    getLook: () => look,
+    layout: () => ({ top: 48, bottom: 70 }),
+    onFighter: (state) => calls.fighter.push(state),
+    onActive: (on) => calls.active.push(on),
+  });
+  return {
+    stage, renderer, postFx, arenaScene, calls, veilParent, listeners, setLook: (next) => { look = next; },
+    veilOn: () => veilParent.children[0].classList.contains('is-on'),
+  };
+}
+
+describe('the stage', () => {
+  test('before enter it is off, the veil is not covering anything and nothing is listening', () => {
+    const t = stand();
+    assert.equal(t.stage.phase, 'off');
+    assert.equal(t.stage.active, false);
+    assert.equal(t.veilOn(), false, 'a page that starts on the tour or a fight must not be covered');
+    assert.equal(Object.values(t.listeners).reduce((n, set) => n + set.size, 0), 0);
+  });
+
+  test('enter loads the fighter behind the veil and activates once it is built', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    assert.equal(t.stage.phase, 'loading');
+    assert.equal(t.veilOn(), true, 'the veil covers the arena while the gym loads');
+    assert.equal(t.stage.active, false, 'the arena keeps drawing while the gym loads');
+    assert.deepEqual(t.calls.fighter, [], 'the gym panel starts in "loading", so the first state is not announced again');
+    assert.ok(t.listeners.pointerdown.size === 1 && t.listeners.webglcontextlost.size === 1, 'listening to the canvas');
+    await until(() => t.stage.active, 'the stage to become active');
+    assert.equal(t.stage.phase, 'on');
+    assert.deepEqual(t.calls.fighter, ['ready']);
+    assert.deepEqual(t.calls.active, [true]);
+    assert.ok(t.calls.compile >= 1, 'shaders compiled before the first frame');
+    assert.equal(t.veilOn(), false, 'the veil lifts');
+    assert.equal(t.calls.setScene.at(-1), t.stage.scene, 'the composer draws the gym scene');
+    assert.equal(t.renderer.toneMappingExposure, 1.05, 'the gym exposure');
+    assert.deepEqual([t.postFx.bloom.strength, t.postFx.bloom.threshold], [0.55, 1.1]);
+    assert.ok(t.stage.scene.environment === t.arenaScene.environment, 'the arena\'s environment texture is shared');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a frame moves the fighter and the camera, and the camera looks at him from the pose', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const before = t.stage.debug();
+    assert.equal(before.clip, 'stance/Bouncing_Fight_Idle');
+    assert.equal(before.lights, 4, 'a medium gym has four lights');
+    t.stage.frame(1 / 60);
+    const cam = t.stage.camera;
+    assert.ok(Math.abs(Math.hypot(cam.position.x, cam.position.z) - 5) < 0.01, 'five metres away');
+    assert.ok(Math.abs(cam.position.y - 1) < 0.01);
+    assert.equal(cam.fov, 30);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('leave dips for 160 ms, then puts the arena\'s scene, exposure and glow back and frees the gym one task later', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const fighterGroup = t.stage.fighter.group;
+    t.stage.leave();
+    assert.equal(t.stage.phase, 'leaving');
+    assert.equal(t.stage.active, true, 'still drawn while the picture dips');
+    assert.equal(t.veilOn(), true);
+    await wait(250);
+    assert.equal(t.stage.phase, 'off');
+    assert.equal(t.stage.active, false);
+    assert.equal(t.calls.setScene.at(-1), t.arenaScene, 'the arena scene is back');
+    assert.equal(t.renderer.toneMappingExposure, 1.0, 'exposure as the arena had it');
+    assert.deepEqual([t.postFx.bloom.strength, t.postFx.bloom.radius, t.postFx.bloom.threshold], [0.5, 0.5, 1.4]);
+    assert.deepEqual(t.calls.active, [true, false]);
+    assert.equal(t.veilOn(), false, 'the veil fades out over the arena');
+    assert.equal(Object.values(t.listeners).reduce((n, set) => n + set.size, 0), 0, 'no listener left on the canvas');
+    await wait(20);
+    assert.equal(fighterGroup.parent, null, 'the fighter left its scene');
+    assert.equal(t.stage.scene, null);
+  });
+
+  test('entering again during the dip keeps the gym', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    t.stage.leave();
+    t.stage.enter();
+    await wait(300);
+    assert.equal(t.stage.phase, 'on');
+    assert.equal(t.veilOn(), false);
+    assert.deepEqual(t.calls.active, [true], 'never switched off');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('leaving in the middle of the load never activates, and what was built is freed', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    const scene = t.stage.scene;
+    t.stage.leave();
+    assert.equal(t.stage.phase, 'off');
+    await wait(5000);
+    assert.equal(t.stage.active, false);
+    assert.deepEqual(t.calls.active, []);
+    assert.equal(t.calls.setScene.filter((s) => s !== t.arenaScene).length, 0, 'the gym scene was never handed to the composer');
+    assert.ok(scene.children.length === 0, 'the abandoned scene was emptied');
+  });
+
+  test('ten enter and leave loops leave nothing running and one scene at a time', { timeout: 240000 }, async () => {
+    const t = stand();
+    for (let i = 0; i < 3; i++) {
+      t.stage.enter();
+      assert.equal(t.stage.phase, 'loading');
+      t.stage.leave();
+    }
+    for (let i = 0; i < 7; i++) {
+      t.stage.enter();
+      t.stage.leave();
+    }
+    await wait(300);
+    assert.equal(t.stage.phase, 'off');
+    assert.equal(t.stage.scene, null);
+    assert.deepEqual(t.calls.active, []);
+  });
+
+  test('a fighter that cannot be built is reported, FIGHT is not blocked, and Retry builds it', { timeout: 120000 }, async () => {
+    const t = stand();
+    const error = console.error;
+    console.error = () => {};
+    try {
+      t.setLook({ ...roster.defaults[0], weight: 'Nonsense' });
+      t.stage.enter();
+      await until(() => t.calls.fighter.includes('failed'), 'the failure');
+      assert.equal(t.stage.active, false);
+      assert.equal(t.stage.fighterState, 'failed');
+      t.setLook(roster.defaults[0]);
+      t.stage.retry();
+      assert.equal(t.stage.fighterState, 'loading');
+      assert.deepEqual(t.calls.fighter, ['failed', 'loading']);
+      await until(() => t.stage.active, 'the retry to work');
+      assert.equal(t.stage.fighterState, 'ready');
+    } finally {
+      console.error = error;
+    }
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('retry does nothing when the fighter did not fail', { timeout: 60000 }, async () => {
+    const t = stand();
+    t.stage.retry();
+    assert.deepEqual(t.calls.fighter, []);
+  });
+
+  test('the Taunt button plays a taunt once the gym is on, and the taunts rotate', { timeout: 120000 }, async () => {
+    const t = stand();
+    assert.equal(t.stage.taunt(), false, 'nothing to taunt with before the gym is on');
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    await until(() => t.stage.fighter.actionFor('stance/Standing_Taunt_Battlecry'), 'the taunt clips', 60000);
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      assert.equal(t.stage.taunt(), true);
+      seen.push(t.stage.fighter.clip);
+      assert.equal(t.stage.taunt(), false, 'a second press during a taunt is ignored');
+      for (let k = 0; k < 80; k++) t.stage.frame(0.05); // four seconds: the taunt ends, the plan takes over
+    }
+    assert.deepEqual(seen, ['stance/Taunt', 'stance/Standing_Fist_Pump', 'stance/Standing_Taunt_Chest_Thump', 'stance/Standing_Taunt_Battlecry']);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('a click on the fighter taunts, a click beside him does not', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    await until(() => t.stage.fighter.actionFor('stance/Taunt'), 'the taunt clip', 60000);
+    t.stage.frame(0.02);
+    const press = (x, y) => [...t.listeners.pointerdown].forEach((fn) => fn({ button: 0, target: t.renderer.domElement, clientX: x, clientY: y }));
+    press(30, 400);
+    assert.equal(t.stage.fighter.taunting, false, 'a click on the left wall');
+    press(683, 400);
+    assert.equal(t.stage.fighter.taunting, true, 'a click on the middle of the fighter');
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('the Shadows setting flips the room\'s light and compiles again', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    assert.equal(t.stage.debug().shadows, false);
+    const compiled = t.calls.compile;
+    t.renderer.shadowMap.enabled = true;
+    t.stage.preferencesChanged();
+    assert.equal(t.stage.debug().shadows, true);
+    assert.equal(t.stage.wantsShadow, true);
+    assert.ok(t.calls.compile > compiled);
+    t.stage.leave();
+    await wait(400);
+  });
+});

@@ -33,7 +33,7 @@
 //   result                          Rematch votes; both voted -> a new match id
 //                                   in 'loading' -> back to the top
 //     Back to lobby                 backToLobby(); the lobby
-//     Main menu / Leave match       leave(); home or the online hub
+//     Main menu / Leave match       leave(); the gym or the online hub
 //   (room match 'cancelled'/'failed', or the room back in the lobby)
 //                                   back to the lobby
 //   (room gone)                     the online hub, with a message
@@ -70,7 +70,7 @@ export function createOnlineMatch({
   pauseMenu,
   resultPanel,
   labelOf = (choice) => choice?.model ?? '',
-  // exit(landing, message): back to 'lobby', 'online' or 'home' from a match.
+  // exit(landing, message): back to 'lobby', 'online' or 'gym' from a match.
   // confirm({ title, message, confirmLabel }): resolves true or false.
   // leaveRoom(): leaves the room the way the lobby does; resolves when done.
   // loadingText: the HUD line while an online fight loads.
@@ -633,7 +633,7 @@ export function createOnlineMatch({
     } finally {
       asking = false;
     }
-    if (yes && match) await leaveMatch(fighting ? 'online' : 'home');
+    if (yes && match) await leaveMatch(fighting ? 'online' : 'gym');
   }
 
   return {

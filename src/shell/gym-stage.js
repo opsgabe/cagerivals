@@ -1,0 +1,375 @@
+// The gym's 3D side: a second THREE.Scene drawn by the page's own renderer and composer (spec D1, 6.1). It owns the
+// scene, the camera, the room and the fighter, the veil that hides the arena behind it while it loads, and the hooks
+// the render loop calls. It knows nothing about the gym's DOM panel: src/shell/gym-shell.js connects the two.
+//
+//   const stage = createGymStage({ renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout, onFighter, onActive });
+//   stage.enter();                     // the gym panel was shown: build the scene, load the fighter behind the veil
+//   stage.frame(dt);                   // each drawn frame while stage.active
+//   stage.leave();                     // the gym panel was hidden: dip, put the arena back, free the GPU resources
+//
+// `active` is true from the moment the scene is built, its shaders are compiled and the first fighter is in it, until the
+// dip that ends it is over. Until then the page keeps drawing the arena, so no frame compiles a gym shader.
+
+import * as THREE from 'three';
+import { createGymRoom, GYM_LIGHTING } from '../arena/gym/gym-room.js';
+import { createGymFighter } from '../arena/gym/gym-fighter.js';
+import {
+  GYM_FOV, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
+} from '../arena/gym/gym-camera.js';
+import { CLIPS } from '../arena/gym/idle-plan.js';
+import { el, reducedMotion } from '../ui/kit.js';
+
+const DIP_MS = 160; // between the gym and the arena the picture dips through the backdrop colour for this long
+const SLOW_MS = 6000; // a fighter not ready after this long gets the "still loading" line
+const BACKDROP = 0x0f1013;
+
+/**
+ * @typedef {'loading'|'slow'|'ready'|'failed'|'lost'} FighterState
+ */
+
+export function createGymStage({
+  renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout = () => ({}), onFighter = () => {}, onActive = () => {},
+}) {
+  const canvas = renderer.domElement;
+  const camera = new THREE.PerspectiveCamera(GYM_FOV, 1, 0.1, 40);
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const track = createPoseTrack('gym');
+
+  // The veil: the colour of the gym's backdrop with a soft silhouette, over the canvas while the gym loads and for the
+  // dip between scenes. It is made once and kept; CSS (gym.css) fades it.
+  const veil = el('div', 'cr-gym-veil'); // off until the gym is entered, so a page that starts on the tour or a fight is never covered
+  veil.setAttribute('aria-hidden', 'true');
+  const silhouette = el('div', 'cr-gym-silhouette');
+  for (const part of ['head', 'torso', 'legs']) silhouette.append(el('span', `cr-gym-silhouette-${part}`));
+  veil.append(silhouette);
+  veilParent.append(veil);
+
+  let phase = 'off'; // off | loading | on | leaving
+  let current = null; // { scene, room, fighter, blob }
+  let seconds = 0;
+  let leaveTimer = 0;
+  let slowTimer = 0;
+  let pendingDispose = null;
+  let compiling = 0;
+  let saved = null; // the arena's exposure and glow, put back on leave
+  let hovering = false;
+  let fighterState = 'loading';
+  let lost = false;
+  let canvasSize = [0, 0];
+  let framesDrawn = 0; // since the gym became active; the statistics line is written on the second
+
+  const setFighterState = (state) => {
+    if (fighterState === state) return;
+    fighterState = state;
+    onFighter(state);
+  };
+  const setVeil = (on) => veil.classList.toggle('is-on', on);
+
+  // ---- Compile ----
+  // Every shader the gym draws with is built ahead of the first frame, for both ways of drawing (through the glow's
+  // offscreen picture, and straight to the screen), the way lighting.prepare does for the arena. Where the browser
+  // compiles in the background the page stays responsive; elsewhere each pass is a pause, so only the one in use runs.
+  async function compile(scene) {
+    compiling++;
+    const offscreen = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const previous = renderer.getRenderTarget();
+    const background = renderer.extensions.has('KHR_parallel_shader_compile');
+    const outputs = background ? [postFx.enabled, !postFx.enabled] : [postFx.enabled];
+    const pending = [];
+    try {
+      for (const glow of outputs) {
+        renderer.setRenderTarget(glow ? offscreen : null);
+        if (background) pending.push(renderer.compileAsync(scene, camera).catch(() => {}));
+        else renderer.compile(scene, camera);
+      }
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+    try {
+      await Promise.all(pending);
+    } finally {
+      offscreen.dispose();
+      compiling--;
+    }
+  }
+
+  // ---- Build ----
+  function buildScene() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(BACKDROP);
+    scene.environment = arenaScene.environment;
+    scene.environmentIntensity = GYM_LIGHTING.environmentIntensity;
+    const room = createGymRoom({ tier, shadows: renderer.shadowMap.enabled });
+    scene.add(room.group);
+    room.addBlob(0, 0);
+    current = { scene, room, fighter: null };
+    startFighter();
+    return current;
+  }
+
+  function startFighter() {
+    const mine = current;
+    mine.fighter?.dispose();
+    mine.fighter = createGymFighter({ scene: mine.scene, roster, reduced: reducedMotion });
+    setFighterState('loading');
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => { if (fighterState === 'loading') setFighterState('slow'); }, SLOW_MS);
+    mine.fighter.setLook(getLook());
+    mine.fighter.ready.then(async () => {
+      if (current !== mine) return;
+      relayout();
+      await compile(mine.scene);
+      if (current !== mine || phase === 'off') return;
+      clearTimeout(slowTimer);
+      setFighterState('ready');
+      if (phase === 'loading') activate();
+    }, (error) => {
+      if (current !== mine) return;
+      clearTimeout(slowTimer);
+      console.error('[gym] the fighter could not be loaded:', error);
+      setFighterState('failed');
+    });
+  }
+
+  function activate() {
+    phase = 'on';
+    saved = {
+      exposure: renderer.toneMappingExposure,
+      strength: postFx.bloom.strength,
+      radius: postFx.bloom.radius,
+      threshold: postFx.bloom.threshold,
+    };
+    renderer.toneMappingExposure = GYM_LIGHTING.exposure;
+    postFx.bloom.strength = GYM_LIGHTING.bloomStrength;
+    postFx.bloom.radius = GYM_LIGHTING.bloomRadius;
+    postFx.bloom.threshold = GYM_LIGHTING.bloomThreshold;
+    seconds = 0;
+    framesDrawn = 0;
+    track.moveTo('gym', 0, true);
+    postFx.setScene(current.scene);
+    postFx.setCamera(camera);
+    place(0);
+    setVeil(false);
+    onActive(true);
+  }
+
+  function deactivate() {
+    const wasActive = saved !== null;
+    postFx.setScene(arenaScene);
+    if (saved) {
+      renderer.toneMappingExposure = saved.exposure;
+      postFx.bloom.strength = saved.strength;
+      postFx.bloom.radius = saved.radius;
+      postFx.bloom.threshold = saved.threshold;
+      saved = null;
+    }
+    phase = 'off';
+    if (wasActive) onActive(false); // a gym left in the middle of its load was never on
+  }
+
+  // Frees what the gym made, one task later so nothing is freed in the middle of a draw.
+  function disposeLater() {
+    const doomed = current;
+    current = null;
+    if (!doomed) return;
+    const run = () => {
+      pendingDispose = null;
+      doomed.fighter?.dispose();
+      doomed.room.dispose();
+      doomed.scene.clear();
+    };
+    pendingDispose = { timer: setTimeout(run, 0), run };
+  }
+
+  // A gym entered again before the one task passed: the old one is freed now, so two never exist at once.
+  function flushDispose() {
+    if (pendingDispose === null) return;
+    clearTimeout(pendingDispose.timer);
+    pendingDispose.run();
+  }
+
+  // ---- Camera ----
+  let rect = freeRect(1, 1);
+  function relayout() {
+    const width = canvas.clientWidth || window.innerWidth;
+    const height = canvas.clientHeight || window.innerHeight;
+    canvasSize = [width, height];
+    rect = freeRect(width, height, layout());
+  }
+
+  function place(now) {
+    if (!current) return;
+    const [width, height] = canvasSize;
+    const fighterHeight = current.fighter.bounds().top;
+    const pose = fitPose(track.at(now), height, rect);
+    placeGymCamera(camera, pose, now, { reduced: reducedMotion(), fighterHeight });
+    applyLens(camera, width, height, fitOffset(pose, width, height, rect, fighterHeight));
+    camera.updateMatrixWorld(true);
+  }
+
+  // One line of scene statistics in the console, in the form the arena writes: what a frame of the gym costs (6.5). It
+  // draws once more with the counters kept, because the glow's passes would otherwise reset them.
+  function report() {
+    const info = renderer.info;
+    info.autoReset = false;
+    info.reset();
+    postFx.render();
+    const { calls, triangles } = info.render;
+    const { geometries, textures } = info.memory;
+    info.autoReset = true;
+    console.info(
+      `[gym] drawCalls=${calls} triangles=${triangles} geometries=${geometries} textures=${textures} programs=${info.programs.length} `
+      + `lights=${current.room.lightCount} shadows=${current.room.shadows} quality=${tier.label}`,
+    );
+  }
+
+  // ---- Pointer: a click on the fighter is a taunt ----
+  function pick(event) {
+    if (!current || phase !== 'on') return false;
+    const box = canvas.getBoundingClientRect();
+    ndc.set(((event.clientX - box.left) / box.width) * 2 - 1, -(((event.clientY - box.top) / box.height) * 2 - 1));
+    raycaster.setFromCamera(ndc, camera);
+    return current.fighter.hit(raycaster);
+  }
+  const onPointerDown = (event) => {
+    if (event.button !== 0 || event.target !== canvas) return;
+    if (pick(event)) current.fighter.play('taunt');
+  };
+  const onPointerMove = (event) => {
+    if (event.target !== canvas) return;
+    const over = pick(event);
+    if (over !== hovering) {
+      hovering = over;
+      canvas.style.cursor = over ? 'pointer' : '';
+    }
+  };
+  const onLost = () => { lost = true; setVeil(true); setFighterState('lost'); };
+  const onRestored = () => {
+    lost = false;
+    if (phase === 'on') setVeil(false);
+    setFighterState('ready');
+  };
+
+  function listen(on) {
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    canvas[method]('pointerdown', onPointerDown);
+    canvas[method]('pointermove', onPointerMove);
+    canvas[method]('webglcontextlost', onLost);
+    canvas[method]('webglcontextrestored', onRestored);
+    window[method]('resize', relayout);
+  }
+
+  return {
+    /** The canvas the gym draws is the page's; this is true while the loop should draw the gym scene. */
+    get active() { return phase === 'on' || phase === 'leaving'; },
+    get phase() { return phase; },
+    /** True while shaders compile; the loop draws nothing meanwhile, as for the arena's own compile. */
+    get compiling() { return compiling > 0; },
+    get scene() { return current?.scene ?? null; },
+    camera,
+    get fighterState() { return fighterState; },
+    /** True when the frame needs the shadow map drawn again: only a real shadow of a moving fighter does. */
+    get wantsShadow() { return Boolean(current) && renderer.shadowMap.enabled && current.room.shadows; },
+
+    enter() {
+      if (phase === 'leaving') {
+        clearTimeout(leaveTimer);
+        phase = 'on';
+        setVeil(lost);
+        return;
+      }
+      if (phase !== 'off') return;
+      flushDispose();
+      phase = 'loading';
+      setVeil(true);
+      relayout();
+      listen(true);
+      buildScene();
+    },
+
+    leave() {
+      if (phase === 'off') return;
+      const finish = () => {
+        deactivate();
+        listen(false);
+        clearTimeout(slowTimer);
+        canvas.style.cursor = '';
+        hovering = false;
+        setVeil(false);
+        disposeLater();
+      };
+      if (phase === 'leaving') return;
+      if (phase === 'loading' || reducedMotion()) {
+        finish();
+        return;
+      }
+      phase = 'leaving';
+      setVeil(true);
+      leaveTimer = setTimeout(finish, DIP_MS);
+    },
+
+    /** Once per drawn frame while active: the fighter, the room and the camera. */
+    frame(dt) {
+      if (!current || (phase !== 'on' && phase !== 'leaving')) return;
+      const step = Math.min(Math.max(dt, 0), 0.1);
+      seconds += step;
+      const reduced = reducedMotion();
+      current.fighter.update(step);
+      current.room.update(step, { bagActive: current.fighter.clip === CLIPS.bag, reduced, seconds });
+      postFx.setScene(current.scene);
+      postFx.setCamera(camera);
+      place(seconds);
+      if (canvasSize[0] !== (canvas.clientWidth || canvasSize[0]) || canvasSize[1] !== (canvas.clientHeight || canvasSize[1])) relayout();
+      if (++framesDrawn === 2) report();
+    },
+
+    /** The Taunt button: true when a taunt started. */
+    taunt() {
+      return Boolean(current && phase === 'on' && current.fighter.play('taunt'));
+    },
+
+    /** Try again after a fighter that did not load. */
+    retry() {
+      if (!current || fighterState !== 'failed') return;
+      startFighter();
+    },
+
+    /** The Shadows setting changed: the room's light and every gym material are rebuilt for it, then compiled again. */
+    preferencesChanged() {
+      if (!current) return;
+      const mine = current;
+      mine.room.setShadows(renderer.shadowMap.enabled);
+      mine.scene.traverse((object) => {
+        if (object.material) for (const material of [].concat(object.material)) material.needsUpdate = true;
+      });
+      compile(mine.scene).catch((error) => console.warn('[gym] shaders did not compile again:', error));
+    },
+
+    /** Re-measures the bars; the shell calls it when the panel's size changes (text size, orientation). */
+    relayout,
+
+    /** What the GPU holds, for the leak check: geometries and textures the renderer has made. */
+    memory() {
+      const { geometries, textures } = renderer.info.memory;
+      return { geometries, textures };
+    },
+
+    /** The fighter's state of the camera for tests. */
+    debug() {
+      return {
+        phase,
+        fighter: fighterState,
+        clip: current?.fighter.clip ?? null,
+        taunting: current?.fighter.taunting ?? false,
+        camera: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000),
+        lights: current?.room.lightCount ?? 0,
+        shadows: current?.room.shadows ?? false,
+        hipScale: current?.fighter.hipScale ?? null,
+      };
+    },
+
+    /** The fighter, for the Taunt tests and the preview. */
+    get fighter() { return current?.fighter ?? null; },
+  };
+}

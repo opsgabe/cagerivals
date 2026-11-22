@@ -73,6 +73,8 @@
  * @property {number} height        metres
  * @property {number} mass          kilograms
  * @property {string} [label]       optional: what to call the fighter on screen, e.g. the model's label
+ * @property {{ left: {x:number,y:number,z:number}, right: {x:number,y:number,z:number} }} [wrists]  optional: where the winner's
+ *   wrists are in the world (metres), only on the winner's entry while the phase is 'ko' or 'over'. The referee holds one up.
  */
 
 /**

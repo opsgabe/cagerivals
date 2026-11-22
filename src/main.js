@@ -5,7 +5,7 @@
 // the parts and connects them to the page.
 //
 // The menu screen is a landing area with four panels over the orbiting arena,
-// one at a time: the home hub (the first thing a player sees), the offline
+// one at a time: the gym (its own 3D scene, the first thing a player sees), the offline
 // fighter setup, the online hub and the private lobby. Online rooms go
 // through the game service (src/services/), and src/shell/online-match.js
 // runs an online match through the same screens.
@@ -15,8 +15,8 @@
 // During a fight the broadcast scorebug has the names, records and the round
 // clock (the HUD then leaves its own clock out), the break panel shows
 // between rounds, and the referee works the cage. A finished fight counts
-// once in this player's record (src/services/records.js), shown on the home
-// hub and the result panel.
+// once in this player's record (src/services/records.js), shown on the gym
+// and the result panel.
 //
 // Keys the page owns (every other key belongs to the fight):
 //   Enter    skip the walkout (a tap does the same), rematch on the result screen
@@ -32,7 +32,7 @@
 // wins over them, so test links keep working.
 //
 // Choices in the URL:
-//   ?screen=menu|tour|fight     where to start; fight begins at once with the setup menu's fighters
+//   ?screen=gym|tour|fight      where to start (menu still works); fight begins at once with the setup menu's fighters
 //                               (the defaults, in the body sliders saved for each corner)
 //   ?view=upper&light=fight&mode=fight   viewer settings; any of these, or fov, tone or bloom, opens the tour
 //   ?cam=x,y,z&target=x,y,z     a free viewpoint, for close-up checks (opens the tour)
@@ -59,11 +59,11 @@ import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
 import { createRecordBook, formatRecord, outcomeFor } from './services/records.js';
 import { createMenu } from './ui/menu.js';
 import { loadShape, savedFighters } from './ui/fighter-store.js';
-import { createHome, createNameDialog } from './ui/home.js';
+import { createGymShell, openRenderer } from './shell/gym-shell.js';
 import { createOnlineHub } from './ui/online.js';
 import { HONESTY_LINE, createLobby } from './ui/lobby.js';
 import { createHud } from './ui/hud.js';
-import { confirmDialog, createDialog, topDialog } from './ui/overlay.js';
+import { confirmDialog, topDialog } from './ui/overlay.js';
 import { DEFAULT_PREFERENCES, clearPreferences, loadPreferences, savePreferences } from './ui/preferences.js';
 import { createSettings } from './ui/settings.js';
 import { createControlsPanel } from './ui/controls.js';
@@ -95,7 +95,7 @@ const urlQuality = ['high', 'medium', 'lite', 'low'].includes(params.get('qualit
 const askedQuality = urlQuality ?? (preferences.quality === 'auto' ? null : preferences.quality);
 const tier = chooseTier(probeGraphicsName(), askedQuality);
 const smooth = params.has('aa') ? params.get('aa') !== 'off' : tier.antialias;
-const renderer = new THREE.WebGLRenderer({ antialias: smooth, powerPreference: 'high-performance' });
+const renderer = openRenderer(THREE, { antialias: smooth, powerPreference: 'high-performance' }); // no WebGL: a message, then a throw
 // The picture's resolution before the governor scales it: the screen's own,
 // capped by the tier or by the Resolution setting.
 const pixelCap = (prefs) => (prefs.resolution === 'auto' ? tier.maxPixelRatio : Number(prefs.resolution));
@@ -301,6 +301,7 @@ function applyPreferences(prefs, before) {
     resize();
   }
   if (changed('frameCounter')) showFps = prefs.frameCounter;
+  gymShell.preferencesChanged(prefs, before); // the gym's materials were built for the old Shadows flag
 }
 
 // What is actually running, for the 'Automatic (...)' hints in Settings.
@@ -391,29 +392,31 @@ const SERVICE_STATUS = service.kind === 'local'
   : { kind: 'online', text: '' };
 
 // ---- Landing panels ----------------------------------------------------------
-const home = createHome(ui, { gameVersion: GAME_VERSION });
+// The gym is built by src/shell/gym-shell.js; it asks for the page's own actions through these callbacks.
+const gymShell = createGymShell({
+  ui, container, renderer, scene, postFx, tier, governor, roster, service, menu, params, gameVersion: GAME_VERSION,
+  onIdentity: () => refreshIdentity(),
+  go: (name) => showLanding(name),
+  fight: () => startOfflineFight(menu.getChoices()),
+  tour: () => flow.toTour(),
+  settings: (button) => settings.open(button),
+  controls: (button) => openControls(button),
+  retry: () => { onlineMatch.resetPresentation(); flow.retry(); },
+});
+const gym = gymShell.gym;
 const onlineHub = createOnlineHub(ui);
 const lobby = createLobby(ui, { roster });
-const nameDialog = createNameDialog(ui, {
-  async onSave(name) {
-    const result = await service.identity.setDisplayName(name);
-    refreshIdentity();
-    return result;
-  },
-});
-home.setStatus(SERVICE_STATUS);
+gym.setStatus(SERVICE_STATUS);
 onlineHub.setStatus(SERVICE_STATUS);
 
-// Which landing panel the menu screen shows: 'home', 'setup', 'online' or 'lobby'.
-let landing = 'home';
-let landingError = ''; // the failed offline load the home or setup panel is showing
-// Buttons focus goes back to when the player comes back from where they led.
-const returnTo = { choose: null, online: null };
+// Which landing panel the menu screen shows: 'gym', 'setup', 'online' or 'lobby'.
+let landing = 'gym';
+let landingError = ''; // the failed offline load the gym or setup panel is showing
 
 function refreshIdentity() {
   const { displayName } = service.identity.get();
-  home.setIdentity({ displayName });
-  home.setRecord(formatRecord(myRecord().overall));
+  gym.setIdentity({ displayName });
+  gym.setRecord(formatRecord(myRecord().overall));
   onlineHub.setIdentity({ displayName });
 }
 
@@ -422,38 +425,38 @@ function refreshIdentity() {
 function showLanding(name, target) {
   const next = name === 'lobby' && !service.rooms.current() ? 'online' : name;
   landing = next;
-  if (next !== 'home') home.hide();
+  if (next !== 'gym') gym.hide();
   if (next !== 'setup') menu.hide();
   if (next !== 'online') onlineHub.hide();
   if (next !== 'lobby') lobby.hide();
-  if (next === 'home') home.show(target);
+  if (next === 'gym') gym.show(target);
   else if (next === 'setup') menu.showSetup();
   else if (next === 'online') onlineHub.show(target);
   else lobby.show();
 }
 
 // What the screen flow calls 'the menu': the landing panels as one. Busy and
-// error states of an offline load show on both home and setup, so the player
+// error states of an offline load show on both the gym and setup, so the player
 // sees them wherever they started the fight.
 const landingPanels = {
   show() {
     // Like the old menu: back on setup only after a fight from there failed.
-    if (landing === 'setup' && !landingError) landing = 'home';
+    if (landing === 'setup' && !landingError) landing = 'gym';
     showLanding(landing);
   },
   hide() {
-    home.hide();
+    gym.hide();
     menu.hide();
     onlineHub.hide();
     lobby.hide();
   },
   setBusy(isBusy, text) {
-    home.setBusy(isBusy, text);
+    gym.setBusy(isBusy, text);
     menu.setBusy(isBusy, text);
   },
   setError(text, options) {
     landingError = text ? String(text) : '';
-    home.setError(text, options);
+    gym.setError(text, options);
     menu.setError(text, options);
   },
 };
@@ -676,7 +679,7 @@ function refereeView(state, walking) {
     && state.fighters.every((f) => Number.isFinite(f?.x) && Number.isFinite(f?.z));
   const view = {
     phase: state.phase,
-    fighters: placed ? state.fighters.map((f) => ({ x: f.x, z: f.z, down: Boolean(f.down) })) : null,
+    fighters: placed ? state.fighters.map((f) => ({ x: f.x, z: f.z, down: Boolean(f.down), wrists: f.wrists ?? null })) : null,
     knockdown: state.knockdown ?? null,
     winner: state.winner ?? null,
     roundJustStarted,
@@ -800,57 +803,9 @@ menu.onRetry(() => {
   onlineMatch.resetPresentation();
   flow.retry();
 });
-menu.onBack(() => showLanding('home', returnTo.choose));
+menu.onBack(() => showLanding('gym'));
 
-// The home hub's matchup line follows the setup's pickers.
-function refreshMatchup() {
-  const [red, blue] = menu.getChoices();
-  home.setMatchup({ red: labelOf(red), blue: labelOf(blue) });
-}
-menu.element.addEventListener('change', refreshMatchup);
-refreshMatchup();
 refreshIdentity();
-
-home.onQuickFight(() => {
-  landing = 'home';
-  startOfflineFight(menu.getChoices());
-});
-home.onChooseFighters((button) => {
-  returnTo.choose = button;
-  showLanding('setup');
-});
-home.onOnline((button) => {
-  returnTo.online = button;
-  showLanding('online');
-});
-home.onTour(() => flow.toTour());
-home.onSettings((button) => settings.open(button));
-home.onControls((button) => openControls(button));
-home.onRetry(() => {
-  onlineMatch.resetPresentation();
-  flow.retry();
-});
-home.onEditName((button) => nameDialog.open(service.identity.get().displayName, button));
-home.onReturnToRoom(() => showLanding('lobby'));
-
-// "Coming later" sections get a short note, not a question.
-const laterDialog = createDialog(ui, { title: 'Coming later' });
-const laterText = document.createElement('p');
-laterText.className = 'cr-dialog-message';
-laterDialog.body.append(laterText);
-const laterOk = document.createElement('button');
-laterOk.type = 'button';
-laterOk.className = 'cr-btn cr-btn-primary';
-laterOk.textContent = 'OK';
-// The dialog has no control in its body, so Enter would otherwise land on the panel.
-laterOk.dataset.autofocus = '';
-laterOk.addEventListener('click', () => laterDialog.close());
-laterDialog.actions.append(laterOk);
-home.onUnavailable((section, button) => {
-  laterDialog.setTitle(section);
-  laterText.textContent = `${section} is coming in a later update.`;
-  laterDialog.open(button);
-});
 
 // ---- Online hub and lobby ----------------------------------------------------
 let roomRequest = false; // a create or join is on its way; it opens the lobby itself
@@ -867,7 +822,7 @@ async function leaveRoom() {
 
 // A create or join came back with a room. The lobby opens only if the player
 // is still on the online hub; one who went somewhere else meanwhile (a fight,
-// or home) did not ask for this room any more, so it is left again rather
+// or the gym) did not ask for this room any more, so it is left again rather
 // than kept as a room nobody is looking at.
 function openRequestedRoom() {
   if (flow.screen === 'menu' && landing === 'online') showLanding('lobby');
@@ -905,7 +860,7 @@ async function joinRoom(code) {
 
 onlineHub.onCreate(createRoom);
 onlineHub.onJoin(joinRoom);
-onlineHub.onBack(() => showLanding('home', returnTo.online));
+onlineHub.onBack(() => showLanding('gym'));
 
 // Every lobby command: busy while it runs, the service's words when it fails.
 async function lobbyCommand(busy, run) {
@@ -997,7 +952,7 @@ service.rooms.subscribe((room) => {
   const had = lastRoom;
   lastRoom = room;
   const selfId = service.identity.get().id;
-  home.setRoomBadge(room);
+  gym.setRoomBadge(room);
   if (room) {
     lobby.render(room, {
       selfId,
@@ -1011,7 +966,7 @@ service.rooms.subscribe((room) => {
     // Removed by the room (away too long, or the room closed).
     showLanding('online');
     onlineHub.setError('You are no longer in that room.');
-  } else if (room && !had && !roomRequest && (landing === 'home' || landing === 'online')) {
+  } else if (room && !had && !roomRequest && (landing === 'gym' || landing === 'online')) {
     // Back in a room after a reload: straight to its lobby.
     showLanding('lobby');
   }
@@ -1047,7 +1002,7 @@ function joinInvite() {
 // - With a dialog open, Escape closes it (the pause menu resumes the fight)
 //   and every other key belongs to the dialog's own controls.
 // - Escape on a landing panel goes back one step: setup and the online hub
-//   to home (not while a create or join is on its way), the lobby asks
+//   to the gym (not while a create or join is on its way), the lobby asks
 //   before leaving the room.
 // - Online, Escape on the walkout or result asks before leaving the match.
 // - Otherwise the screen flow takes the page's own keys.
@@ -1070,7 +1025,7 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && flow.screen === 'menu') {
     event.preventDefault();
     if (event.repeat) return;
-    if (landing === 'setup') showLanding('home', returnTo.choose);
+    if (landing === 'setup') showLanding('gym');
     else if (landing === 'online') onlineHub.back();
     else if (landing === 'lobby') lobby.back();
     return;
@@ -1148,6 +1103,7 @@ window.cageRivalsShell = {
   record: () => myRecord(),
   get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
   screens: () => ({ screen: flow.screen, landing, online: flow.online }),
+  gymMemory: () => gymShell.memory(), // geometries and textures on the GPU, for the leak check (read only)
   // Lighting: the preset, the stage the levels follow and the exposure, for
   // tests; refreshLights() applies the preset again after a test changes it.
   get lights() { return { preset: lighting.preset, stage: lighting.stage, exposure: renderer.toneMappingExposure }; },
@@ -1163,7 +1119,7 @@ window.cageRivalsShell = {
 // Where to start. Links made for the old viewer still open the viewer.
 const VIEWER_PARAMS = ['view', 'cam', 'target', 'mode', 'light', 'fov', 'tone', 'bloom'];
 const asked = params.get('screen');
-const firstScreen = ['menu', 'tour', 'fight'].includes(asked)
+const firstScreen = ['menu', 'gym', 'tour', 'fight'].includes(asked)
   ? asked
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
@@ -1206,18 +1162,22 @@ arena.peopleReady.then(async () => {
 let report = 'building';
 const timer = new THREE.Timer();
 renderer.setAnimationLoop((now) => {
-  if (compiling > 0 || !governor.shouldDraw(now)) return;
+  if (compiling > 0 || gymShell.compiling || !governor.shouldDraw(now)) return;
   timer.update(now);
   // The screen moves its camera or runs the fight; then the frame is drawn
   // through whichever camera that screen uses.
   const dt = timer.getDelta();
   flow.update(dt, now);
-  stepReferee(dt);
-  stepLights(dt);
-  arena.update(timer.getElapsed(), flow.activeCamera);
-  postFx.setCamera(flow.activeCamera);
-  if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;
-  shadowsStale = false;
+  if (gymShell.active) {
+    gymShell.frame(dt, now); // the gym's own scene and camera; the arena is neither stepped nor drawn, and its shadows stay stale
+  } else {
+    stepReferee(dt);
+    stepLights(dt);
+    arena.update(timer.getElapsed(), flow.activeCamera);
+    postFx.setCamera(flow.activeCamera);
+    if (shadowsStale || hasMovingParts()) renderer.shadowMap.needsUpdate = true;
+    shadowsStale = false;
+  }
   postFx.render();
   if (showFps && governor.fps !== lastShownFps) {
     lastShownFps = governor.fps;

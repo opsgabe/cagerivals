@@ -1,6 +1,5 @@
 // The online hub: where a player makes a private room or joins one with a
-// code, with Quick match and Ranked shown as "Coming later". Like the home hub
-// it builds its own DOM inside the parent it is given and knows nothing about
+// code. Like the gym it builds its own DOM inside the parent it is given and knows nothing about
 // the game service: the page calls the service when a callback fires and
 // hands the outcome back through setBusy, setError and prefillCode.
 //
@@ -12,7 +11,7 @@
 //     if (!result.ok) online.setError(result.error.message);
 //   });
 //   online.onJoin(async (code) => { ... service.rooms.join(code) ... });
-//   online.onBack(() => home.show());
+//   online.onBack(() => gym.show());
 //   online.setIdentity({ displayName: 'Kai' });
 //   online.show();
 //
@@ -21,58 +20,16 @@
 // Callbacks may also be passed in the options: createOnlineHub(parent, { onCreate }).
 // Styles live in lobby.css, shared with the private lobby.
 
+import {
+  STATUS_WORDS, button, channel, el,
+} from './kit.js';
 import { ERRORS, parseRoomCode } from '../services/contract.js';
 
 const CREATE_LABEL = 'Create room';
 const JOIN_LABEL = 'Join';
 
-// The modes that are not built yet, each with one line on what it will be.
-const LATER = [
-  { key: 'quick', title: 'Quick match', text: 'Get paired with a player near your level. No code to share.' },
-  { key: 'ranked', title: 'Ranked', text: 'Fight for a rating that rises and falls with every result.' },
-];
-
-// What the status line calls each kind of service state. The word is always
-// shown next to the dot, so the state never rests on colour alone.
-const STATUS_WORDS = {
-  local: 'No server',
-  online: 'Online',
-  connecting: 'Connecting',
-  offline: 'Offline',
-  error: 'Not connected',
-};
-
 // Each hub on the page gets its own number so ids never clash.
 let hubCount = 0;
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(className, text) {
-  const node = el('button', `cr-btn ${className}`, text);
-  node.type = 'button';
-  return node;
-}
-
-// A set of listeners behind one on...(cb) method, which hands back the
-// function that removes the listener again.
-function channel() {
-  const listeners = new Set();
-  return {
-    add(cb) {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    // A copy, so a listener that unsubscribes itself does not skip the next one.
-    emit(...args) {
-      for (const listener of [...listeners]) listener(...args);
-    },
-  };
-}
 
 // True when the text looks like the start of a link rather than a code, so
 // the field leaves its letters as typed instead of turning them upper case.
@@ -143,22 +100,6 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
 
   privateSection.append(privateTitle, privateText, createButton, form);
 
-  // ---- Coming later ----
-
-  const laterSections = LATER.map((mode) => {
-    const section = el('section', 'cr-online-section is-later');
-    section.dataset.mode = mode.key;
-    section.setAttribute('aria-labelledby', `${uid}-${mode.key}`);
-    const sectionHead = el('div', 'cr-online-section-head');
-    const sectionTitle = el('h3', 'cr-online-section-title', mode.title);
-    sectionTitle.id = `${uid}-${mode.key}`;
-    sectionHead.append(sectionTitle, el('span', 'cr-online-later', 'Coming later'));
-    section.append(sectionHead, el('p', 'cr-online-section-text', mode.text));
-    return section;
-  });
-  const laterRow = el('div', 'cr-online-later-row');
-  laterRow.append(...laterSections);
-
   // ---- Service errors, status and the way back ----
 
   // Errors from the service (no such room, expired, full...) sit under the
@@ -177,7 +118,7 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
   status.append(statusKind, statusText);
   footer.append(backButton, status);
 
-  column.append(head, privateSection, errorText, laterRow, footer);
+  column.append(head, privateSection, errorText, footer);
   element.append(column);
   parent.append(element);
 

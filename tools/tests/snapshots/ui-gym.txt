@@ -1,0 +1,879 @@
+##### hidden
+focus: none
+<div>
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" hidden role="region">
+    <header class="cr-gym-bar">
+      <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-cluster">
+        <p class="cr-gym-profile">
+          <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
+          <span class="cr-gym-profile-record" hidden></span>
+        </p>
+        <div class="cr-gym-more">
+          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+          </div>
+        </div>
+        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <p class="cr-gym-status" hidden role="status">
+          <span class="cr-gym-status-kind"></span>
+          <span class="cr-gym-status-text"></span>
+        </p>
+      </div>
+      <p class="cr-gym-version">"Version 0.2.0"</p>
+    </header>
+    <div class="cr-gym-caption">
+      <div class="cr-gym-note-row">
+        <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+        <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+      </div>
+      <div class="cr-gym-caption-row">
+        <span class="cr-gym-caption-name">"You"</span>
+        <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+        <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+      </div>
+    </div>
+    <div class="cr-gym-left">
+      <div class="cr-gym-error" hidden>
+        <p class="cr-gym-error-text" role="alert"></p>
+        <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
+      </div>
+      <div class="cr-gym-rail">
+        <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+          <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+          </button>
+          <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+          </button>
+        </div>
+        <div class="cr-gym-reserved">
+          <button class="cr-btn cr-gym-room" hidden type="button"></button>
+          <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+        </div>
+        <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+        <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### default
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div>
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+    <header class="cr-gym-bar">
+      <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-cluster">
+        <p class="cr-gym-profile">
+          <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
+          <span class="cr-gym-profile-record" hidden></span>
+        </p>
+        <div class="cr-gym-more">
+          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+          </div>
+        </div>
+        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <p class="cr-gym-status" hidden role="status">
+          <span class="cr-gym-status-kind"></span>
+          <span class="cr-gym-status-text"></span>
+        </p>
+      </div>
+      <p class="cr-gym-version">"Version 0.2.0"</p>
+    </header>
+    <div class="cr-gym-caption">
+      <div class="cr-gym-note-row">
+        <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+        <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+      </div>
+      <div class="cr-gym-caption-row">
+        <span class="cr-gym-caption-name">"You"</span>
+        <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+        <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+      </div>
+    </div>
+    <div class="cr-gym-left">
+      <div class="cr-gym-error" hidden>
+        <p class="cr-gym-error-text" role="alert"></p>
+        <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
+      </div>
+      <div class="cr-gym-rail">
+        <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+          <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+          </button>
+          <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+          </button>
+        </div>
+        <div class="cr-gym-reserved">
+          <button class="cr-btn cr-gym-room" hidden type="button"></button>
+          <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+        </div>
+        <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+        <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### named with record, fighter ready
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div>
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+    <header class="cr-gym-bar">
+      <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-cluster">
+        <p class="cr-gym-profile">
+          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
+          <span class="cr-gym-profile-record">"4-1-0"</span>
+        </p>
+        <div class="cr-gym-more">
+          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+          </div>
+        </div>
+        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <p class="cr-gym-status" data-kind="local" role="status">
+          <span class="cr-gym-status-kind">"No server"</span>
+          <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
+        </p>
+      </div>
+      <p class="cr-gym-version">"Version 0.2.0"</p>
+    </header>
+    <div class="cr-gym-caption">
+      <div class="cr-gym-note-row">
+        <p class="cr-gym-note" role="status"></p>
+        <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+      </div>
+      <div class="cr-gym-caption-row">
+        <span class="cr-gym-caption-name">"Kai"</span>
+        <button class="cr-btn cr-gym-taunt" type="button">"Taunt"</button>
+        <span class="cr-visually-hidden" id="cr-gym-#-taunt-why"></span>
+      </div>
+    </div>
+    <div class="cr-gym-left">
+      <div class="cr-gym-error" hidden>
+        <p class="cr-gym-error-text" role="alert"></p>
+        <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
+      </div>
+      <div class="cr-gym-rail">
+        <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+          <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+          </button>
+          <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+          </button>
+        </div>
+        <div class="cr-gym-reserved">
+          <button class="cr-btn cr-gym-room" hidden type="button"></button>
+          <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+        </div>
+        <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+        <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### no name
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<header class="cr-gym-bar">
+  <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+  <div class="cr-gym-cluster">
+    <p class="cr-gym-profile">
+      <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
+      <span class="cr-gym-profile-record" hidden></span>
+    </p>
+    <div class="cr-gym-more">
+      <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+      <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+      </div>
+    </div>
+    <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+    <p class="cr-gym-status" hidden role="status">
+      <span class="cr-gym-status-kind"></span>
+      <span class="cr-gym-status-text"></span>
+    </p>
+  </div>
+  <p class="cr-gym-version">"Version 0.2.0"</p>
+</header>
+
+##### name trimmed, record not wins-losses-draws
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-profile">
+  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
+  <span class="cr-gym-profile-record" hidden></span>
+</p>
+
+##### record shown
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-profile">
+  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
+  <span class="cr-gym-profile-record">"2-0-1"</span>
+</p>
+
+##### record cleared
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-profile">
+  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
+  <span class="cr-gym-profile-record" hidden></span>
+</p>
+
+##### status local
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="local" role="status">
+  <span class="cr-gym-status-kind">"No server"</span>
+  <span class="cr-gym-status-text">"Line for local"</span>
+</p>
+
+##### status online
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="online" role="status">
+  <span class="cr-gym-status-kind">"Online"</span>
+  <span class="cr-gym-status-text">"Line for online"</span>
+</p>
+
+##### status connecting
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="connecting" role="status">
+  <span class="cr-gym-status-kind">"Connecting"</span>
+  <span class="cr-gym-status-text">"Line for connecting"</span>
+</p>
+
+##### status offline
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="offline" role="status">
+  <span class="cr-gym-status-kind">"Offline"</span>
+  <span class="cr-gym-status-text">"Line for offline"</span>
+</p>
+
+##### status error
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="error" role="status">
+  <span class="cr-gym-status-kind">"Not connected"</span>
+  <span class="cr-gym-status-text">"Line for error"</span>
+</p>
+
+##### status nonsense
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="offline" role="status">
+  <span class="cr-gym-status-kind">"Offline"</span>
+  <span class="cr-gym-status-text">"Line for nonsense"</span>
+</p>
+
+##### status without text
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="online" role="status">
+  <span class="cr-gym-status-kind">"Online"</span>
+  <span class="cr-gym-status-text" hidden></span>
+</p>
+
+##### status reset
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<p class="cr-gym-status" data-kind="local" role="status">
+  <span class="cr-gym-status-kind">"No server"</span>
+  <span class="cr-gym-status-text" hidden></span>
+</p>
+
+##### room lobby
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", lobby"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### room fight loading
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", match"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### room fight on
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight on"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### room fight over
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### room closed
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" hidden type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### room none
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" hidden type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", fight over"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### private mode
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Private Room" data-mode="private" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" hidden type="button"></button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Private Room: make or join a room"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### private mode in a room
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Private Room" data-mode="private" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" type="button">
+      <span class="cr-gym-room-text">
+        "Room "
+        <span class="cr-gym-code">
+          <span aria-hidden="true">"ABC234"</span>
+          <span class="cr-visually-hidden">"A B C 2 3 4"</span>
+        </span>
+        " (return)"
+        <span class="cr-visually-hidden">", lobby"</span>
+      </span>
+    </button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" hidden type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"In room ABC234"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### busy with label
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div>
+  <div class="cr-gym is-busy" aria-labelledby="cr-gym-#-title" role="region">
+    <header class="cr-gym-bar">
+      <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-cluster">
+        <p class="cr-gym-profile">
+          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
+          <span class="cr-gym-profile-record">"4-1-0"</span>
+        </p>
+        <div class="cr-gym-more">
+          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-disabled="true" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+          </div>
+        </div>
+        <button class="cr-btn cr-gym-settings" aria-disabled="true" type="button">"Settings"</button>
+        <p class="cr-gym-status" data-kind="local" role="status">
+          <span class="cr-gym-status-kind">"No server"</span>
+          <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
+        </p>
+      </div>
+      <p class="cr-gym-version">"Version 0.2.0"</p>
+    </header>
+    <div class="cr-gym-caption">
+      <div class="cr-gym-note-row">
+        <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+        <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+      </div>
+      <div class="cr-gym-caption-row">
+        <span class="cr-gym-caption-name">"Kai"</span>
+        <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+        <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+      </div>
+    </div>
+    <div class="cr-gym-left">
+      <div class="cr-gym-error" hidden>
+        <p class="cr-gym-error-text" role="alert"></p>
+        <button class="cr-btn cr-gym-retry" aria-disabled="true" hidden type="button">"Try again"</button>
+      </div>
+      <div class="cr-gym-rail">
+        <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+          <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-disabled="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+          </button>
+          <button class="cr-btn cr-gym-mode" aria-checked="false" aria-disabled="true" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+          </button>
+        </div>
+        <div class="cr-gym-reserved">
+          <button class="cr-btn cr-gym-room" aria-disabled="true" hidden type="button"></button>
+          <button class="cr-btn cr-btn-quiet cr-gym-options" aria-disabled="true" type="button">"Match options"</button>
+        </div>
+        <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+        <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-disabled="true" type="button">"Loading..."</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### busy without label
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-disabled="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-disabled="true" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" aria-disabled="true" hidden type="button"></button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" aria-disabled="true" type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-disabled="true" type="button">"Loading..."</button>
+</div>
+
+##### busy over
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-rail">
+  <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+    <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+    </button>
+    <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+      <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+      <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+      <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+    </button>
+  </div>
+  <div class="cr-gym-reserved">
+    <button class="cr-btn cr-gym-room" hidden type="button"></button>
+    <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+  </div>
+  <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+  <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+</div>
+
+##### error with retry
+focus: button.cr-btn.cr-gym-retry
+<div>
+  <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
+    <header class="cr-gym-bar">
+      <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-cluster">
+        <p class="cr-gym-profile">
+          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
+          <span class="cr-gym-profile-record">"4-1-0"</span>
+        </p>
+        <div class="cr-gym-more">
+          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+          </div>
+        </div>
+        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <p class="cr-gym-status" data-kind="local" role="status">
+          <span class="cr-gym-status-kind">"No server"</span>
+          <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
+        </p>
+      </div>
+      <p class="cr-gym-version">"Version 0.2.0"</p>
+    </header>
+    <div class="cr-gym-caption">
+      <div class="cr-gym-note-row">
+        <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+        <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+      </div>
+      <div class="cr-gym-caption-row">
+        <span class="cr-gym-caption-name">"Kai"</span>
+        <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+        <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+      </div>
+    </div>
+    <div class="cr-gym-left">
+      <div class="cr-gym-error">
+        <p class="cr-gym-error-text" role="alert">"Could not load fighters: Character_Male_45.fbx was not found (404)."</p>
+        <button class="cr-btn cr-gym-retry" type="button">"Try again"</button>
+      </div>
+      <div class="cr-gym-rail">
+        <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+          <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+          </button>
+          <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+            <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+            <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+            <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+          </button>
+        </div>
+        <div class="cr-gym-reserved">
+          <button class="cr-btn cr-gym-room" hidden type="button"></button>
+          <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+        </div>
+        <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+        <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### error without retry
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-left">
+  <div class="cr-gym-error">
+    <p class="cr-gym-error-text" role="alert">"Something else went wrong."</p>
+    <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
+  </div>
+  <div class="cr-gym-rail">
+    <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+      <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+        <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+        <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+        <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+      </button>
+      <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+        <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+        <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+        <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+      </button>
+    </div>
+    <div class="cr-gym-reserved">
+      <button class="cr-btn cr-gym-room" hidden type="button"></button>
+      <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+    </div>
+    <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+    <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+  </div>
+</div>
+
+##### error cleared
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-left">
+  <div class="cr-gym-error" hidden>
+    <p class="cr-gym-error-text" role="alert"></p>
+    <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
+  </div>
+  <div class="cr-gym-rail">
+    <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
+      <button class="cr-btn cr-gym-mode is-on" aria-checked="true" aria-label="Practice vs CPU" data-mode="practice" role="radio" tabindex="0" type="button">
+        <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+        <span class="cr-gym-mode-long" aria-hidden="true">"Practice vs CPU"</span>
+        <span class="cr-gym-mode-short" aria-hidden="true">"Practice"</span>
+      </button>
+      <button class="cr-btn cr-gym-mode" aria-checked="false" aria-label="Private Room" data-mode="private" role="radio" tabindex="-1" type="button">
+        <span class="cr-gym-mode-marker" aria-hidden="true"></span>
+        <span class="cr-gym-mode-long" aria-hidden="true">"Private Room"</span>
+        <span class="cr-gym-mode-short" aria-hidden="true">"Private"</span>
+      </button>
+    </div>
+    <div class="cr-gym-reserved">
+      <button class="cr-btn cr-gym-room" hidden type="button"></button>
+      <button class="cr-btn cr-btn-quiet cr-gym-options" type="button">"Match options"</button>
+    </div>
+    <p class="cr-gym-fightline">"Practice: you vs CPU"</p>
+    <button class="cr-btn cr-btn-primary cr-gym-fight" type="button">"FIGHT"</button>
+  </div>
+</div>
+
+##### fighter loading
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+    <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+  </div>
+</div>
+
+##### fighter slow
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status">"Your fighter is still loading."</p>
+    <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Your fighter is still loading."</span>
+  </div>
+</div>
+
+##### fighter ready
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status"></p>
+    <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why"></span>
+  </div>
+</div>
+
+##### fighter failed
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status">"Your fighter could not be shown. You can still fight."</p>
+    <button class="cr-btn cr-gym-note-retry" type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" hidden type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Your fighter could not be shown. You can still fight."</span>
+  </div>
+</div>
+
+##### fighter lost
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status">"Graphics paused. Waiting to restore."</p>
+    <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Graphics paused. Waiting to restore."</span>
+  </div>
+</div>
+
+##### fighter nonsense
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<div class="cr-gym-caption">
+  <div class="cr-gym-note-row">
+    <p class="cr-gym-note" role="status">"Getting your fighter ready."</p>
+    <button class="cr-btn cr-gym-note-retry" hidden type="button">"Retry"</button>
+  </div>
+  <div class="cr-gym-caption-row">
+    <span class="cr-gym-caption-name">"Kai"</span>
+    <button class="cr-btn cr-gym-taunt" aria-describedby="cr-gym-#-taunt-why" aria-disabled="true" type="button">"Taunt"</button>
+    <span class="cr-visually-hidden" id="cr-gym-#-taunt-why">"Getting your fighter ready."</span>
+  </div>
+</div>

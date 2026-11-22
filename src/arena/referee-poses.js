@@ -73,7 +73,6 @@ const dir = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
 // referee-body.js.
 
 const HANG = null;
-const READY = { upper: [0.22, -0.85, 0.32], fore: [-0.3, 0.05, 1] }; // hands at the waist, in front
 const OUT_FRONT = { upper: [0.62, 0.02, 0.78], fore: [0.42, 0.04, 0.9] };
 // The opening signal: the arm straight, out to the side and forward, first
 // level with the shoulder, then chopped down to about 45 degrees.
@@ -84,13 +83,17 @@ const UP = { upper: [0.12, 1, 0.06], fore: [0.04, 1, 0.08] };
 
 export const REFEREE_POSES = {
   stand: { arms: { Left: HANG, Right: HANG } },
-  observe: { lean: 0.2, crouch: 0.3, nod: 0.05, arms: { Left: READY, Right: READY } },
+  // Walking round the fight and watching it: arms hang loose (the idle's own, swinging as he walks on the
+  // character body), the torso a little forward and the knees a little soft. Held-up forearms (the old READY)
+  // read as stiff and as a boxer's guard on a man who is only walking.
+  observe: { lean: 0.12, crouch: 0.14, nod: 0.05, arms: { Left: HANG, Right: HANG } },
   // Right arm straight and down between the fighters; 'chop' is the same arm
   // lifted level, so going back from 'chop' to 'start' reads as the chop.
   start: { lean: 0.1, crouch: 0.12, arms: { Left: HANG, Right: SIGNAL_DOWN } },
   chop: { lean: 0.04, crouch: 0.1, arms: { Left: HANG, Right: SIGNAL_UP } },
-  // Bent over the downed fighter, both hands low in front.
-  watch: { lean: 0.5, crouch: 0.42, nod: 0.25, arms: { Left: { upper: [0.18, -0.75, 0.6], fore: [-0.08, -0.55, 0.85] }, Right: { upper: [0.18, -0.75, 0.6], fore: [-0.08, -0.45, 0.9] } } },
+  // Bent over the downed fighter, hands hanging loose and low in front of the thighs (gravity: the upper arms
+  // nearly straight down, the forearms a little forward), not reaching out.
+  watch: { lean: 0.5, crouch: 0.42, nod: 0.25, arms: { Left: { upper: [0.14, -0.93, 0.34], fore: [0.06, -0.82, 0.57] }, Right: { upper: [0.12, -0.92, 0.38], fore: [0.04, -0.78, 0.63] } } },
   // Waving it off: the forearms cross in an X above the head, then swing wide
   // and high, and back.
   waveCross: { lean: 0.02, arms: { Left: { upper: [0.62, 0.76, 0.18], fore: [-0.8, 0.58, 0.14] }, Right: { upper: [0.62, 0.76, 0.22], fore: [-0.8, 0.52, 0.2] } } },

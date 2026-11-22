@@ -51,8 +51,9 @@ style per burst so a held key never swaps clips. Sprinting still uses the run cl
 `Kidney_Hit` (each keeps the duration of the reaction it replaces), and a clean heavy head hit on a fighter at 25 hp or less plays a
 1.2 s `Dizzy_Idle` stun. Guarded hits, grazes and every other hit keep their clips.
 
-**Break and finish.** While a fighter waits in the corner in a round break, `idle` is `Wiping_Sweat`; the winner's `win` is `Victory_2`
-or `Fist_Pump_2`, picked at random (`restVariety`).
+**Break and finish.** While a fighter waits in the corner in a round break, `idle` is `Wiping_Sweat`. The winner's `win` can be `Victory_2`
+or `Fist_Pump_2`, picked at random (`restVariety`), but that is off by default (`variety.victory`): the win pose and the referee's raised
+hand are fitted to `Victory` and tested (`tools/tests/win-pose`, `referee-result`).
 
 **Strike harness.** It turns strike variants off so the grid measures the pressed strikes; `STRIKE_VARIANTS=1 node
 tools/strike-harness.mjs ...` runs it with them. Reduced grid (600 presses): original 21.7 % landed, with variants 26.8 % landed

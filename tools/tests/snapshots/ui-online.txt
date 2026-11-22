@@ -1,0 +1,554 @@
+##### hidden
+focus: none
+<div>
+  <div class="cr-online" aria-labelledby="cr-online-#-title" hidden role="region">
+    <div class="cr-online-column">
+      <div class="cr-online-head">
+        <p class="cr-lobby-kicker">"Cage Rivals"</p>
+        <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+        <p class="cr-online-identity">
+          <span class="cr-online-identity-label">"Fighting as"</span>
+          <span class="cr-online-identity-name is-empty">"No name yet"</span>
+        </p>
+      </div>
+      <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+        <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+        <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+        <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+        <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+          <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+          </div>
+          <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+        </form>
+      </section>
+      <p class="cr-online-error" hidden role="alert"></p>
+      <div class="cr-online-footer">
+        <button class="cr-btn cr-online-back" type="button">"Back"</button>
+        <p class="cr-online-status" hidden role="status">
+          <span class="cr-online-status-kind"></span>
+          <span class="cr-online-status-text"></span>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### shown
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div>
+  <div class="cr-online" aria-labelledby="cr-online-#-title" role="region">
+    <div class="cr-online-column">
+      <div class="cr-online-head">
+        <p class="cr-lobby-kicker">"Cage Rivals"</p>
+        <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+        <p class="cr-online-identity">
+          <span class="cr-online-identity-label">"Fighting as"</span>
+          <span class="cr-online-identity-name is-empty">"No name yet"</span>
+        </p>
+      </div>
+      <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+        <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+        <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+        <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+        <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+          <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+          </div>
+          <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+        </form>
+      </section>
+      <p class="cr-online-error" hidden role="alert"></p>
+      <div class="cr-online-footer">
+        <button class="cr-btn cr-online-back" type="button">"Back"</button>
+        <p class="cr-online-status" hidden role="status">
+          <span class="cr-online-status-kind"></span>
+          <span class="cr-online-status-text"></span>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### named with status
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div>
+  <div class="cr-online" aria-labelledby="cr-online-#-title" role="region">
+    <div class="cr-online-column">
+      <div class="cr-online-head">
+        <p class="cr-lobby-kicker">"Cage Rivals"</p>
+        <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+        <p class="cr-online-identity">
+          <span class="cr-online-identity-label">"Fighting as"</span>
+          <span class="cr-online-identity-name">"Kai"</span>
+        </p>
+      </div>
+      <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+        <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+        <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+        <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+        <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+          <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+          </div>
+          <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+        </form>
+      </section>
+      <p class="cr-online-error" hidden role="alert"></p>
+      <div class="cr-online-footer">
+        <button class="cr-btn cr-online-back" type="button">"Back"</button>
+        <p class="cr-online-status" data-kind="local" role="status">
+          <span class="cr-online-status-kind">"No server"</span>
+          <span class="cr-online-status-text">"Local test mode: rooms work between tabs on this device"</span>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### name cleared
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-head">
+  <p class="cr-lobby-kicker">"Cage Rivals"</p>
+  <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+  <p class="cr-online-identity">
+    <span class="cr-online-identity-label">"Fighting as"</span>
+    <span class="cr-online-identity-name is-empty">"No name yet"</span>
+  </p>
+</div>
+
+##### status local
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="local" role="status">
+    <span class="cr-online-status-kind">"No server"</span>
+    <span class="cr-online-status-text">"Line for local"</span>
+  </p>
+</div>
+
+##### status online
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="online" role="status">
+    <span class="cr-online-status-kind">"Online"</span>
+    <span class="cr-online-status-text">"Line for online"</span>
+  </p>
+</div>
+
+##### status connecting
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="connecting" role="status">
+    <span class="cr-online-status-kind">"Connecting"</span>
+    <span class="cr-online-status-text">"Line for connecting"</span>
+  </p>
+</div>
+
+##### status offline
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="offline" role="status">
+    <span class="cr-online-status-kind">"Offline"</span>
+    <span class="cr-online-status-text">"Line for offline"</span>
+  </p>
+</div>
+
+##### status error
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="error" role="status">
+    <span class="cr-online-status-kind">"Not connected"</span>
+    <span class="cr-online-status-text">"Line for error"</span>
+  </p>
+</div>
+
+##### status word only
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="online" role="status">
+    <span class="cr-online-status-kind">"Online"</span>
+    <span class="cr-online-status-text"></span>
+  </p>
+</div>
+
+##### status unknown kind with text
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="nonsense" role="status">
+    <span class="cr-online-status-kind" hidden></span>
+    <span class="cr-online-status-text">"Only the text"</span>
+  </p>
+</div>
+
+##### status unknown kind no text
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind="nonsense" hidden role="status">
+    <span class="cr-online-status-kind" hidden></span>
+    <span class="cr-online-status-text"></span>
+  </p>
+</div>
+
+##### status reset
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" data-kind hidden role="status">
+    <span class="cr-online-status-kind" hidden></span>
+    <span class="cr-online-status-text"></span>
+  </p>
+</div>
+
+##### busy create
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" aria-busy="true" aria-disabled="true" type="button">"Creating room..."</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" readonly spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" aria-disabled="true" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### busy join
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" aria-disabled="true" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" readonly spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" aria-busy="true" aria-disabled="true" type="submit">"Joining..."</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### busy create no label
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" aria-busy="true" aria-disabled="true" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" readonly spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" aria-disabled="true" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### busy unknown action
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### busy over
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### error
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-column">
+  <div class="cr-online-head">
+    <p class="cr-lobby-kicker">"Cage Rivals"</p>
+    <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+    <p class="cr-online-identity">
+      <span class="cr-online-identity-label">"Fighting as"</span>
+      <span class="cr-online-identity-name is-empty">"No name yet"</span>
+    </p>
+  </div>
+  <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+    <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+    <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+    <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+    <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+      <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+      <div class="cr-online-join-row">
+        <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+        <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+      </div>
+      <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+    </form>
+  </section>
+  <p class="cr-online-error" role="alert">"No room uses that code. Check it and try again."</p>
+  <div class="cr-online-footer">
+    <button class="cr-btn cr-online-back" type="button">"Back"</button>
+    <p class="cr-online-status" hidden role="status">
+      <span class="cr-online-status-kind"></span>
+      <span class="cr-online-status-text"></span>
+    </p>
+  </div>
+</div>
+
+##### error cleared
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<div class="cr-online-column">
+  <div class="cr-online-head">
+    <p class="cr-lobby-kicker">"Cage Rivals"</p>
+    <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+    <p class="cr-online-identity">
+      <span class="cr-online-identity-label">"Fighting as"</span>
+      <span class="cr-online-identity-name is-empty">"No name yet"</span>
+    </p>
+  </div>
+  <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+    <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+    <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+    <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+    <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+      <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+      <div class="cr-online-join-row">
+        <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+        <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+      </div>
+      <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+    </form>
+  </section>
+  <p class="cr-online-error" hidden role="alert"></p>
+  <div class="cr-online-footer">
+    <button class="cr-btn cr-online-back" type="button">"Back"</button>
+    <p class="cr-online-status" hidden role="status">
+      <span class="cr-online-status-kind"></span>
+      <span class="cr-online-status-text"></span>
+    </p>
+  </div>
+</div>
+
+##### prefilled
+focus: button.cr-btn.cr-online-join-button
+<div>
+  <div class="cr-online" aria-labelledby="cr-online-#-title" role="region">
+    <div class="cr-online-column">
+      <div class="cr-online-head">
+        <p class="cr-lobby-kicker">"Cage Rivals"</p>
+        <h2 class="cr-online-title" id="cr-online-#-title">"Online"</h2>
+        <p class="cr-online-identity">
+          <span class="cr-online-identity-label">"Fighting as"</span>
+          <span class="cr-online-identity-name is-empty">"No name yet"</span>
+        </p>
+      </div>
+      <section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+        <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+        <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+        <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+        <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+          <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="HKX4M7" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+          </div>
+          <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+        </form>
+      </section>
+      <p class="cr-online-error" hidden role="alert"></p>
+      <div class="cr-online-footer">
+        <button class="cr-btn cr-online-back" type="button">"Back"</button>
+        <p class="cr-online-status" hidden role="status">
+          <span class="cr-online-status-kind"></span>
+          <span class="cr-online-status-text"></span>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+##### prefilled from link text
+focus: button.cr-btn.cr-online-join-button
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="?ROOM=ABC234" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### prefilled nonsense
+focus: button.cr-btn.cr-online-join-button
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="ZZ" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### typed code
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="ABC234" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### typed link
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="https://example.test/?room=abc" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### submit empty
+focus: input.cr-online-input
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" aria-invalid="true" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" id="cr-online-#-code-error">"Type a room code first. Room codes are 6 letters and numbers."</p>
+  </form>
+</section>
+
+##### submit bad code
+focus: input.cr-online-input
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="HKX" aria-describedby="cr-online-#-code-error" aria-invalid="true" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" id="cr-online-#-code-error">"Room codes are 6 letters and numbers."</p>
+  </form>
+</section>
+
+##### error clears on typing
+focus: input.cr-online-input
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="HKX4" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### hidden while busy
+focus: none
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
+
+##### focus on back
+focus: button.cr-btn.cr-online-back
+<div class="cr-online-footer">
+  <button class="cr-btn cr-online-back" type="button">"Back"</button>
+  <p class="cr-online-status" hidden role="status">
+    <span class="cr-online-status-kind"></span>
+    <span class="cr-online-status-text"></span>
+  </p>
+</div>
+
+##### focus on a stranger falls back
+focus: button.cr-btn.cr-btn-primary.cr-online-create
+<section class="cr-online-section cr-online-private" aria-labelledby="cr-online-#-private">
+  <h3 class="cr-online-section-title" id="cr-online-#-private">"Private match"</h3>
+  <p class="cr-online-section-text">"Make a room and send the code to a friend, or join theirs."</p>
+  <button class="cr-btn cr-btn-primary cr-online-create" type="button">"Create room"</button>
+  <form class="cr-online-join" aria-labelledby="cr-online-#-join-label" novalidate>
+    <label class="cr-online-join-label" for="cr-online-#-code" id="cr-online-#-join-label">"Room code or invite link"</label>
+    <div class="cr-online-join-row">
+      <input class="cr-online-input" .value="" aria-describedby="cr-online-#-code-error" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go" id="cr-online-#-code" maxlength="300" name="room" placeholder="ABC234" spellcheck="false" type="text"></input>
+      <button class="cr-btn cr-online-join-button" type="submit">"Join"</button>
+    </div>
+    <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
+  </form>
+</section>
