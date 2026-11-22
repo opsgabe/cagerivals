@@ -272,6 +272,12 @@
   display: none;
 }
 
+.cr-gym[data-tab="customize"] .cr-gym-caption-name {
+  font-size: var(--cr-step-0);
+  line-height: 1.15;
+  white-space: normal;
+}
+
 /* The name is in the top bar; the row under the fighter speaks only while something is previewed. It keeps its box. */
 .cr-gym[data-tab="customize"] .cr-gym-caption-row:not(.is-captioned) {
   visibility: hidden;
