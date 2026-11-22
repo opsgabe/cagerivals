@@ -527,6 +527,36 @@ describe('gym, behaviour', () => {
     }
   });
 
+  test('insets: the stack starts at the higher of the name and the slots, and the column beside him at the more left of the two (D85)', () => {
+    const real = globalThis.window;
+    const realStyle = globalThis.getComputedStyle;
+    globalThis.window = { innerHeight: 500, innerWidth: 900 };
+    try {
+      const gym = made();
+      gym.show();
+      const find = gym.element.querySelector;
+      let party = null;
+      gym.element.querySelector = (selector) => (selector.includes('cr-party-gym') ? { getBoundingClientRect: () => party } : find.call(gym.element, selector));
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => ' below' });
+      // The fake page puts the name at the top (0): a party row higher than that does not exist, one lower does not move the stack,
+      // and one with no size (the tab does not draw it) is ignored.
+      party = { top: -40, height: 56, left: 0, width: 200 };
+      assert.equal(gym.insets().stack, 540, 'the slots start above the name: the stack starts there');
+      party = { top: 60, height: 56, left: 0, width: 200 };
+      assert.equal(gym.insets().stack, 500, 'the name is the higher');
+      party = { top: -40, height: 0, left: 0, width: 0 };
+      assert.equal(gym.insets().stack, 500, 'a row that is not drawn has no say');
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => ' side' });
+      party = { top: 60, height: 56, left: -30, width: 200 };
+      assert.equal(gym.insets().right, 930, 'the column starts at the slots, which are further left than the name');
+      party = { top: 60, height: 56, left: 70, width: 200 };
+      assert.equal(gym.insets().right, 900, 'or at the name');
+    } finally {
+      if (real) globalThis.window = real; else delete globalThis.window;
+      if (realStyle) globalThis.getComputedStyle = realStyle; else delete globalThis.getComputedStyle;
+    }
+  });
+
   test('the strings a player controls are text: a name with markup stays text', () => {
     const gym = createGym(parent);
     gym.setIdentity({ displayName: '<img src=x onerror=alert(1)>' });
