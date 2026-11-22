@@ -17,7 +17,11 @@
   /* How far right of the middle the hero stands (4 percent of the width, from 1100 px up): the same numbers as HERO_SHIFT in
      src/arena/gym/gym-camera.js, and the caption and the party stand under him, not under the middle (D65). */
   --cr-hero-shift: 0px;
-  --cr-gym-backdrop: #0f1013;
+  /* The rooftop's night: the colour of the 3D scene's background (GYM_SKY.backdrop in src/arena/gym/gym-backdrop.js; a test pins
+     the two together) and the picture the boot skeleton and the veil paint until the scene is drawn: sky, the warm glow of the
+     city, the dark roof (Lobby v2, D67). */
+  --cr-gym-backdrop: #0d1335;
+  --cr-gym-backdrop-image: linear-gradient(180deg, #070a22 0%, #121a52 30%, #4a2f78 47%, #1a1740 53%, #131a42 64%, #0d1335 100%);
   /* The Settings gear: a ring with eight teeth, as a mask picture (an original drawing, nothing downloaded). */
   --cr-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='3'%3E%3Ccircle r='5.5'/%3E%3Cpath d='M0 -8V-11M0 8V11M-8 0H-11M8 0H11M5.7 5.7L7.8 7.8M-5.7 -5.7L-7.8 -7.8M5.7 -5.7L7.8 -7.8M-5.7 5.7L-7.8 7.8'/%3E%3C/g%3E%3C/svg%3E");
 }
@@ -1079,7 +1083,7 @@ p.cr-gym-wallet {
   inset: 0;
   z-index: 2;
   overflow: hidden;
-  background: var(--cr-gym-backdrop, #0f1013);
+  background: var(--cr-gym-backdrop-image, var(--cr-gym-backdrop, #0d1335));
   opacity: 0;
   pointer-events: none;
   transition: opacity 300ms var(--cr-ease);
@@ -1140,6 +1144,7 @@ p.cr-gym-wallet {
   z-index: calc(var(--cr-z-menu) - 1);
   overflow: hidden;
   background: var(--cr-gym-backdrop);
+  background-image: var(--cr-gym-backdrop-image);
   color: var(--cr-dim);
   font-family: var(--cr-font-text);
 }
@@ -1272,7 +1277,7 @@ html:has(.cr-gym:not([hidden])) #hint.is-counter {
   justify-items: center;
   gap: var(--cr-space-4);
   padding: var(--cr-space-5);
-  background: var(--cr-gym-backdrop, #0f1013);
+  background: var(--cr-gym-backdrop, #0d1335);
   color: var(--cr-text);
   text-align: center;
   font-family: var(--cr-font-text);

@@ -487,7 +487,7 @@ export async function build({ THREE }) {
 
   if (params.get('backdrop') !== 'off') {
     const backdrop = document.createElement('div');
-    backdrop.style.cssText = 'position:fixed;inset:0;background:radial-gradient(circle at 50% 55%, #3a3f4d, #0f1013 75%)';
+    backdrop.style.cssText = 'position:fixed;inset:0;background:var(--cr-gym-backdrop-image, #0d1335)'; // the rooftop's night, as the veil paints it
     document.body.append(backdrop);
   }
   const ui = document.createElement('div');
