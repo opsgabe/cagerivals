@@ -119,6 +119,17 @@
   white-space: nowrap;
 }
 
+/* A 1700 px screen gets a presence card in proportion: one type step up. */
+@media (min-width: 1700px) {
+  .cr-soc-handle-title {
+    font-size: var(--cr-step-1);
+  }
+
+  .cr-soc-handle-line {
+    font-size: var(--cr-step-0);
+  }
+}
+
 .cr-soc-handle-skeleton {
   display: grid;
   gap: 4px;
