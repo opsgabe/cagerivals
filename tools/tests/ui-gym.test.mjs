@@ -520,7 +520,8 @@ describe('gym, behaviour', () => {
     try {
       gym.show();
       // the fake page gives every element the box top 0, bottom 100: the bar is soft, and so is the stack under him (D63)
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+      // and 24 px of air are kept between his platform and the stack (D85)
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
     } finally {
       if (real) globalThis.window = real; else delete globalThis.window;
     }
@@ -585,15 +586,18 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
         const gym = made();
         gym.show();
         strip('below');
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
         strip('side');
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 0 }, 'the stack stands beside him: no room under him is kept');
+        // The fake page gives the rail's right edge 100 and the name's left edge 0 in a window 900 wide: he stands in the room between them.
+        assert.deepEqual(gym.insets(), {
+          bar: 100, stack: 0, air: 12, left: 100, right: 900,
+        }, 'the stack stands beside him: no room under him is kept, but the room between the rail and it is his, with 12 px of air at the window\'s edge');
         strip('sheet');
-        assert.deepEqual(gym.insets(), { top: 100, bottom: 500 }, 'the sheet is the floor of his room and the bar is above it, both for certain');
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24 }, 'the sheet is the floor of his room and the bar is above it, both for certain');
         strip('nonsense');
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'a word it does not know is the default');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'a word it does not know is the default');
         globalThis.getComputedStyle = () => { throw new Error('no styles here'); };
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'a page that cannot say is the default');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'a page that cannot say is the default');
       });
     } finally {
       if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
@@ -604,16 +608,16 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     withWindow(() => {
       const gym = made();
       gym.show();
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
       let taken = null;
       gym.mount(panelNode(), { insets: () => taken });
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'closed');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'closed');
       taken = { right: 300, bottom: 0 };
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, right: 300, left: 100 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, right: 300, left: 100 });
       taken = { right: 0, bottom: 650 };
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 650 }, 'a sheet across the window takes room at the bottom only');
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 650, air: 24 }, 'a sheet across the window takes room at the bottom only');
       taken = { right: 0, bottom: 300 };
-      assert.deepEqual(gym.insets(), { top: 100, bottom: 300 }, 'and is the floor of the fighter\'s room even where the caption is lower');
+      assert.deepEqual(gym.insets(), { top: 100, bottom: 300, air: 24 }, 'and is the floor of the fighter\'s room even where the caption is lower');
     });
   });
 
@@ -621,21 +625,21 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     withWindow(() => {
       const gym = made();
       gym.show();
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 }, 'alone: no side edge');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'alone: no side edge');
       gym.element.classList.add('has-partner');
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, left: 108 }, 'the rail ends at 100 on the fake page, and 8 px of air');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, left: 108 }, 'the rail ends at 100 on the fake page, and 8 px of air');
       // The friends card is found by its class; its left edge at 700 of a 900 wide window leaves 200 + 8 on the right.
       const find = gym.element.querySelector;
       gym.element.querySelector = (selector) => (selector.includes('cr-soc-handle') ? { getBoundingClientRect: () => ({ left: 700 }) } : find.call(gym.element, selector));
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, left: 108, right: 208 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, left: 108, right: 208 });
       // A wide screen keeps the shift of D65 instead, and a phone held upright (the sheet) keeps its hard edges.
       globalThis.window.innerWidth = 1366;
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
       globalThis.window.innerWidth = 900;
       const real = globalThis.getComputedStyle;
       globalThis.getComputedStyle = () => ({ getPropertyValue: () => 'sheet' });
       try {
-        assert.deepEqual(gym.insets(), { top: 100, bottom: 500 });
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24 });
       } finally {
         if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
       }
@@ -802,7 +806,7 @@ describe('gym, the social parts (step 4)', () => {
       let second = null;
       gym.mount(document.createElement('div'), { insets: () => first });
       gym.mount(document.createElement('div'), { insets: () => second });
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
       second = { right: 200, bottom: 0 };
       assert.equal(gym.insets().right, 200);
       first = { right: 320, bottom: 0 };
@@ -819,5 +823,58 @@ describe('gym, the social parts (step 4)', () => {
     assert.equal(gym.busy, false);
     gym.setBusy(true);
     assert.equal(gym.busy, true);
+  });
+});
+
+// The name and the party stand clear under (or beside) the hero's platform, in one row where there is the width (Lobby v2 repair,
+// D85). The numbers come from the real page; this pins the style sheet's side of them, which no stand-in page can lay out.
+describe('the name and party stack under the platform (D85)', () => {
+  let css;
+  before(async () => {
+    const { readFileSync } = await import('node:fs');
+    css = readFileSync(new URL('../../src/ui/gym-social.css', import.meta.url), 'utf8');
+  });
+  // The body of the first rule or media block that starts with `head`.
+  const block = (head, after = '') => {
+    const at = css.indexOf(head, after ? css.indexOf(after) : 0);
+    assert.ok(at >= 0, `${head} is in the style sheet`);
+    let depth = 0;
+    for (let i = css.indexOf('{', at); i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      if (css[i] === '}' && --depth === 0) return css.slice(at, i + 1);
+    }
+    return css.slice(at);
+  };
+
+  test('from 1280 px the name plate and the two slots are one row, as tall as each other, on the same line', () => {
+    const wide = block('@media (min-width: 1280px) {');
+    assert.match(wide, /--cr-strip-w: calc\(var\(--cr-strip-plate\) \+ var\(--cr-space-2\) \+ 2 \* var\(--cr-soc-slot-w\) \+ var\(--cr-space-2\)\)/, 'the row is the plate, a gap and the two slots');
+    assert.match(wide, /--cr-strip-left: calc\(50% \+ var\(--cr-hero-shift\) - var\(--cr-strip-w\) \/ 2\)/, 'centred on the hero, who stands right of the middle');
+    assert.match(wide, /\.cr-gym-caption \{[^}]*bottom: var\(--cr-strip-bottom\);[^}]*left: var\(--cr-strip-left\);/);
+    assert.match(wide, /\.cr-party-gym \{[^}]*bottom: var\(--cr-strip-bottom\);[^}]*left: calc\(var\(--cr-strip-left\) \+ var\(--cr-strip-plate\) \+ var\(--cr-space-2\)\);/, 'the slots start where the plate ends');
+    assert.match(wide, /\.cr-gym-caption-row \{[^}]*min-height: var\(--cr-soc-slot-h\);/, 'the plate is as tall as the slots');
+    assert.match(block('@media (min-width: 1280px) and (max-width: 1699px) {'), /--cr-soc-slot-h: 52px;/, 'a laptop row is 52 px, a 1700 px screen keeps its 72');
+  });
+
+  test('the row is not made for the friends drawer or the other tabs: the rules are for the Gym tab with the drawer shut', () => {
+    const wide = block('@media (min-width: 1280px) {');
+    for (const rule of wide.match(/\.cr-gym[^{]*\{/g)) assert.match(rule, /\[data-tab="gym"\]:not\(\.is-friends-open\)/, rule);
+  });
+
+  test('a phone held sideways: the column beside him is as wide as the two slots, so the room between the rail and it is what a platform needs', () => {
+    const side = block('@media (max-height: 500px) and (orientation: landscape) {', 'A phone held sideways (844 x 390) has no room under a hero');
+    const width = 'width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));';
+    const names = side.match(/\.cr-gym-caption \{[^}]*\}/g) ?? [];
+    assert.ok(names.some((rule) => rule.includes(width) && rule.includes('right: var(--cr-soc-edge)')), 'the name plate');
+    assert.ok((side.match(/\.cr-party-gym \{[^}]*\}/g) ?? []).some((rule) => rule.includes(width) && rule.includes('right: var(--cr-soc-edge)')), 'the slots');
+  });
+
+  test('a phone held upright, alone: the plate and the one slot that is not "You" are one row 220 px above the foot (the sheet is 209), and with a partner the old two rows stay', () => {
+    const upright = block('@media (max-width: 560px) and (orientation: portrait) {', 'A phone held upright: the rail is a sheet across the foot and the name and the party stand on it');
+    assert.match(upright, /:not\(\.has-partner\) \.cr-gym-caption \{[^}]*bottom: calc\(220px \+ env\(safe-area-inset-bottom\)\);/);
+    assert.match(upright, /:not\(\.has-partner\) \.cr-party-gym \{[^}]*bottom: calc\(220px \+ env\(safe-area-inset-bottom\)\);/);
+    assert.match(upright, /:not\(\.has-partner\) \.cr-party-you:not\(\.cr-party-ready\) \{\s*display: none;/, 'the static "You" is the plate\'s name; the ready button stays');
+    assert.match(upright, /data-text-size="large"\][^{]*\{\s*bottom: calc\(228px/, 'bigger type raises the row with the rail');
+    assert.match(upright, /data-text-size="larger"\][^{]*\{\s*bottom: calc\(236px/);
   });
 });

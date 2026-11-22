@@ -82,6 +82,10 @@ function roomStage(room) {
 
 // Pixels between a party of two on a narrow screen and the rail on one side, the friends card on the other.
 const PAIR_GAP = 8;
+// How far the hero's platform is kept from what lies over the picture: 24 px from a panel (the name and party stack, the rail, the
+// sheet), 12 px from the window's own edge (a phone held sideways has the stack in a column beside him, nothing under him).
+// The same numbers as FOOTING in src/arena/gym/gym-camera.js; a test pins them together.
+const FOOT_AIR = { panel: 24, edge: 12 };
 
 export function createGym(parent) {
   const uid = `cr-gym-${++gymCount}`;
@@ -481,9 +485,19 @@ export function createGym(parent) {
     // sideways: no room under him) or in the sheet across the foot of a phone held upright ("sheet").
     insets() {
       const barBottom = Math.max(0, bar.getBoundingClientRect().bottom);
-      const below = Math.max(0, window.innerHeight - caption.getBoundingClientRect().top);
+      // The stack is the name and the party: in one row on a wide screen, in two above each other elsewhere, so the top of the
+      // higher of the two is where it starts. The party is not drawn on every tab (no size, then).
+      const partyBox = element.querySelector('.cr-party-gym')?.getBoundingClientRect();
+      const stackTop = Math.min(caption.getBoundingClientRect().top, partyBox && partyBox.height > 0 ? partyBox.top : Infinity);
+      const below = Math.max(0, window.innerHeight - stackTop);
       const strip = stripMode();
       const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
+      out.air = strip === 'side' ? FOOT_AIR.edge : FOOT_AIR.panel;
+      // Beside him, the column of the name and the party is a panel at the right: he stands in the room between the rail and it.
+      if (strip === 'side') {
+        out.left = Math.max(0, rail.getBoundingClientRect().right);
+        out.right = Math.max(0, window.innerWidth - Math.min(caption.getBoundingClientRect().left, partyBox && partyBox.width > 0 ? partyBox.left : Infinity));
+      }
       const taken = panels.map((parts) => parts.insets?.()).find(Boolean);
       // Two fighters on a narrow screen (a phone held sideways) stand in the room between the rail and the friends card, not
       // behind either (Lobby v2 repair, D74).

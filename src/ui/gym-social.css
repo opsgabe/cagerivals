@@ -1194,17 +1194,24 @@
     --cr-gym-strip: side;
   }
 
+  /* The column is as wide as the two slots (the party's own width), so the hero and his platform have the room between the rail and
+     it: 244 px of column leave about 330 at 844 wide, a platform's width with 24 px clear of each (D85). */
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption-name {
+    font-size: var(--cr-step-0);
+    letter-spacing: 0.04em;
+  }
+
   .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption {
     right: var(--cr-soc-edge);
     left: auto;
-    width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
+    width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));
     transform: none;
   }
 
   .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
     right: var(--cr-soc-edge);
     left: auto;
-    width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
+    width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));
   }
 
   /* A pair, narrow screen: centred in the free room right of the rail, name above the slots. */
@@ -1247,6 +1254,46 @@
   }
 }
 
+/* A wide screen (1280 px and up): the name plate and the two slots stand in one row under the hero's platform, as tall as each
+   other, centred on the hero. The stack is one row high, so the hero and the whole of his platform fit above it with 24 px
+   clear (D85). Below 1280 the rail would be in the way of a row this long, so the name stands above the slots as before. */
+@media (min-width: 1280px) {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
+    --cr-strip-plate: 320px;
+    --cr-strip-w: calc(var(--cr-strip-plate) + var(--cr-space-2) + 2 * var(--cr-soc-slot-w) + var(--cr-space-2));
+    --cr-strip-left: calc(50% + var(--cr-hero-shift) - var(--cr-strip-w) / 2);
+    --cr-strip-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
+  }
+
+  .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+    bottom: var(--cr-strip-bottom);
+    left: var(--cr-strip-left);
+    width: var(--cr-strip-plate);
+    transform: none;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption-row {
+    min-height: var(--cr-soc-slot-h);
+    padding-block: 0;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+    bottom: var(--cr-strip-bottom);
+    left: calc(var(--cr-strip-left) + var(--cr-strip-plate) + var(--cr-space-2));
+    right: auto;
+    width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));
+    justify-content: flex-start;
+  }
+}
+
+/* On a laptop screen the row is 52 px tall, not 64, and 8 px from the foot of the window: the hero and his platform want the height. */
+@media (min-width: 1280px) and (max-width: 1699px) {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
+    --cr-soc-slot-h: 52px;
+    --cr-strip-bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
+  }
+}
+
 /* A phone held upright: the rail is a sheet across the foot and the name and the party stand on it; the fighter is above all of it. */
 @media (max-width: 560px) and (orientation: portrait) {
   .cr-gym {
@@ -1259,6 +1306,43 @@
 
   .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
     right: 0;
+  }
+
+  /* Alone, the name plate and the one slot that is not "You" (the name is in the plate) stand in one row: the stack is 44 px high
+     and not 96, so the hero and the whole of his platform have the height (D85). With a partner in the picture, the plate
+     stands above the two slots as before. */
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption-name {
+    font-size: var(--cr-step-0);
+    letter-spacing: 0.04em;
+  }
+
+  .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption {
+    bottom: calc(220px + env(safe-area-inset-bottom));
+    left: var(--cr-space-2);
+    width: calc(100vw - 3 * var(--cr-space-2) - var(--cr-soc-slot-w));
+    transform: none;
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
+    bottom: calc(220px + env(safe-area-inset-bottom));
+    right: var(--cr-space-2);
+    left: auto;
+    width: var(--cr-soc-slot-w);
+  }
+
+  /* The rail is taller with bigger type, so the row keeps the same clear distance above it (11 px: the 15 px the old rows kept less 4). */
+  :root[data-text-size="large"] .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption,
+  :root[data-text-size="large"] .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
+    bottom: calc(228px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-text-size="larger"] .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption,
+  :root[data-text-size="larger"] .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
+    bottom: calc(236px + env(safe-area-inset-bottom));
+  }
+
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-you:not(.cr-party-ready) {
+    display: none;
   }
 }
 
