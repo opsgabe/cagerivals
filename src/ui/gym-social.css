@@ -1,5 +1,5 @@
 /* The friends panel, the Social tab and the party under the fighter (src/ui/gym-social.js, gym-party.js). The panel is a
-   column at the right behind a 120 x 72 handle on the Gym tab; the Social tab is a wider panel at the right with every
+   column at the right behind a handle (a small presence card) on the Gym tab; the Social tab is a wider panel at the right with every
    action a button; the party is two slots under the fighter, in the free middle between the rail and whatever panel is
    open. Every box has a size of its own, the lists scroll inside their panel, and each message has a line reserved for it,
    so nothing moves when data arrives (spec 7.2). Everything over the 3D view has a backing of at least 0.88 (spec 7.7,
@@ -11,6 +11,7 @@
   --cr-soc-tab-w: 560px;
   --cr-soc-slot-w: 180px;
   --cr-soc-slot-h: 64px;
+  --cr-soc-handle-w: 144px;
   --cr-soc-edge: max(var(--cr-space-4), env(safe-area-inset-right));
 }
 
@@ -29,6 +30,7 @@
     --cr-soc-tab-w: 640px;
     --cr-soc-slot-w: 200px;
     --cr-soc-slot-h: 72px;
+    --cr-soc-handle-w: 176px;
   }
 }
 
@@ -38,6 +40,7 @@
     --cr-soc-tab-w: 400px;
     --cr-soc-slot-w: 120px;
     --cr-soc-slot-h: 44px;
+    --cr-soc-handle-w: 128px;
   }
 
   .cr-gym {
@@ -60,34 +63,47 @@
   display: none !important;
 }
 
-/* ---- The handle: Friends, 3 online, 2 requests ---- */
+/* ---- The handle: Friends, 3 online, 2 requests ----
+   A presence card sized to what it says: a title row with a chevron (it opens the list), the status, and the requests only
+   while there are some. It grows downward by one line when a request comes, and nothing is under it, so nothing moves. */
 
 .cr-soc-handle {
   position: absolute;
-  top: var(--cr-soc-top);
+  top: calc(var(--cr-gym-bar) + var(--cr-space-2));
   right: var(--cr-soc-edge);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   /* From the top, so a line that comes or goes (the requests) moves nothing above it. */
   justify-content: flex-start;
-  gap: 1px;
-  width: 120px;
-  height: 72px;
-  padding: var(--cr-space-1) var(--cr-space-2);
-  border: 1px solid var(--cr-line);
+  gap: 2px;
+  width: var(--cr-soc-handle-w);
+  padding: var(--cr-space-2);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
   background: var(--cr-gym-backing);
   pointer-events: auto;
   text-align: left;
 }
 
 .cr-soc-handle-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-family: var(--cr-font-display);
   font-size: var(--cr-step-0);
   font-stretch: condensed;
   font-weight: 800;
   letter-spacing: 0.08em;
+  line-height: 1.2;
   text-transform: uppercase;
+}
+
+.cr-soc-handle-title::after {
+  content: "\203A";
+  color: var(--cr-gold);
+  font-size: var(--cr-step-1);
+  line-height: 1;
 }
 
 .cr-soc-handle-line {
@@ -107,6 +123,11 @@
   display: grid;
   gap: 4px;
   width: 100%;
+}
+
+/* One skeleton row, the height of the status line, so the card is the same size before and after the data comes. */
+.cr-soc-handle-skeleton .cr-soc-skeleton-row:nth-child(n + 2) {
+  display: none;
 }
 
 /* ---- The panel and the Social tab: the same box, at a different width ---- */
@@ -767,7 +788,7 @@
 .cr-party-gym .cr-party-invites {
   position: fixed;
   top: var(--cr-soc-top);
-  right: calc(var(--cr-soc-edge) + 120px + var(--cr-space-2));
+  right: calc(var(--cr-soc-edge) + var(--cr-soc-handle-w) + var(--cr-space-2));
   z-index: 3;
   justify-items: end;
   pointer-events: none;
@@ -1015,7 +1036,7 @@
   }
 
   .cr-party-gym .cr-party-invites {
-    top: calc(var(--cr-soc-top) + 72px + var(--cr-space-2));
+    top: calc(var(--cr-gym-bar) + var(--cr-space-2) + 72px + var(--cr-space-2));
     right: var(--cr-space-2);
     left: var(--cr-space-2);
     justify-items: stretch;
