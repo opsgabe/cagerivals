@@ -521,7 +521,7 @@ describe('gym, behaviour', () => {
       gym.show();
       // the fake page gives every element the box top 0, bottom 100: the bar is soft, and so is the stack under him (D63)
       // and 24 px of air are kept between his platform and the stack (D85)
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 });
     } finally {
       if (real) globalThis.window = real; else delete globalThis.window;
     }
@@ -616,7 +616,7 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
         const gym = made();
         gym.show();
         strip('below');
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 });
         strip('side');
         // The fake page gives the rail's right edge 100 and the name's left edge 0 in a window 900 wide: he stands in the room between them.
         assert.deepEqual(gym.insets(), {
@@ -625,9 +625,9 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
         strip('sheet');
         assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24 }, 'the sheet is the floor of his room and the bar is above it, both for certain');
         strip('nonsense');
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'a word it does not know is the default');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 }, 'a word it does not know is the default');
         globalThis.getComputedStyle = () => { throw new Error('no styles here'); };
-        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'a page that cannot say is the default');
+        assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 }, 'a page that cannot say is the default');
       });
     } finally {
       if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
@@ -638,12 +638,12 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     withWindow(() => {
       const gym = made();
       gym.show();
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 });
       let taken = null;
       gym.mount(panelNode(), { insets: () => taken });
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'closed');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 }, 'closed');
       taken = { right: 300, bottom: 0 };
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, right: 300, left: 100 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100, right: 300, left: 100 });
       taken = { right: 0, bottom: 650 };
       assert.deepEqual(gym.insets(), { top: 100, bottom: 650, air: 24 }, 'a sheet across the window takes room at the bottom only');
       taken = { right: 0, bottom: 300 };
@@ -655,16 +655,16 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
     withWindow(() => {
       const gym = made();
       gym.show();
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 }, 'alone: no side edge');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 }, 'alone: no side edge');
       gym.element.classList.add('has-partner');
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, left: 108 }, 'the rail ends at 100 on the fake page, and 8 px of air');
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100, left: 108 }, 'the rail ends at 100 on the fake page, and 8 px of air');
       // The friends card is found by its class; its left edge at 700 of a 900 wide window leaves 200 + 8 on the right.
       const find = gym.element.querySelector;
       gym.element.querySelector = (selector) => (selector.includes('cr-soc-handle') ? { getBoundingClientRect: () => ({ left: 700 }) } : find.call(gym.element, selector));
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, left: 108, right: 208 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100, left: 108, right: 208 });
       // A wide screen keeps the shift of D65 instead, and a phone held upright (the sheet) keeps its hard edges.
       globalThis.window.innerWidth = 1366;
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 });
       globalThis.window.innerWidth = 900;
       const real = globalThis.getComputedStyle;
       globalThis.getComputedStyle = () => ({ getPropertyValue: () => 'sheet' });
@@ -836,7 +836,7 @@ describe('gym, the social parts (step 4)', () => {
       let second = null;
       gym.mount(document.createElement('div'), { insets: () => first });
       gym.mount(document.createElement('div'), { insets: () => second });
-      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24 });
+      assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 24, reachLeft: 100 });
       second = { right: 200, bottom: 0 };
       assert.equal(gym.insets().right, 200);
       first = { right: 320, bottom: 0 };

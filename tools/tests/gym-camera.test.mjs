@@ -376,6 +376,9 @@ const FOOTED = [
   { name: '1920x1080', width: 1920, height: 1080, inset: { bar: 56, stack: 84, air: 24, left: 2 * 77 }, clear: 'stack' },
   { name: '1366x768', width: 1366, height: 768, inset: { bar: 48, stack: 60, air: 24, left: 2 * 55 }, clear: 'stack' },
   { name: '844x390', width: 844, height: 390, inset: { bar: 44, stack: 0, air: 12, left: 252, right: 264 }, clear: 'edge' },
+  // Between 901 and 1279 the name stands above the slots (two rows) and the hero is centred on the screen: his platform must keep
+  // clear of the rail at the left, which is at 312.
+  { name: '1024x768', width: 1024, height: 768, inset: { bar: 48, stack: 140, air: 24, reachLeft: 312 }, clear: 'stack', min: 0.6 },
   { name: '390x844', width: 390, height: 844, inset: { top: 96, bottom: 264, air: 24 }, clear: 'sheet' },
 ];
 
@@ -466,7 +469,7 @@ describe('the platform is part of the fit (D85)', () => {
       assert.ok(got.bottom > got.toe, 'and it reaches below his feet: a podium, not a smear');
       // Beside him: a panel (24 px) or the window's edge (12 px).
       const edge = (hasPanel) => (hasPanel ? cam.FOOTING.panel : cam.FOOTING.edge);
-      const leftEdge = size.inset.left > 0 && size.name === '844x390' ? size.inset.left : 0;
+      const leftEdge = Math.max(size.name === '844x390' ? size.inset.left : 0, size.inset.reachLeft ?? 0);
       const rightEdge = size.name === '844x390' ? size.width - size.inset.right : size.width;
       assert.ok(got.left >= leftEdge + edge(leftEdge > 0) - 0.5, `left edge ${got.left.toFixed(1)} against ${leftEdge}`);
       assert.ok(got.right <= rightEdge - edge(rightEdge < size.width) + 0.5, `right edge ${got.right.toFixed(1)} against ${rightEdge}`);
@@ -475,7 +478,7 @@ describe('the platform is part of the fit (D85)', () => {
         const band = 635 - 95; // the stage band of the real page: under the top bar (95), over the sheet (635)
         assert.ok((got.toe - got.head) / band >= 0.75, `${(((got.toe - got.head) / band) * 100).toFixed(1)} percent of the stage band`);
       } else {
-        assert.ok(got.fraction >= cam.HERO_SHARE.min - 0.005, `hero is ${(got.fraction * 100).toFixed(1)} percent`);
+        assert.ok(got.fraction >= (size.min ?? cam.HERO_SHARE.min - 0.005), `hero is ${(got.fraction * 100).toFixed(1)} percent`);
       }
       assert.ok(got.fraction <= cam.HERO_SHARE.max, `${got.fraction}`);
     });

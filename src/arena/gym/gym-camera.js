@@ -135,10 +135,10 @@ export function projectY(pose, y, viewportHeight, fighterHeight = REFERENCE_HEIG
  * them, and one that fits is kept clear of both. Both are 0 when a caller does not say.
  */
 export function freeRect(width, height, {
-  top = 0, bottom = 0, left = 0, right = 0, bar = 0, stack = 0, air = 0,
+  top = 0, bottom = 0, left = 0, right = 0, bar = 0, stack = 0, air = 0, reachLeft = left,
 } = {}) {
   return {
-    left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom), bar, stack, air,
+    left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom), bar, stack, air, reachLeft,
   };
 }
 
@@ -221,9 +221,15 @@ export function footingRadius(pose, width, height, rect, fighterHeight = REFEREN
   const scale = fighterHeight / REFERENCE_HEIGHT;
   const perMetre = height / (2 * pose.distance * scale * TAN);
   const { head, feet } = heroSpan(pose, height, fighterHeight);
-  const margin = (hasPanel) => (hasPanel ? FOOTING.panel : FOOTING.edge);
+  // Where the platform's middle is: the middle of the free width, slid by the lean of his guard. How far each way it may reach is
+  // what lies at that side: the free rectangle's edge (a panel, or the window's own edge), and on the left `reachLeft`, the rail's
+  // edge, which can be further right than the room the hero is centred in (a screen too narrow for the shift of D65).
+  const centre = (rect.left + rect.right) / 2 + (pose.full ? heroLean(width, feet - head) : 0);
+  const reachLeft = Math.max(rect.left, rect.reachLeft ?? 0);
+  const marginLeft = reachLeft > 0 ? FOOTING.panel : FOOTING.edge;
+  const marginRight = rect.right < width ? FOOTING.panel : FOOTING.edge;
   // (4 px more: the camera drifts six degrees either way, which moves a platform out to the side of the middle by that much.)
-  const room = (rect.right - rect.left) / 2 - Math.max(margin(rect.left > 0), margin(rect.right < width)) - (pose.full ? heroLean(width, feet - head) : 0) - (spread > 0 ? 4 : 0);
+  const room = Math.min(centre - reachLeft - marginLeft, rect.right - centre - marginRight) - (spread > 0 ? 4 : 0);
   // A circle's silhouette is widest a little nearer the lens than its middle, where the picture is a little bigger: by the
   // factor 1 / sqrt(1 - (r / distance) squared), worked out for the biggest platform so it is never short.
   const q = (FOOTING.skirt * max) / (pose.distance * scale);

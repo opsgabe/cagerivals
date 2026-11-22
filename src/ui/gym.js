@@ -493,6 +493,9 @@ export function createGym(parent) {
       const strip = stripMode();
       const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
       out.air = strip === 'side' ? FOOT_AIR.edge : FOOT_AIR.panel;
+      // Under him, the rail is at the left and his platform must stay clear of it too, though he is centred on the screen (not in the
+      // room right of the rail) below 1100 px wide.
+      if (strip === 'below') out.reachLeft = Math.max(0, rail.getBoundingClientRect().right);
       // Beside him, the column of the name and the party is a panel at the right: he stands in the room between the rail and it.
       if (strip === 'side') {
         out.left = Math.max(0, rail.getBoundingClientRect().right);
@@ -517,6 +520,7 @@ export function createGym(parent) {
         out.bottom = taken.bottom;
         delete out.bar;
         delete out.stack;
+        delete out.reachLeft;
       }
       return out;
     },
