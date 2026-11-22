@@ -366,3 +366,158 @@ describe('fit: the rest of the full-body poses and the close-ups', () => {
     assert.equal(camera.aspect, 800 / 600);
   });
 });
+
+// ---- The hero's platform is part of the fit (Lobby v2 repair, D85) ----
+
+// The Gym tab at the four sizes, as measured on the real page (the name and the party in one row under the platform on a laptop and
+// wider, a column beside him on a phone held sideways, one row on the sheet of a phone held upright): what each bar, panel and
+// stack takes, and the air kept between his platform and it (gym.js insets()).
+const FOOTED = [
+  { name: '1920x1080', width: 1920, height: 1080, inset: { bar: 56, stack: 84, air: 24, left: 2 * 77 }, clear: 'stack' },
+  { name: '1366x768', width: 1366, height: 768, inset: { bar: 48, stack: 60, air: 24, left: 2 * 55 }, clear: 'stack' },
+  { name: '844x390', width: 844, height: 390, inset: { bar: 44, stack: 0, air: 12, left: 252, right: 264 }, clear: 'edge' },
+  { name: '390x844', width: 390, height: 844, inset: { top: 96, bottom: 264, air: 24 }, clear: 'sheet' },
+];
+
+// Fits the gym pose the way the stage does and returns where the hero's head and toes, and every point of his platform's rim and
+// skirt, land on the screen through the real camera, in pixels.
+function seen(size, { radius = 0.72, inset = size.inset } = {}) {
+  const rect = cam.freeRect(size.width, size.height, inset);
+  const fit = cam.fitHero(cam.POSES.gym, size.width, size.height, rect, { maxRadius: radius });
+  const camera = new THREE.PerspectiveCamera();
+  cam.placeGymCamera(camera, fit.pose, 0, {});
+  cam.applyLens(camera, size.width, size.height, fit.offset);
+  camera.updateMatrixWorld(true);
+  const project = (x, y, z) => {
+    const p = new THREE.Vector3(x, y, z).project(camera);
+    return { x: (p.x + 1) * 0.5 * size.width, y: (1 - p.y) * 0.5 * size.height };
+  };
+  const ring = [];
+  for (let i = 0; i < 128; i++) {
+    const a = (i / 128) * Math.PI * 2;
+    for (const [y, wide] of [[0, 1], [-cam.FOOTING.drop, cam.FOOTING.skirt]]) {
+      ring.push(project(Math.cos(a) * fit.radius * wide, y, Math.sin(a) * fit.radius * wide));
+    }
+  }
+  const axisHead = project(0, 1.8 * cam.GUARD_FACTOR, 0).y;
+  const axisFeet = project(0, 0, 0).y;
+  const head = axisHead - (cam.NEAR.head / fit.pose.distance) * (axisFeet - axisHead);
+  const toe = axisFeet + (cam.NEAR.feet / fit.pose.distance) * (axisFeet - axisHead);
+  return {
+    fit, head, toe, rect,
+    left: Math.min(...ring.map((p) => p.x)),
+    right: Math.max(...ring.map((p) => p.x)),
+    bottom: Math.max(...ring.map((p) => p.y)),
+    fraction: (toe - head) / size.height,
+  };
+}
+
+describe('the platform is part of the fit (D85)', () => {
+  test('the numbers the fit uses are the room\'s: the skirt is the plinth, the platform is as wide as the room says', async () => {
+    const { PLATFORM, ROOF, createGymRoom } = await import('../../src/arena/gym/gym-room.js');
+    const room = createGymRoom({ tier: { label: 'lite' } });
+    const platform = room.addPlatform(0, 0, PLATFORM.hero);
+    const geometry = platform.children[0].geometry.parameters; // the plinth
+    assert.equal(geometry.radiusTop, 1);
+    assert.equal(geometry.radiusBottom, cam.FOOTING.skirt, 'the skirt is this much wider at the roof');
+    assert.ok(Math.abs(geometry.height - cam.FOOTING.drop) < 1e-9 && cam.FOOTING.drop === -ROOF.floorY, 'and this tall: the roof is that far under the top');
+    room.dispose();
+  });
+
+  test('footingFront is where the lowest point of the rim and the skirt really lands, through the real camera', () => {
+    const pose = cam.POSES.gym;
+    for (const [height, radius, fighterHeight] of [[1080, 0.72, 1.8], [390, 0.6, 1.8], [844, 0.7, 1.95], [768, 0.72, 1.65]]) {
+      const camera = new THREE.PerspectiveCamera();
+      cam.placeGymCamera(camera, pose, 0, { fighterHeight });
+      cam.applyLens(camera, height * 1.5, height, { x: 0, y: 0 });
+      camera.updateMatrixWorld(true);
+      let lowest = -Infinity;
+      for (let i = 0; i < 360; i++) {
+        const a = (i / 360) * Math.PI * 2;
+        for (const [y, wide] of [[0, 1], [-cam.FOOTING.drop, cam.FOOTING.skirt]]) {
+          const p = new THREE.Vector3(Math.cos(a) * radius * wide, y, Math.sin(a) * radius * wide).project(camera);
+          lowest = Math.max(lowest, (1 - p.y) * 0.5 * height);
+        }
+      }
+      const predicted = cam.footingFront(pose, height, radius, fighterHeight);
+      assert.ok(Math.abs(predicted - lowest) < 0.6, `${height} px: predicted ${predicted.toFixed(1)}, real ${lowest.toFixed(1)}`);
+    }
+  });
+
+  test('no platform, no change: the head and the toes are what they were, and a pose that has none is fitted as ever', () => {
+    assert.equal(cam.heroSpan(cam.POSES.gym, 1080).base, cam.heroSpan(cam.POSES.gym, 1080).feet);
+    assert.ok(cam.heroSpan(cam.POSES.gym, 1080, 1.8, 0.72).base > cam.heroSpan(cam.POSES.gym, 1080).feet, 'a platform reaches below his toes');
+    const rect = cam.freeRect(1366, 768, { bar: 48, stack: 140 });
+    const fit = cam.fitHero(cam.POSES.shop, 1366, 768, rect);
+    assert.deepEqual(fit.pose, cam.fitPose(cam.POSES.shop, 768, rect));
+    assert.deepEqual(fit.offset, cam.fitOffset(cam.fitPose(cam.POSES.shop, 768, rect), 1366, 768, rect));
+  });
+
+  for (const size of FOOTED) {
+    test(`${size.name}: the whole platform is in the picture, 24 px clear of what lies over it, and the hero is big`, () => {
+      const got = seen(size);
+      // His head is under the bar.
+      const barBottom = size.inset.bar ?? size.inset.top;
+      assert.ok(got.head >= barBottom - 0.5, `head at ${got.head.toFixed(1)}, bar ends at ${barBottom}`);
+      // Under the platform: the stack (24 px), the sheet (24 px) or the window's own edge (12 px).
+      const floor = size.clear === 'sheet' ? size.height - size.inset.bottom : size.height - (size.inset.stack ?? 0);
+      const air = size.clear === 'edge' ? cam.FOOTING.edge : cam.FOOTING.panel;
+      assert.ok(got.bottom <= floor - air + 0.5, `the platform ends at ${got.bottom.toFixed(1)}, the stack starts at ${floor}: ${(floor - got.bottom).toFixed(1)} clear`);
+      assert.ok(got.bottom > got.toe, 'and it reaches below his feet: a podium, not a smear');
+      // Beside him: a panel (24 px) or the window's edge (12 px).
+      const edge = (hasPanel) => (hasPanel ? cam.FOOTING.panel : cam.FOOTING.edge);
+      const leftEdge = size.inset.left > 0 && size.name === '844x390' ? size.inset.left : 0;
+      const rightEdge = size.name === '844x390' ? size.width - size.inset.right : size.width;
+      assert.ok(got.left >= leftEdge + edge(leftEdge > 0) - 0.5, `left edge ${got.left.toFixed(1)} against ${leftEdge}`);
+      assert.ok(got.right <= rightEdge - edge(rightEdge < size.width) + 0.5, `right edge ${got.right.toFixed(1)} against ${rightEdge}`);
+      // The hero: 72 percent of the view or more, and on the phone held upright 75 percent of the room between the bar and the sheet.
+      if (size.name === '390x844') {
+        const band = 635 - 95; // the stage band of the real page: under the top bar (95), over the sheet (635)
+        assert.ok((got.toe - got.head) / band >= 0.75, `${(((got.toe - got.head) / band) * 100).toFixed(1)} percent of the stage band`);
+      } else {
+        assert.ok(got.fraction >= cam.HERO_SHARE.min - 0.005, `hero is ${(got.fraction * 100).toFixed(1)} percent`);
+      }
+      assert.ok(got.fraction <= cam.HERO_SHARE.max, `${got.fraction}`);
+    });
+  }
+
+  test('a narrow free width makes the platform smaller, never below a pedestal, and a wide one lets it be as big as it may', () => {
+    const pose = cam.POSES.gym;
+    const wide = cam.footingRadius(pose, 1920, 1080, cam.freeRect(1920, 1080, { left: 154 }), 1.8, 0.72);
+    assert.equal(wide, 0.72);
+    const rect = (free) => cam.freeRect(844, 390, { left: 252, right: 844 - 252 - free });
+    const roomy = cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.72);
+    const tight = cam.footingRadius(pose, 844, 390, rect(280), 1.8, 0.72);
+    const tiny = cam.footingRadius(pose, 844, 390, rect(60), 1.8, 0.72);
+    assert.equal(roomy, 0.72);
+    assert.ok(tight < roomy && tight > 0.5, `${tight}`);
+    assert.equal(tiny, 0.5, 'a plate smaller than his feet is not a platform');
+    // A party's second platform takes its share of the width.
+    assert.ok(cam.footingRadius(pose, 844, 390, rect(400), 1.8, 0.72, 0.5, 0.9) < roomy);
+  });
+
+  test('a taller or shorter fighter has the whole platform in the picture just the same', () => {
+    for (const fighterHeight of [1.65, 1.95]) {
+      const size = FOOTED[1];
+      const rect = cam.freeRect(size.width, size.height, size.inset);
+      const fit = cam.fitHero(cam.POSES.gym, size.width, size.height, rect, { fighterHeight, maxRadius: 0.72 });
+      const span = cam.heroSpan(fit.pose, size.height, fighterHeight, fit.radius * (cam.POSES.gym.platform ?? 0));
+      const bottom = span.base + fit.offset.y;
+      assert.ok(bottom <= size.height - size.inset.stack - cam.FOOTING.panel + 0.5, `${fighterHeight} m: ends at ${bottom.toFixed(1)}`);
+    }
+  });
+
+  test('the poses: the Gym and Social show his platform whole, the rest do not ask for it, and a move blends the two', () => {
+    assert.equal(cam.POSES.gym.platform, 1);
+    assert.equal(cam.POSES.social.platform, 1);
+    for (const name of ['career', 'shop', 'body', 'skin', 'shorts', 'gloves']) assert.equal(cam.POSES[name].platform ?? 0, 0, name);
+    const half = cam.blendPoses(cam.POSES.gym, cam.POSES.shop, 0.5);
+    assert.equal(half.platform, 0.5);
+    assert.equal(cam.blendPoses(cam.POSES.gym, cam.POSES.social, 0.3).platform, 1);
+  });
+
+  test('gym.js keeps the same two distances: 24 px from a panel, 12 px from the window\'s edge', () => {
+    const source = readFileSync(new URL('../../src/ui/gym.js', import.meta.url), 'utf8');
+    assert.match(source, new RegExp(`FOOT_AIR = \\{ panel: ${cam.FOOTING.panel}, edge: ${cam.FOOTING.edge} \\}`));
+  });
+});
