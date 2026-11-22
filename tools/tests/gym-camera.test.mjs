@@ -189,6 +189,30 @@ describe('fit: head and feet inside the part of the screen no bar covers', () =>
     assert.equal(cam.fitPose(cam.POSES.skin, 844, rect), cam.POSES.skin);
   });
 
+  test('a close-up centres the part of him that is in the picture in the free rectangle', () => {
+    for (const size of SIZES) {
+      for (const name of ['skin', 'shorts', 'gloves']) {
+        const pose = cam.POSES[name];
+        const rect = cam.freeRect(size.width, size.height, { top: size.bar, bottom: CAPTION });
+        const offset = cam.fitOffset(pose, size.width, size.height, rect);
+        const shownTop = Math.max(cam.projectY(pose, 1.8, size.height), 0);
+        const shownBottom = Math.min(cam.projectY(pose, 0, size.height), size.height);
+        assert.ok(Math.abs((shownTop + shownBottom) / 2 + offset.y - (rect.top + rect.bottom) / 2) < 1e-9, `${name} at ${size.name}`);
+      }
+    }
+  });
+
+  test('the slide is continuous from a full-body pose to a close-up', () => {
+    const rect = cam.freeRect(1366, 768, { top: 48, bottom: 70 });
+    let last = null;
+    for (let t = 0; t <= 1.0001; t += 0.02) {
+      const pose = cam.blendPoses(cam.POSES.gym, cam.POSES.shorts, t);
+      const y = cam.fitOffset(pose, 1366, 768, rect).y;
+      if (last !== null) assert.ok(Math.abs(y - last) < 60, `a jump of ${Math.abs(y - last).toFixed(1)} px at t=${t.toFixed(2)}`);
+      last = y;
+    }
+  });
+
   test('applyLens with no offset clears any view offset', () => {
     const camera = new THREE.PerspectiveCamera();
     cam.applyLens(camera, 800, 600, { x: 10, y: 20 });

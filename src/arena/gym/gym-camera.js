@@ -100,13 +100,18 @@ export function freeRect(width, height, { top = 0, bottom = 0, left = 0, right =
  * How many pixels to slide the picture so the fighter, head to feet, is centred in the free rectangle (and the
  * middle of the view is centred sideways). Returned as { x, y } for camera.setViewOffset(w, h, -x, -y, w, h).
  * The pose is looked at from the front, so the head and the feet are on one vertical line through the screen centre.
+ * A close-up shows only part of him: the part that is in the picture is what gets centred, so the point the camera
+ * looks at (the hands, the hips) lands in the middle of the free rectangle, and a move from a full-body pose to a
+ * close-up slides smoothly (the head and feet leave the picture one after the other).
  */
 export function fitOffset(pose, width, height, rect, fighterHeight = REFERENCE_HEIGHT) {
   const head = projectY(pose, fighterHeight, height, fighterHeight);
   const feet = projectY(pose, 0, height, fighterHeight);
+  const shownTop = Math.max(head, 0);
+  const shownBottom = Math.min(feet, height);
   return {
     x: (rect.left + rect.right) / 2 - width / 2,
-    y: (rect.top + rect.bottom) / 2 - (head + feet) / 2,
+    y: (rect.top + rect.bottom) / 2 - (shownTop + shownBottom) / 2,
   };
 }
 
