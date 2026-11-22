@@ -80,6 +80,9 @@ function roomStage(room) {
   return 'match';
 }
 
+// Pixels between a party of two on a narrow screen and the rail on one side, the friends card on the other.
+const PAIR_GAP = 8;
+
 export function createGym(parent) {
   const uid = `cr-gym-${++gymCount}`;
   const channels = {
@@ -482,6 +485,13 @@ export function createGym(parent) {
       const strip = stripMode();
       const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
       const taken = panels.map((parts) => parts.insets?.()).find(Boolean);
+      // Two fighters on a narrow screen (a phone held sideways) stand in the room between the rail and the friends card, not
+      // behind either (Lobby v2 repair, D74).
+      if (!taken && strip !== 'sheet' && window.innerWidth < 1100 && element.classList.contains('has-partner')) {
+        out.left = Math.max(0, rail.getBoundingClientRect().right + PAIR_GAP);
+        const handle = element.querySelector('.cr-soc-handle:not([hidden])');
+        if (handle) out.right = Math.max(0, window.innerWidth - handle.getBoundingClientRect().left + PAIR_GAP);
+      }
       if (!taken) return out;
       if (taken.right > 0) {
         out.right = taken.right;

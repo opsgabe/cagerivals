@@ -34,13 +34,13 @@ async function until(check, what, ms = 60000) {
 }
 
 // A renderer that records what the stage asks of it and draws nothing.
-function stand(layout = () => ({ top: 48, bottom: 70 })) {
+function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768]) {
   const listeners = {};
   const canvas = {
-    clientWidth: 1366, clientHeight: 768, style: {},
+    clientWidth: width, clientHeight: height, style: {},
     addEventListener: (type, fn) => { (listeners[type] ??= new Set()).add(fn); },
     removeEventListener: (type, fn) => { listeners[type]?.delete(fn); },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1366, height: 768 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
   };
   const calls = { compile: 0, setScene: [], setCamera: 0, active: [], fighter: [] };
   const renderer = {
@@ -213,5 +213,60 @@ describe('the partner', () => {
     assert.equal(t.stage.debug().partner, null, 'a look that fails the roster is not drawn');
     t.stage.leave();
     await wait(400);
+  });
+});
+
+// A phone held sideways, a party of two (Lobby v2 repair, D74). The page lays the rail card, the name plate and the slots over the
+// picture; neither fighter may stand behind any of them. The rectangles are the ones measured on the page at 844x390 (the rail
+// card, then the name plate and the slots in one row under the pair), and the layout is what gym.js `insets()` says for it:
+// the bar and the row as soft edges, the room right of the rail as the free width.
+describe('a party at 844 x 390: both fighters are clear of the rail card, the name plate, the slots and the friends card', () => {
+  const RAIL = { left: 16, top: 164, right: 252, bottom: 374 };
+  const ROW = { left: 268, top: 338, right: 828, bottom: 382 };
+  const FRIENDS = { left: 700, top: 52, right: 828, bottom: 106 }; // the friends card at the top right
+  const COLUMN = { left: 508, top: 270, right: 828, bottom: 374 }; // the V1 side column: name above the slots at the right edge
+  const hits = (box, rect) => box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+
+  async function pair(layout) {
+    const t = stand(layout, [844, 390]);
+    t.stage.setPartner(BLUE);
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    await until(() => t.stage.debug().partner?.built, 'the partner to be built', 90000);
+    settle(t.stage, 1.5);
+    const seen = [];
+    for (let i = 0; i < 24; i++) {
+      t.stage.frame(0.1);
+      const d = t.stage.debug();
+      seen.push({ mine: d.hero, his: d.partner.box });
+    }
+    t.stage.leave();
+    await wait(400);
+    return seen;
+  }
+
+  test('with the room right of the rail and the row under them, no fighter is behind the rail, the row, the friends card or the bar', { timeout: 180000 }, async () => {
+    const seen = await pair(() => ({
+      bar: 44, stack: 390 - ROW.top, left: RAIL.right + 8, right: 844 - FRIENDS.left + 8,
+    }));
+    for (const { mine, his } of seen) {
+      assert.ok(his, 'the partner is on the screen');
+      for (const [name, box] of [['player', mine], ['partner', his]]) {
+        assert.ok(!hits(box, RAIL), `${name} ${JSON.stringify(box)} is behind the rail card`);
+        assert.ok(!hits(box, ROW), `${name} ${JSON.stringify(box)} is behind the name plate or the slots`);
+        assert.ok(!hits(box, FRIENDS), `${name} ${JSON.stringify(box)} is behind the friends card`);
+        assert.ok(box.top >= 43, `${name}'s head at ${box.top} is under the bar`);
+        assert.ok(box.left >= 0 && box.right <= 844, `${name} is on the screen`);
+      }
+      assert.ok(his.left > mine.right - 40, 'the partner stands to the right of the player, side by side');
+    }
+  });
+
+  test('the V1 side column does hit the partner: the check can fail', { timeout: 180000 }, async () => {
+    const seen = await pair(() => ({ bar: 44, stack: 0 }));
+    assert.ok(seen.some(({ mine, his }) => hits(his, COLUMN) || hits(mine, RAIL)), 'the old layout covers a fighter, so this test is not empty');
+    // And with the row and the rail kept clear but the friends card forgotten, the partner's head is behind the card.
+    const forgot = await pair(() => ({ bar: 44, stack: 390 - ROW.top, left: RAIL.right + 8 }));
+    assert.ok(forgot.some(({ his }) => hits(his, FRIENDS)), 'without the right edge the partner is behind the friends card');
   });
 });

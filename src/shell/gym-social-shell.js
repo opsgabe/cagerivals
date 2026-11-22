@@ -245,7 +245,12 @@ export function createSocialShell({
       seenEmote = emote.seq;
       if (emote.from !== me()) stage.playPartner(emote.emote);
     }
-    stage.setPartner(partnerOf(next, me())?.fighter ?? null);
+    // The page is told whether two fighters stand in the picture, so a phone held sideways gives them the room (gym-social.css).
+    const pair = Boolean(stage.setPartner(partnerOf(next, me())?.fighter ?? null));
+    if (gym.element.classList.contains('has-partner') !== pair) {
+      gym.element.classList.toggle('has-partner', pair);
+      stage.relayout();
+    }
     const line = expiredLine(before, next, [...cancelled]);
     if (line) partyUi.say(line);
     lastParty = next;

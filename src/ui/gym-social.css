@@ -1175,23 +1175,64 @@
 
 /* A phone held sideways (844 x 390) has no room under a hero that fills three quarters of the height: the name and the
    party stand in a column at the right edge, beside his legs, and the stage is told so (--cr-gym-strip, read by gym.js)
-   so it does not keep room for them under him. With the friends panel open they stand where they did. */
+   so it does not keep room for them under him. With the friends panel open they stand where they did. With a partner
+   (has-partner, set by the page when two fighters are in the picture) the column would cover his legs, so the pair stands
+   in the room right of the rail and the name and the slots stand under them (below). */
 @media (max-height: 500px) and (orientation: landscape) {
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) {
     --cr-gym-strip: side;
   }
 
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption {
     right: var(--cr-soc-edge);
     left: auto;
     width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
     transform: none;
   }
 
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+  .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
     right: var(--cr-soc-edge);
     left: auto;
     width: min(320px, calc(50vw - 2 * var(--cr-soc-edge)));
+  }
+
+  /* A pair, narrow screen: centred in the free room right of the rail, name above the slots. */
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+    left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-edge)) / 2);
+    width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-edge)));
+  }
+
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+    right: var(--cr-soc-edge);
+  }
+}
+
+/* A pair on a phone held sideways that is wide enough (840 and up) puts the name plate and the slots in one row under
+   them, as tall as each other (44 px), so the pair keeps as much of the height as it can (about 65 percent, set by the room
+   between the rail and the friends card). The row starts at the rail's right edge. */
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 840px) {
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) {
+    --cr-pair-bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
+    --cr-pair-plate: 260px;
+    --cr-soc-slot-w: 112px;
+  }
+
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption-name {
+    font-size: var(--cr-step-0);
+  }
+
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
+    bottom: var(--cr-pair-bottom);
+    left: var(--cr-soc-free-left);
+    width: var(--cr-pair-plate);
+    transform: none;
+  }
+
+  .cr-gym.has-partner[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
+    bottom: var(--cr-pair-bottom);
+    left: calc(var(--cr-soc-free-left) + var(--cr-pair-plate) + var(--cr-space-2));
+    right: var(--cr-soc-edge);
+    justify-content: flex-start;
   }
 }
 

@@ -344,6 +344,18 @@ export function createGymStage({
     };
   }
 
+  // Where a fighter really is on the screen, every vertex of his posed body, in pixels: for the party tests and the preview, which
+  // check that nothing the page lays over the picture covers a fighter (Lobby v2 repair, D74). Null until he is built and drawn.
+  function boxOf(fighter) {
+    const [width, height] = canvasSize;
+    const box = height && fighter.built && fighter.group.visible ? fighter.screenBox(camera, width, height) : null;
+    if (!box) return null;
+    const round = (v) => Math.round(v * 10) / 10;
+    return {
+      top: round(box.top), bottom: round(box.bottom), left: round(box.left), right: round(box.right),
+    };
+  }
+
   // One line of scene statistics in the console, in the form the arena writes: what a frame of the gym costs (6.5). It
   // draws once more with the counters kept, because the glow's passes would otherwise reset them.
   function report(label = '') {
@@ -549,7 +561,9 @@ export function createGymStage({
         shadows: current?.room.shadows ?? false,
         hipScale: current?.fighter.hipScale ?? null,
         partner: current?.partner
-          ? { built: current.partner.built, clip: current.partner.clip, look: current.partner.look, visible: current.partner.group.visible, x: current.partner.group.position.x }
+          ? {
+            built: current.partner.built, clip: current.partner.clip, look: current.partner.look, visible: current.partner.group.visible, x: current.partner.group.position.x, box: boxOf(current.partner),
+          }
           : null,
         apart: Math.round(apart * 1000) / 1000,
         hero: heroBox(),
