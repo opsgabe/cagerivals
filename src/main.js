@@ -627,6 +627,7 @@ function decorateResult(summary, state) {
   if (faults.length === 0 && offlineMatchId) {
     const told = records.recordMatch({ matchId: offlineMatchId, playerId: me.id, mode: 'offline', outcome: outcomeFor(result, 0) });
     if (!told.ok) console.warn(`[records] ${told.reason}`);
+    gymShell.fightEnded({ matchId: offlineMatchId, mode: 'offline', result, corner: 0 });
   }
   return {
     ...summary,
@@ -891,6 +892,7 @@ const onlineMatch = createOnlineMatch({
       const playerId = service.identity.get().id;
       const told = records.recordMatch({ matchId, playerId, mode: 'private', outcome: outcomeFor(result, myCorner) });
       if (!told.ok) console.warn(`[records] ${told.reason}`);
+      gymShell.fightEnded({ matchId, mode: 'private', result, corner: myCorner });
       return formatRecord(records.get(playerId).private);
     },
     // Back from a match to a landing panel, with a line for the player.

@@ -7,24 +7,31 @@
 //     onIdentity, go, fight, tour, settings, controls, retry });
 //   const gym = gymShell.gym;   // gym.setStatus(...), gym.setRoomBadge(room), gym.setBusy(...), gym.show(), gym.hide()
 //   gymShell.lookChoice();      // the player's own fighter as a FighterChoice: what a fight, a room and the gym all wear
+//   gymShell.fightEnded({ matchId, mode, result, corner });  // a fight finished: pay it once (Cage Cash), whatever the page does next
 //
 // In the render loop: `if (gymShell.active) gymShell.frame(dt, now)` draws the gym's scene; otherwise the page draws
 // the arena as before.
 
 import { createGym, gymFeatures } from '../ui/gym.js';
 import { createCustomize } from '../ui/gym-customize.js';
+import { createShop } from '../ui/gym-shop.js';
+import { createBuyDialog } from '../ui/buy-dialog.js';
+import { itemName } from '../ui/shop-model.js';
 import { loadShape, migrateFighters, saveShape } from '../ui/fighter-store.js';
 import { loadLook, lookToChoice, saveLook } from '../ui/look.js';
 import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
 import { createSocialShell } from './gym-social-shell.js';
 import { TARGET_FPS } from '../quality.js';
+import { payFight } from './fight-pay.js';
 
 // The tabs this build has, in the order the strip draws them. A tab joins the list when its content exists; the strip is
-// drawn from two on. Customize is always there: Body needs no inventory. Social is there when the service has friends.
+// drawn from two on. Customize is always there: Body needs no inventory. Shop is there when the service has a wallet and an
+// inventory to spend it on (spec 8.6). Social is there when the service has friends.
 const tabsFor = (features) => [
   { id: 'gym', label: 'Gym' },
   { id: 'customize', label: 'Customize' },
+  ...(features.wallet && features.inventory ? [{ id: 'shop', label: 'Shop' }] : []),
   ...(features.social !== 'none' ? [{ id: 'social', label: 'Social' }] : []),
 ];
 
@@ -123,7 +130,50 @@ export function createGymShell({
     gym.setCaption(line);
   });
   customize.onCategory((id, pose) => stage.pose(pose));
-  gym.onBusy((busy) => customize.setBusy(busy));
+
+  // ---- Wallet and the Shop: Cage Cash in the bar, the Shop tab, the buy confirm, Locked cards in Customize ----
+  const wallet = features.wallet && inventory ? service.wallet : null;
+  let balance = null; // the wallet's last snapshot, for the buy confirm
+  let lastEarn = null; // what the last fight paid, for tests: the service's answer
+  const shop = wallet ? createShop({
+    catalog: () => inventory.catalog(),
+    equip: (slot, itemId) => inventory.equip(slot, itemId),
+  }) : null;
+  const buy = wallet ? createBuyDialog(ui, { purchase: (request) => inventory.purchase(request) }) : null;
+  if (wallet) {
+    gym.mount(shop.panel, { insets: () => shop.insets() });
+    gym.setWallet({ status: 'loading' }); // the figure reads ---- until the first snapshot, never a made-up 0
+    inventory.subscribe((state) => shop.setInventory(state));
+    wallet.subscribe((state) => {
+      balance = state.balance;
+      gym.setWallet({ status: 'ready', balance });
+      customize.setWallet({ on: true, balance });
+      shop.setWallet({ status: 'ready', balance });
+      buy.setBalance(balance);
+    });
+    shop.onPreview((patch, item, line) => {
+      stage.preview(patch);
+      gym.setCaption(line);
+    });
+    gym.onDismiss(() => shop.dismiss());
+    // A Locked card (in Customize or the Shop) asks for the confirm. Nothing is spent until Buy is pressed in it, and the
+    // answer is the service's: the cards follow the inventory and the wallet snapshots that come with it.
+    const requestBuy = async (item, card) => {
+      const outcome = await buy.open(item, { balance, opener: card });
+      if (outcome.status === 'bought') {
+        if (gym.tab === 'shop') shop.bought(item);
+        else gym.setNotice(`Bought ${itemName(item)}. Pick its card to wear it.`);
+      } else if (outcome.status === 'gone') {
+        (gym.tab === 'shop' ? shop : customize).say(outcome.message);
+      }
+    };
+    shop.onBuy(requestBuy);
+    customize.onBuy(requestBuy);
+  }
+  gym.onBusy((busy) => {
+    customize.setBusy(busy);
+    shop?.setBusy(busy);
+  });
 
   // ---- Social: the friends panel, the Social tab and the party, when the service has friends ----
   if (features.social !== 'none') socialShell = createSocialShell({
@@ -139,7 +189,8 @@ export function createGymShell({
       customize.setShape(Array.isArray(roster.shape) ? loadShape('main') : null);
     }
     customize.setActive(on);
-    stage.pose(gym.tab === 'customize' ? customize.pose : gym.tab === 'social' ? 'social' : 'gym');
+    shop?.setActive(gym.isOpen && gym.tab === 'shop');
+    stage.pose(gym.tab === 'customize' ? customize.pose : gym.tab === 'shop' ? 'shop' : gym.tab === 'social' ? 'social' : 'gym');
     gym.setCaption('');
     if (gym.isOpen) stage.relayout();
   };
@@ -174,6 +225,19 @@ export function createGymShell({
     lookChoice,
     /** The social side (friends panel, Social tab, party), or null when the service has no friends; for tests. */
     social: socialShell,
+    /**
+     * A fight finished: pays it once in Cage Cash (spec 5.3). The request id is the match id, so a result that is told
+     * twice, or by two tabs, pays once; a no-contest pays nothing. The page does not wait for the answer. `corner` is the
+     * player's corner in the match (0 offline). Resolves to the service's answer, or null when nothing was asked.
+     * @param {{ matchId: string, mode: 'offline'|'private'|'casual'|'ranked', result: object|null, corner?: 0|1|'red'|'blue' }} fight
+     */
+    async fightEnded(fight) {
+      const answer = await payFight(wallet, fight);
+      if (answer === null) return null;
+      lastEarn = answer;
+      if (!answer.ok) console.warn(`[wallet] this fight did not earn any Cage Cash: ${answer.error.message}`);
+      return answer;
+    },
     /** The names of the tabs this build has, for the landing. */
     tabs: () => TABS.map((tab) => tab.id),
     /** True while the loop should draw the gym's scene instead of the arena's. */
@@ -196,6 +260,7 @@ export function createGymShell({
     look: () => ({
       choice: lookChoice(), offline: menu.getChoices()[0], shown: stage.fighter?.look ?? null, camera: stage.debug().camera,
       party: stage.debug().partner, social: socialShell?.state() ?? null,
+      wallet: wallet ? { balance, lastEarn } : null,
     }),
     /** The stage, for tests and the preview. */
     stage,

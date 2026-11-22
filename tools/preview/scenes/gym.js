@@ -21,6 +21,15 @@
 //                                                  cards are real ones over the fake inventory, and hovering one
 //                                                  previews it (the preview has no fighter; the caption says what it
 //                                                  would show). Add &touch=1 to act as a screen with no hover.
+//   &show=shop | shop-confirm | shop-poor | shop-confirm-poor | shop-error | shop-empty | shop-loading | shop-bought | shop-failed | wallet-loading | customize-locked
+//                                                  the Shop tab and the Locked cards of Customize over the fake wallet and
+//                                                  inventory (in memory, a balance of 1,250 unless &balance=N): the grid, the
+//                                                  buy confirm for Gold shorts, a balance that is too low (the cards say how
+//                                                  much more, and the confirm says why Buy is off), a catalog that did not
+//                                                  load, everything owned, a catalog on its way, the line after a purchase
+//                                                  with its Equip button, a purchase that fails; wallet-loading shows the
+//                                                  figure as ---- before the wallet has answered; customize-locked is the
+//                                                  Shorts category with its priced colours. The buttons work.
 //   &show=friends | friends-open | requests | friends-empty | friends-error | friends-loading | party-invited | party-full | party-picker | report | block
 //                                                  the social side over an in-memory stand-in for the service (it keeps
 //                                                  friends, requests, blocks and a party, and the buttons work): the Gym tab with the
@@ -46,6 +55,12 @@ import { showNoWebgl } from '../../../src/shell/gym-shell.js';
 import { GAME_VERSION } from '../../../src/services/config.js';
 import { fail, ok } from '../../../src/services/contract.js';
 import { createCustomize } from '../../../src/ui/gym-customize.js';
+import { createShop } from '../../../src/ui/gym-shop.js';
+import { createBuyDialog } from '../../../src/ui/buy-dialog.js';
+import { itemName } from '../../../src/ui/shop-model.js';
+import { createWallet } from '../../../src/services/fake/wallet.js';
+import { KEYS } from '../../../src/services/fake/store.js';
+import { CATALOG, pricedItems } from '../../../src/services/catalog.js';
 import { createSocialShell } from '../../../src/shell/gym-social-shell.js';
 import { createInventory } from '../../../src/services/fake/inventory.js';
 import { createStore } from '../../../src/services/fake/store.js';
@@ -128,6 +143,97 @@ async function customizePreview(gym, show, params) {
   if (['skin', 'shorts', 'gloves'].includes(category)) customize.setCategory(category);
   window.cageRivalsGymPreview.customize = customize;
   window.cageRivalsGymPreview.inventory = inventory;
+}
+
+
+// ---- The Shop and the Locked cards of Customize, over the fake wallet and inventory (in memory) ----
+
+// A storage that keeps what it is given for this page only, so a purchase in the preview really changes the balance.
+function memoryBacking() {
+  const map = new Map();
+  return { getItem: (key) => (map.has(key) ? map.get(key) : null), setItem: (key, value) => { map.set(key, String(value)); }, removeItem: (key) => { map.delete(key); } };
+}
+
+async function shopPreview(gym, ui, show, params) {
+  const store = createStore(memoryBacking());
+  const balance = Number.isInteger(Number(params.get('balance'))) && params.get('balance') !== null ? Number(params.get('balance')) : (show === 'shop-poor' || show === 'shop-confirm-poor' ? 120 : 1250);
+  store.write(KEYS.wallet, { version: 1, revision: 1, balance, entries: [], seen: [] });
+  if (show === 'shop-empty') {
+    store.write(KEYS.inventory, { version: 1, revision: 1, owned: pricedItems().map((item) => item.id), equipped: {} });
+  }
+  const wallet = createWallet({ store });
+  const inventory = createInventory({ store, roster: ROSTER, wallet });
+  const failing = show === 'shop-failed';
+  const shop = createShop({
+    catalog: () => (show === 'shop-loading' ? new Promise(() => {}) : show === 'shop-error'
+      ? Promise.resolve(fail('TIMEOUT', 'The service did not answer. Check your connection and try again.')) : inventory.catalog()),
+    equip: (slot, itemId) => inventory.equip(slot, itemId),
+  });
+  const buy = createBuyDialog(ui, {
+    purchase: (request) => (failing ? Promise.resolve(fail('TIMEOUT', 'The service did not answer. Check your connection and try again.')) : inventory.purchase(request)),
+  });
+  const customize = createCustomize({
+    roster: ROSTER,
+    catalog: () => inventory.catalog(),
+    equip: (slot, itemId) => inventory.equip(slot, itemId),
+  });
+  gym.mount(customize.panel, { insets: () => customize.insets() });
+  gym.mount(shop.panel, { insets: () => shop.insets() });
+  customize.setHasInventory(true);
+  let now = null;
+  gym.setWallet({ status: 'loading' });
+  shop.setWallet({ status: 'loading' });
+  if (show !== 'wallet-loading') {
+    wallet.subscribe((state) => {
+      now = state.balance;
+      gym.setWallet({ status: 'ready', balance: now });
+      shop.setWallet({ status: 'ready', balance: now });
+      customize.setWallet({ on: true, balance: now });
+      buy.setBalance(now);
+    });
+  }
+  inventory.subscribe((state) => { customize.setInventory(state); shop.setInventory(state); });
+  customize.setBody(loadLook(ROSTER, null));
+  for (const panel of [shop, customize]) {
+    panel.onPreview((patch, item, line) => {
+      console.info(`[preview] preview ${JSON.stringify(patch)}`);
+      gym.setCaption(line);
+    });
+  }
+  gym.onDismiss(() => shop.dismiss());
+  const requestBuy = async (item, card) => {
+    const outcome = await buy.open(item, { balance: now, opener: card });
+    console.info(`[preview] buy ${outcome.status} ${item.id} ${outcome.balanceAfter ?? ''}`);
+    if (outcome.status === 'bought') {
+      if (gym.tab === 'shop') shop.bought(item);
+      else gym.setNotice(`Bought ${itemName(item)}. Pick its card to wear it.`);
+    } else if (outcome.status === 'gone') (gym.tab === 'shop' ? shop : customize).say(outcome.message);
+  };
+  shop.onBuy(requestBuy);
+  customize.onBuy(requestBuy);
+  gym.onTabChange((id) => {
+    shop.setActive(gym.isOpen && id === 'shop');
+    customize.setActive(gym.isOpen && id === 'customize');
+  });
+  const onCustomize = show === 'customize-locked';
+  gym.setTab(onCustomize ? 'customize' : 'shop');
+  shop.setActive(!onCustomize);
+  customize.setActive(onCustomize);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  if (onCustomize) customize.setCategory('shorts');
+  if (show === 'shop-confirm' || show === 'shop-confirm-poor' || show === 'shop-failed') {
+    document.querySelector('.cr-shop-card[data-item="shorts-gold"]').click();
+  }
+  if (show === 'shop-bought') {
+    document.querySelector('.cr-shop-card[data-item="shorts-gold"]').click();
+    document.querySelector('.cr-buy-confirm').click();
+  }
+  window.cageRivalsGymPreview.shop = shop;
+  window.cageRivalsGymPreview.buy = buy;
+  window.cageRivalsGymPreview.wallet = wallet;
+  window.cageRivalsGymPreview.inventory = inventory;
+  window.cageRivalsGymPreview.customize = customize;
+  void CATALOG;
 }
 
 // ---- The social side, over an in-memory stand-in for the service ----
@@ -368,7 +474,7 @@ export async function build({ THREE }) {
   const params = new URLSearchParams(window.location.search);
   const show = params.get('show') ?? 'default';
 
-  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'gym-customize.css', 'gym-social.css', 'settings.css', 'menu.css']);
+  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'gym-customize.css', 'gym-shop.css', 'gym-social.css', 'settings.css', 'menu.css']);
   const size = params.get('size') ?? (show === 'text-large' ? 'larger' : 'normal');
   applyTextSize(size);
 
@@ -407,7 +513,10 @@ export async function build({ THREE }) {
   const social = ['friends', 'friends-open', 'requests', 'friends-empty', 'friends-error', 'friends-loading', 'party-invited', 'party-full', 'party-picker', 'report', 'block'].includes(show);
   const fiveTabs = ['topbar', 'profile-menu', 'text-large'].includes(show) || params.get('tabs') === '5';
   const socialTabs = [TABS[0], TABS[1], TABS[4]];
-  gym.setTabs(social ? socialTabs : fiveTabs ? TABS : TABS.slice(0, show.startsWith('customize') ? 2 : 1));
+  const shopShow = show.startsWith('shop') || show === 'wallet-loading' || show === 'customize-locked';
+  gym.setTabs(social ? socialTabs : shopShow ? [TABS[0], TABS[1], TABS[2], TABS[4]] : fiveTabs ? TABS : TABS.slice(0, show.startsWith('customize') ? 2 : 1));
+  // The wallet is in the bar of the topbar states too, so the bar is seen as it is with a wallet.
+  if (['topbar', 'profile-menu', 'text-large', 'default'].includes(show)) gym.setWallet({ status: 'ready', balance: Number(params.get('balance') ?? 1250) });
   if (params.get('tab')) gym.setTab(params.get('tab'));
   gym.onTab((id) => {
     console.info(`[preview] tab ${id}`);
@@ -430,7 +539,8 @@ export async function build({ THREE }) {
   window.cageRivalsGymPreview = { gym, nameDialog };
 
   gym.show();
-  if (show.startsWith('customize')) await customizePreview(gym, show, params);
+  if (show.startsWith('customize') && show !== 'customize-locked') await customizePreview(gym, show, params);
+  if (shopShow) await shopPreview(gym, ui, show, params);
   if (social) {
     const { service, shell } = await socialPreview(gym, ui, show === 'report' || show === 'block' ? 'friends-open' : show);
     if (show === 'requests') gym.setTab('social');
