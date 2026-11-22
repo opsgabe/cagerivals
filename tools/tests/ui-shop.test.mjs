@@ -541,6 +541,18 @@ describe('shop, behaviour', () => {
     assert.equal(shop.dismiss(), false);
   });
 
+  test('Escape while the Equip button has focus takes the line away and focus goes to the card, not to nothing', async () => {
+    const { shop } = await made();
+    card('shorts-gold').click();
+    one('cr-buy-confirm').click();
+    await settle();
+    await settle();
+    one('cr-shop-equip').focus();
+    assert.equal(document.activeElement, one('cr-shop-equip'));
+    shop.dismiss();
+    assert.equal(document.activeElement, card('shorts-gold'));
+  });
+
   test('the line goes when the next action comes: a filter, a card, or leaving the tab', async () => {
     const { shop } = await made();
     card('shorts-gold').click();

@@ -120,6 +120,13 @@
 
 /* ---- Cards: Customize's, with the name allowed two lines (a slot word comes with it: 'Purple gloves') ---- */
 
+/* Customize centres a card's content, which is right while every state is one line. A Locked card's price runs to three
+   lines and becomes the one word Previewing under a hover, so centred content would move by 8 px each time; kept to the top
+   it does not move, only the last line comes and goes (found by the layout-shift observer). */
+.cr-shop .cr-cust-card {
+  align-content: start;
+}
+
 .cr-shop-card-name {
   white-space: normal;
   overflow-wrap: break-word;

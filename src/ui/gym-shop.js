@@ -202,12 +202,16 @@ export function createShop({ catalog, equip }) {
   // ---- Lines ----
 
   function showNote(text, item = null) {
+    // The Equip button is about to go while it has focus: the card it was about is the nearest thing that stays.
+    const holder = text === '' && noteRow.contains(document.activeElement);
+    const wasFor = boughtItem;
     note = text;
     boughtItem = item;
     setText(noteText, text);
     setHidden(noteRow, !text);
     setHidden(equipButton, !item);
     if (item) setAttr(equipButton, 'aria-label', `Equip ${item.label} ${item.slot}`);
+    if (holder) (cardNodes.find((entry) => entry.item.id === wasFor?.id) ?? cardNodes[0])?.node.focus({ preventScroll: true });
   }
 
   function clearNote() {
@@ -340,7 +344,8 @@ export function createShop({ catalog, equip }) {
     pending = null;
     setAttr(equipButton, 'aria-busy', null);
     if (result.ok) {
-      // Focus is on the button that is about to go; the grid's card is the nearest thing that stays.
+      // The Equip button goes with the line; focus, if it was there, goes to the card (the equipped line replaces the
+      // bought one, so showNote does not empty it: the card is named here).
       const holder = equipButton.contains(document.activeElement);
       showNote(equippedLine(item));
       if (holder) cardNodes.find((entry) => entry.item.id === item.id)?.node.focus({ preventScroll: true });
