@@ -1,13 +1,14 @@
 // The Gym: the landing page. The player's fighter stands in a 3D gym (drawn on the page's canvas by
-// src/shell/gym-stage.js); this module is the DOM laid over it: a top bar, a left rail with the mode selector and the
-// big FIGHT button, and the fighter's name with a Taunt button under him. Like the other screens it builds its own DOM
-// inside the parent it is given and knows nothing about the 3D scene or the game service: the page reads the service and
-// hands the results to the set...() methods below.
+// src/shell/gym-stage.js); this module is the DOM laid over it: a top bar (src/ui/gym-topbar.js), a left rail with the
+// mode selector and the big FIGHT button, and the fighter's name with a Taunt button under him. Like the other screens
+// it builds its own DOM inside the parent it is given and knows nothing about the 3D scene or the game service: the page
+// reads the service and hands the results to the set...() methods below.
 //
-//   const gym = createGym(document.getElementById('ui'), { gameVersion: GAME_VERSION });
+//   const gym = createGym(document.getElementById('ui'));
 //   gym.setIdentity({ displayName: 'Kai' });
 //   gym.setRecord('4-1-0');                 // wins-losses-draws beside the name; '' hides it
 //   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
+//   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
 //   gym.onFight((mode, button) => ...);     // mode is 'practice' or 'private'
 //   gym.show();                             // focus goes to FIGHT
 //
@@ -15,7 +16,9 @@
 // data arrives (spec 7.2). The root has pointer-events: none and only the bars and controls take them, so a click on
 // the fighter reaches the canvas under it. Styles are in gym.css.
 
-import { STATUS_WORDS, button, channel, el, setAttr, setHidden, setText } from './kit.js';
+import { button, channel, el, setAttr, setHidden, setText } from './kit.js';
+import { attachRoving } from './focus-nav.js';
+import { createGymTopbar } from './gym-topbar.js';
 
 const MODES = [
   { id: 'practice', label: 'Practice vs CPU', short: 'Practice' },
@@ -55,16 +58,12 @@ function roomStage(room) {
   return 'match';
 }
 
-export function createGym(parent, { gameVersion = '' } = {}) {
+export function createGym(parent) {
   const uid = `cr-gym-${++gymCount}`;
   const channels = {
     fight: channel(),
     matchOptions: channel(),
     returnToRoom: channel(),
-    editName: channel(),
-    tour: channel(),
-    settings: channel(),
-    controls: channel(),
     retry: channel(),
     taunt: channel(),
     fighterRetry: channel(),
@@ -80,56 +79,8 @@ export function createGym(parent, { gameVersion = '' } = {}) {
 
   // ---- Top bar ----
 
-  const bar = el('header', 'cr-gym-bar');
-  const wordmark = el('h1', 'cr-gym-wordmark', 'CAGE RIVALS');
-  wordmark.id = `${uid}-title`;
-
-  const cluster = el('div', 'cr-gym-cluster');
-  // The player's name and record: text, not a control (the chip becomes a menu with the tabs in step 2).
-  const profile = el('p', 'cr-gym-profile');
-  const profileName = el('span', 'cr-gym-profile-name');
-  profileName.id = `${uid}-name`;
-  // Hidden until there is a record, but its box stays reserved (CSS), so the bar does not move when it arrives.
-  const profileRecord = el('span', 'cr-gym-profile-record');
-  profileRecord.hidden = true;
-  profile.append(profileName, profileRecord);
-
-  // A temporary menu of the things the old home had: Edit name, Controls, Arena tour.
-  const moreWrap = el('div', 'cr-gym-more');
-  const moreButton = button('cr-gym-more-button', 'More');
-  moreButton.id = `${uid}-more`;
-  moreButton.setAttribute('aria-haspopup', 'menu');
-  moreButton.setAttribute('aria-expanded', 'false');
-  moreButton.setAttribute('aria-controls', `${uid}-menu`);
-  const menu = el('div', 'cr-gym-menu');
-  menu.id = `${uid}-menu`;
-  menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-labelledby', moreButton.id);
-  menu.hidden = true;
-  const editItem = button('cr-gym-menu-item', 'Edit name');
-  const controlsItem = button('cr-gym-menu-item', 'Controls');
-  const tourItem = button('cr-gym-menu-item', 'Arena tour');
-  const items = [editItem, controlsItem, tourItem];
-  for (const item of items) {
-    item.setAttribute('role', 'menuitem');
-    item.tabIndex = -1;
-  }
-  menu.append(...items);
-  moreWrap.append(moreButton, menu);
-
-  const settingsButton = button('cr-gym-settings', 'Settings');
-
-  const status = el('p', 'cr-gym-status');
-  status.setAttribute('role', 'status');
-  const statusKind = el('span', 'cr-gym-status-kind');
-  const statusText = el('span', 'cr-gym-status-text');
-  status.append(statusKind, statusText);
-  status.hidden = true; // until the page says how the game is connected
-  const version = el('p', 'cr-gym-version', gameVersion ? `Version ${gameVersion}` : '');
-  version.hidden = !gameVersion;
-
-  cluster.append(profile, moreWrap, settingsButton, status);
-  bar.append(wordmark, cluster, version);
+  const topbar = createGymTopbar({ uid, locked: () => busy || element.hidden });
+  const bar = topbar.element;
 
   // ---- Under the fighter: his name, Taunt and a line about him ----
 
@@ -199,14 +150,13 @@ export function createGym(parent, { gameVersion = '' } = {}) {
   element.append(bar, caption, left);
   parent.append(element);
 
-  actions.push(fightButton, retryButton, matchButton, roomChip, moreButton, settingsButton, ...items, ...modeButtons.map((m) => m.node));
+  actions.push(fightButton, retryButton, matchButton, roomChip, ...modeButtons.map((m) => m.node));
 
   let busy = false;
   let mode = 'practice';
   let room = null;
   let displayName = '';
   let fighterState = 'loading';
-  let menuOpen = false;
   let errorMessage = '';
   // The button that took the player to another panel (Match options, the room chip, FIGHT in Private Room), so focus
   // goes back to it when the gym is shown again.
@@ -223,9 +173,9 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     for (const { mode: m, node } of modeButtons) {
       const on = m.id === mode;
       node.setAttribute('aria-checked', String(on));
-      node.tabIndex = on ? 0 : -1;
       node.classList.toggle('is-on', on);
     }
+    modesNav.refresh();
     const inRoom = Boolean(room);
     setText(fightLine, mode === 'private' && inRoom ? `In room ${room.code}` : FIGHT_LINES[mode]);
     // The reserved row: the room chip beats Match options, which only Practice has.
@@ -239,74 +189,13 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     renderModes();
   }
   for (const { mode: m, node } of modeButtons) node.addEventListener('click', () => { chooseMode(m.id); });
-  modes.addEventListener('keydown', (event) => {
-    const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
-    const nodes = modeButtons.map((m) => m.node);
-    const at = nodes.indexOf(document.activeElement);
-    if (at < 0) return;
-    if (Object.hasOwn(keys, event.key)) {
-      event.preventDefault();
-      const next = nodes[(at + keys[event.key] + nodes.length) % nodes.length];
-      next.tabIndex = 0;
-      for (const n of nodes) if (n !== next && n.getAttribute('aria-checked') !== 'true') n.tabIndex = -1;
-      next.focus();
-    } else if (event.key === ' ' || event.key === 'Enter') {
-      event.preventDefault();
-      chooseMode(modeButtons[at].mode.id);
-    }
+  // One Tab stop (the chosen row), arrows move the focus, Space or Enter chooses.
+  const modesNav = attachRoving(modes, {
+    items: () => modeButtons.map((m) => m.node),
+    orientation: 'both',
+    selected: (node) => node.getAttribute('aria-checked') === 'true',
+    onActivate: (node) => chooseMode(node.dataset.mode),
   });
-
-  // ---- The More menu ----
-
-  function openMenu() {
-    if (busy || menuOpen) return;
-    menuOpen = true;
-    menu.hidden = false;
-    moreButton.setAttribute('aria-expanded', 'true');
-    items[0].focus({ preventScroll: true });
-  }
-  function closeMenu({ restoreFocus = true } = {}) {
-    if (!menuOpen) return;
-    menuOpen = false;
-    menu.hidden = true;
-    moreButton.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) moreButton.focus({ preventScroll: true });
-  }
-  moreButton.addEventListener('click', guarded(() => (menuOpen ? closeMenu() : openMenu())));
-  moreButton.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' && !menuOpen) {
-      event.preventDefault();
-      openMenu();
-    }
-  });
-  menu.addEventListener('keydown', (event) => {
-    const at = items.indexOf(document.activeElement);
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
-    } else if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault();
-      items[event.key === 'Home' ? 0 : items.length - 1].focus();
-    } else if (event.key === 'Tab') {
-      closeMenu({ restoreFocus: false });
-    }
-  });
-  // A press anywhere else closes it.
-  document.addEventListener('pointerdown', (event) => {
-    if (menuOpen && !moreWrap.contains(event.target)) closeMenu({ restoreFocus: false });
-  });
-  const fromMenu = (name) => guarded(() => {
-    closeMenu({ restoreFocus: false });
-    // The dialog or the tour that follows takes focus; Escape in a dialog gives it back to the More button.
-    channels[name].emit(moreButton);
-  });
-  editItem.addEventListener('click', fromMenu('editName'));
-  controlsItem.addEventListener('click', fromMenu('controls'));
-  tourItem.addEventListener('click', fromMenu('tour'));
 
   // ---- Buttons ----
 
@@ -323,7 +212,6 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     opener = roomChip;
     channels.returnToRoom.emit(roomChip);
   }));
-  settingsButton.addEventListener('click', guarded(() => channels.settings.emit(settingsButton)));
   noteRetry.addEventListener('click', () => channels.fighterRetry.emit(noteRetry));
   tauntButton.addEventListener('click', () => {
     if (fighterState !== 'ready' || busy || element.hidden) return;
@@ -345,11 +233,7 @@ export function createGym(parent, { gameVersion = '' } = {}) {
   }
 
   function renderIdentity() {
-    // The whole name is in the page; CSS cuts it with an ellipsis at 12 letters, so a screen reader still hears it all.
-    setText(profileName, displayName || 'No name yet');
-    profileName.classList.toggle('is-empty', !displayName);
     setText(captionName, displayName || 'You');
-    setText(editItem, displayName ? 'Edit name' : 'Set name');
   }
 
   function renderFighter() {
@@ -365,7 +249,7 @@ export function createGym(parent, { gameVersion = '' } = {}) {
 
   function setBusy(isBusy) {
     busy = Boolean(isBusy);
-    if (busy) closeMenu({ restoreFocus: false });
+    topbar.setBusy(busy);
     element.classList.toggle('is-busy', busy);
     for (const action of actions) setAttr(action, 'aria-disabled', busy ? 'true' : null);
     setAttr(tauntButton, 'aria-disabled', busy || fighterState !== 'ready' ? 'true' : null);
@@ -396,7 +280,7 @@ export function createGym(parent, { gameVersion = '' } = {}) {
 
     hide() {
       if (element.hidden) return;
-      closeMenu({ restoreFocus: false });
+      topbar.closeMenu({ restoreFocus: false });
       if (element.contains(document.activeElement)) document.activeElement.blur();
       element.hidden = true;
       channels.visibility.emit(false);
@@ -412,29 +296,38 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     },
     setMode: chooseMode,
 
-    // { displayName }. An empty name shows 'No name yet' and a Set name item in the More menu.
+    // { displayName }. An empty name shows 'Set name' on the profile chip and in its menu.
     setIdentity({ displayName: name } = {}) {
       displayName = typeof name === 'string' ? name.trim() : '';
+      topbar.setIdentity({ displayName });
       renderIdentity();
     },
 
     // '4-1-0': the record shown beside the name. '' or anything else hides it.
-    setRecord(value) {
-      const record = typeof value === 'string' && /^\d+-\d+-\d+$/.test(value.trim()) ? value.trim() : '';
-      setText(profileRecord, record);
-      setHidden(profileRecord, record === '');
-    },
+    setRecord: topbar.setRecord,
 
     // { kind, text }: kind is one of local, online, connecting, offline, error. The word and the dot always show; the
     // longer text shows beside them where there is room.
-    setStatus({ kind = 'local', text = '' } = {}) {
-      const known = Object.hasOwn(STATUS_WORDS, kind) ? kind : 'offline';
-      status.dataset.kind = known;
-      setText(statusKind, STATUS_WORDS[known]);
-      setText(statusText, text ? String(text) : '');
-      setHidden(statusText, !text);
-      setHidden(status, false);
+    setStatus: topbar.setStatus,
+
+    // [{ id, label }]: the tabs that exist, Gym first. The strip is drawn only from two tabs on. setTab marks one
+    // selected (the page's landing says which); a tab the player picks arrives through onTab.
+    setTabs(list) {
+      topbar.setTabs(list);
+      element.classList.toggle('has-tabs', topbar.tabsShown); // a phone held upright gives the strip a row of its own
     },
+    setTab: topbar.setTab,
+    get tab() {
+      return topbar.tab;
+    },
+    get tabsShown() {
+      return topbar.tabsShown;
+    },
+    focusTab: topbar.focusTab,
+
+    // Escape, the second step (spec 3.4): closes whatever small menu is open and says whether it did. The friends
+    // drawer joins it in step 4.
+    dismiss: () => topbar.dismiss(),
 
     // The private room the player is still in, or null. A closed room shows nothing, since there is nothing to return to.
     setRoomBadge(next) {
@@ -487,14 +380,15 @@ export function createGym(parent, { gameVersion = '' } = {}) {
     },
 
     // Each returns a function that removes the listener again. Every callback gets the clicked button, for focus to
-    // return to; onFight also gets the mode first.
+    // return to; onFight also gets the mode first, and onTab the tab's id first.
     onFight: (cb) => channels.fight.add(cb),
     onMatchOptions: (cb) => channels.matchOptions.add(cb),
     onReturnToRoom: (cb) => channels.returnToRoom.add(cb),
-    onEditName: (cb) => channels.editName.add(cb),
-    onTour: (cb) => channels.tour.add(cb),
-    onSettings: (cb) => channels.settings.add(cb),
-    onControls: (cb) => channels.controls.add(cb),
+    onEditName: topbar.onEditName,
+    onTour: topbar.onTour,
+    onSettings: topbar.onSettings,
+    onControls: topbar.onControls,
+    onTab: topbar.onTab,
     onRetry: (cb) => channels.retry.add(cb),
     onTaunt: (cb) => channels.taunt.add(cb),
     onFighterRetry: (cb) => channels.fighterRetry.add(cb),

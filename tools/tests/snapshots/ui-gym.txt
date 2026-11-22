@@ -4,26 +4,30 @@ focus: none
   <div class="cr-gym" aria-labelledby="cr-gym-#-title" hidden role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
-        <p class="cr-gym-profile">
-          <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
-          <span class="cr-gym-profile-record" hidden></span>
-        </p>
-        <div class="cr-gym-more">
-          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+        <div class="cr-gym-profile">
+          <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
+            <span class="cr-gym-profile-name is-empty">"Set name"</span>
+            <span class="cr-gym-profile-record" hidden></span>
+            <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+          </button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
           </div>
         </div>
-        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <button class="cr-btn cr-gym-settings" type="button">
+          <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+          <span class="cr-gym-gear-label">"Settings"</span>
+        </button>
         <p class="cr-gym-status" hidden role="status">
           <span class="cr-gym-status-kind"></span>
           <span class="cr-gym-status-text"></span>
         </p>
       </div>
-      <p class="cr-gym-version">"Version 0.2.0"</p>
     </header>
     <div class="cr-gym-caption">
       <div class="cr-gym-note-row">
@@ -71,26 +75,30 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
-        <p class="cr-gym-profile">
-          <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
-          <span class="cr-gym-profile-record" hidden></span>
-        </p>
-        <div class="cr-gym-more">
-          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+        <div class="cr-gym-profile">
+          <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
+            <span class="cr-gym-profile-name is-empty">"Set name"</span>
+            <span class="cr-gym-profile-record" hidden></span>
+            <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+          </button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
           </div>
         </div>
-        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <button class="cr-btn cr-gym-settings" type="button">
+          <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+          <span class="cr-gym-gear-label">"Settings"</span>
+        </button>
         <p class="cr-gym-status" hidden role="status">
           <span class="cr-gym-status-kind"></span>
           <span class="cr-gym-status-text"></span>
         </p>
       </div>
-      <p class="cr-gym-version">"Version 0.2.0"</p>
     </header>
     <div class="cr-gym-caption">
       <div class="cr-gym-note-row">
@@ -138,26 +146,30 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
-        <p class="cr-gym-profile">
-          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
-          <span class="cr-gym-profile-record">"4-1-0"</span>
-        </p>
-        <div class="cr-gym-more">
-          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+        <div class="cr-gym-profile">
+          <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
+            <span class="cr-gym-profile-name">"Kai"</span>
+            <span class="cr-gym-profile-record">"4-1-0"</span>
+            <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+          </button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
           </div>
         </div>
-        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <button class="cr-btn cr-gym-settings" type="button">
+          <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+          <span class="cr-gym-gear-label">"Settings"</span>
+        </button>
         <p class="cr-gym-status" data-kind="local" role="status">
           <span class="cr-gym-status-kind">"No server"</span>
           <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
         </p>
       </div>
-      <p class="cr-gym-version">"Version 0.2.0"</p>
     </header>
     <div class="cr-gym-caption">
       <div class="cr-gym-note-row">
@@ -203,48 +215,79 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
 <header class="cr-gym-bar">
   <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+  <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
   <div class="cr-gym-cluster">
-    <p class="cr-gym-profile">
-      <span class="cr-gym-profile-name is-empty" id="cr-gym-#-name">"No name yet"</span>
-      <span class="cr-gym-profile-record" hidden></span>
-    </p>
-    <div class="cr-gym-more">
-      <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-      <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Set name"</button>
-        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-        <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+    <div class="cr-gym-profile">
+      <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
+        <span class="cr-gym-profile-name is-empty">"Set name"</span>
+        <span class="cr-gym-profile-record" hidden></span>
+        <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+      </button>
+      <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+        <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Set name"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
       </div>
     </div>
-    <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+    <button class="cr-btn cr-gym-settings" type="button">
+      <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+      <span class="cr-gym-gear-label">"Settings"</span>
+    </button>
     <p class="cr-gym-status" hidden role="status">
       <span class="cr-gym-status-kind"></span>
       <span class="cr-gym-status-text"></span>
     </p>
   </div>
-  <p class="cr-gym-version">"Version 0.2.0"</p>
 </header>
 
 ##### name trimmed, record not wins-losses-draws
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
-<p class="cr-gym-profile">
-  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
-  <span class="cr-gym-profile-record" hidden></span>
-</p>
+<div class="cr-gym-profile">
+  <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai Storm. Profile menu." id="cr-gym-#-chip" type="button">
+    <span class="cr-gym-profile-name">"Kai Storm"</span>
+    <span class="cr-gym-profile-record" hidden></span>
+    <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+  </button>
+  <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+    <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+  </div>
+</div>
 
 ##### record shown
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
-<p class="cr-gym-profile">
-  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
-  <span class="cr-gym-profile-record">"2-0-1"</span>
-</p>
+<div class="cr-gym-profile">
+  <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai Storm 2-0-1. Profile menu." id="cr-gym-#-chip" type="button">
+    <span class="cr-gym-profile-name">"Kai Storm"</span>
+    <span class="cr-gym-profile-record">"2-0-1"</span>
+    <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+  </button>
+  <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+    <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+  </div>
+</div>
 
 ##### record cleared
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
-<p class="cr-gym-profile">
-  <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai Storm"</span>
-  <span class="cr-gym-profile-record" hidden></span>
-</p>
+<div class="cr-gym-profile">
+  <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai Storm. Profile menu." id="cr-gym-#-chip" type="button">
+    <span class="cr-gym-profile-name">"Kai Storm"</span>
+    <span class="cr-gym-profile-record" hidden></span>
+    <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+  </button>
+  <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+    <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+    <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+  </div>
+</div>
 
 ##### status local
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
@@ -301,6 +344,62 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   <span class="cr-gym-status-kind">"No server"</span>
   <span class="cr-gym-status-text" hidden></span>
 </p>
+
+##### five tabs
+focus: button.cr-btn.cr-btn-primary.cr-gym-fight
+<header class="cr-gym-bar">
+  <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+  <div class="cr-gym-tabs" aria-label="Sections" role="tablist">
+    <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="gym" role="tab" tabindex="-1" type="button">
+      <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
+      <span class="cr-gym-tab-label">"Gym"</span>
+      <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
+    </button>
+    <button class="cr-btn cr-gym-tab is-on" aria-selected="true" data-tab="customize" role="tab" tabindex="0" type="button">
+      <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
+      <span class="cr-gym-tab-label">"Customize"</span>
+      <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
+    </button>
+    <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="shop" role="tab" tabindex="-1" type="button">
+      <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
+      <span class="cr-gym-tab-label">"Shop"</span>
+      <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
+    </button>
+    <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="career" role="tab" tabindex="-1" type="button">
+      <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
+      <span class="cr-gym-tab-label">"Career"</span>
+      <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
+    </button>
+    <button class="cr-btn cr-gym-tab" aria-selected="false" data-tab="social" role="tab" tabindex="-1" type="button">
+      <span class="cr-gym-tab-mark" aria-hidden="true">"["</span>
+      <span class="cr-gym-tab-label">"Social"</span>
+      <span class="cr-gym-tab-mark" aria-hidden="true">"]"</span>
+    </button>
+  </div>
+  <div class="cr-gym-cluster">
+    <div class="cr-gym-profile">
+      <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
+        <span class="cr-gym-profile-name">"Kai"</span>
+        <span class="cr-gym-profile-record">"4-1-0"</span>
+        <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+      </button>
+      <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+        <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="career" role="menuitem" tabindex="-1" type="button">"Career"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+        <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+      </div>
+    </div>
+    <button class="cr-btn cr-gym-settings" type="button">
+      <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+      <span class="cr-gym-gear-label">"Settings"</span>
+    </button>
+    <p class="cr-gym-status" data-kind="local" role="status">
+      <span class="cr-gym-status-kind">"No server"</span>
+      <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
+    </p>
+  </div>
+</header>
 
 ##### room lobby
 focus: button.cr-btn.cr-btn-primary.cr-gym-fight
@@ -562,26 +661,30 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   <div class="cr-gym is-busy" aria-labelledby="cr-gym-#-title" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
-        <p class="cr-gym-profile">
-          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
-          <span class="cr-gym-profile-record">"4-1-0"</span>
-        </p>
-        <div class="cr-gym-more">
-          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-disabled="true" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
-            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+        <div class="cr-gym-profile">
+          <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-disabled="true" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
+            <span class="cr-gym-profile-name">"Kai"</span>
+            <span class="cr-gym-profile-record">"4-1-0"</span>
+            <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+          </button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" aria-disabled="true" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
           </div>
         </div>
-        <button class="cr-btn cr-gym-settings" aria-disabled="true" type="button">"Settings"</button>
+        <button class="cr-btn cr-gym-settings" aria-disabled="true" type="button">
+          <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+          <span class="cr-gym-gear-label">"Settings"</span>
+        </button>
         <p class="cr-gym-status" data-kind="local" role="status">
           <span class="cr-gym-status-kind">"No server"</span>
           <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
         </p>
       </div>
-      <p class="cr-gym-version">"Version 0.2.0"</p>
     </header>
     <div class="cr-gym-caption">
       <div class="cr-gym-note-row">
@@ -675,26 +778,30 @@ focus: button.cr-btn.cr-gym-retry
   <div class="cr-gym" aria-labelledby="cr-gym-#-title" role="region">
     <header class="cr-gym-bar">
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
+      <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
-        <p class="cr-gym-profile">
-          <span class="cr-gym-profile-name" id="cr-gym-#-name">"Kai"</span>
-          <span class="cr-gym-profile-record">"4-1-0"</span>
-        </p>
-        <div class="cr-gym-more">
-          <button class="cr-btn cr-gym-more-button" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" id="cr-gym-#-more" type="button">"More"</button>
-          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-more" hidden id="cr-gym-#-menu" role="menu">
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Controls"</button>
-            <button class="cr-btn cr-gym-menu-item" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
+        <div class="cr-gym-profile">
+          <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
+            <span class="cr-gym-profile-name">"Kai"</span>
+            <span class="cr-gym-profile-record">"4-1-0"</span>
+            <span class="cr-gym-chip-arrow" aria-hidden="true"></span>
+          </button>
+          <div class="cr-gym-menu" aria-labelledby="cr-gym-#-chip" hidden id="cr-gym-#-menu" role="menu">
+            <button class="cr-btn cr-gym-menu-item" data-item="editName" role="menuitem" tabindex="-1" type="button">"Edit name"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="career" hidden role="menuitem" tabindex="-1" type="button">"Career"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="controls" role="menuitem" tabindex="-1" type="button">"Controls"</button>
+            <button class="cr-btn cr-gym-menu-item" data-item="tour" role="menuitem" tabindex="-1" type="button">"Arena tour"</button>
           </div>
         </div>
-        <button class="cr-btn cr-gym-settings" type="button">"Settings"</button>
+        <button class="cr-btn cr-gym-settings" type="button">
+          <span class="cr-gym-gear-icon" aria-hidden="true"></span>
+          <span class="cr-gym-gear-label">"Settings"</span>
+        </button>
         <p class="cr-gym-status" data-kind="local" role="status">
           <span class="cr-gym-status-kind">"No server"</span>
           <span class="cr-gym-status-text">"Local test mode: online rooms work between tabs on this device"</span>
         </p>
       </div>
-      <p class="cr-gym-version">"Version 0.2.0"</p>
     </header>
     <div class="cr-gym-caption">
       <div class="cr-gym-note-row">

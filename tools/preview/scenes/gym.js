@@ -9,6 +9,14 @@
 //                                                  yet, the static skeleton from index.html, the no-WebGL message;
 //                                                  errorlong is a failed fight with a loader's long message and a room
 //                                                  chip, the tallest the error box gets
+//   &show=topbar | profile-menu | status-kinds | text-large | settings
+//                                                  the top bar with all five tabs (the strip is drawn from two on; the
+//                                                  real page has one tab until step 3), the profile menu open (with
+//                                                  &tabs=1 for the real page's four items), five bars one under the
+//                                                  other, one per connection state, the whole gym at Larger text (or
+//                                                  &size=large), the Settings dialog with its Text size row
+//   &tabs=1|5                                      how many tabs the bar has (default 1, as the real page; topbar,
+//                                                  profile-menu and text-large use 5); &tab=customize marks one selected
 //   &status=local | online | connecting | offline | error     the connection state (default local)
 //   &name=Some+Long+Name                           the player's name (default Kai), for checking how the bar copes
 //   &backdrop=off                                  show the preview's 3D floor behind the UI
@@ -16,6 +24,10 @@
 // For checks in the browser console: window.cageRivalsGymPreview = { gym, nameDialog }.
 
 import { createGym } from '../../../src/ui/gym.js';
+import { createGymTopbar } from '../../../src/ui/gym-topbar.js';
+import { createSettings } from '../../../src/ui/settings.js';
+import { DEFAULT_PREFERENCES } from '../../../src/ui/preferences.js';
+import { applyTextSize } from '../../../src/ui/kit.js';
 import { createNameDialog } from '../../../src/ui/name-dialog.js';
 import { showNoWebgl } from '../../../src/shell/gym-shell.js';
 import { GAME_VERSION } from '../../../src/services/config.js';
@@ -46,11 +58,36 @@ function addSkeleton() {
   return boot;
 }
 
+const TABS = [
+  { id: 'gym', label: 'Gym' }, { id: 'customize', label: 'Customize' }, { id: 'shop', label: 'Shop' },
+  { id: 'career', label: 'Career' }, { id: 'social', label: 'Social' },
+];
+const KINDS = ['local', 'online', 'connecting', 'offline', 'error'];
+
+// Five top bars, one under the other, each in one connection state: the word and the dot of every kind side by side.
+function statusKinds(ui) {
+  const stack = document.createElement('div');
+  stack.className = 'cr-gym'; // the gym's own rules (hidden menus, box sizes) apply inside this class
+  stack.style.cssText = 'display:grid;align-content:start;gap:12px;pointer-events:auto';
+  KINDS.forEach((kind, index) => {
+    const bar = createGymTopbar({ uid: `cr-gym-kinds-${index}` });
+    bar.element.style.position = 'relative';
+    bar.setTabs(TABS);
+    bar.setIdentity({ displayName: 'Kai' });
+    bar.setRecord('5-1-0');
+    bar.setStatus({ kind, text: 'Local test mode: online rooms work between tabs on this device' });
+    stack.append(bar.element);
+  });
+  ui.append(stack);
+}
+
 export async function build({ THREE }) {
   const params = new URLSearchParams(window.location.search);
   const show = params.get('show') ?? 'default';
 
-  await addStyles(['base.css', 'dialogs.css', 'gym.css']);
+  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'settings.css']);
+  const size = params.get('size') ?? (show === 'text-large' ? 'larger' : 'normal');
+  applyTextSize(size);
 
   if (show === 'skeleton' || show === 'nowebgl') {
     addSkeleton();
@@ -68,6 +105,11 @@ export async function build({ THREE }) {
   ui.id = 'ui';
   document.body.append(ui);
 
+  if (show === 'status-kinds') {
+    statusKinds(ui);
+    return { object: new THREE.Group() };
+  }
+
   let name = show === 'noname' ? '' : (params.get('name') ?? 'Kai');
   const gym = createGym(ui, { gameVersion: GAME_VERSION });
   const nameDialog = createNameDialog(ui, {
@@ -79,6 +121,13 @@ export async function build({ THREE }) {
     },
   });
 
+  const fiveTabs = ['topbar', 'profile-menu', 'text-large'].includes(show) || params.get('tabs') === '5';
+  gym.setTabs(fiveTabs ? TABS : TABS.slice(0, 1));
+  if (params.get('tab')) gym.setTab(params.get('tab'));
+  gym.onTab((id) => {
+    console.info(`[preview] tab ${id}`);
+    gym.setTab(id);
+  });
   gym.setIdentity({ displayName: name });
   gym.setRecord('5-1-0');
   gym.setStatus({ kind: params.get('status') ?? 'local', text: 'Local test mode: online rooms work between tabs on this device' });
@@ -104,6 +153,17 @@ export async function build({ THREE }) {
   }
   if (show === 'room') gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
   if (show === 'private') gym.setMode('private');
+  if (show === 'profile-menu') document.querySelector('.cr-gym-chip').click();
+  if (show === 'settings') {
+    const settings = createSettings(ui, {
+      preferences: { ...DEFAULT_PREFERENCES, textSize: size },
+      effective: { tier: 'medium', glow: true, shadows: false, pixelRatio: 1, storage: true },
+      onChange: (next) => applyTextSize(next.textSize),
+      gameVersion: GAME_VERSION,
+    });
+    settings.open(document.querySelector('.cr-gym-settings'));
+    window.cageRivalsGymPreview.settings = settings;
+  }
 
   return { object: new THREE.Group() };
 }

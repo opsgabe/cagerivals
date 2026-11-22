@@ -3,8 +3,8 @@
 // methods: `gym` (the screen's setters), `active` and `frame` for the render loop, `preferencesChanged`, `memory`. The
 // page's own wiring (starting a fight, opening Settings) comes in as callbacks, so this file never reaches for them.
 //
-//   const gymShell = createGymShell({ ui, container, renderer, scene, postFx, tier, governor, roster, service, menu, params,
-//     gameVersion, onIdentity, go, fight, tour, settings, controls, retry });
+//   const gymShell = createGymShell({ ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
+//     onIdentity, go, fight, tour, settings, controls, retry });
 //   const gym = gymShell.gym;   // gym.setStatus(...), gym.setRoomBadge(room), gym.setBusy(...), gym.show(), gym.hide()
 //
 // In the render loop: `if (gymShell.active) gymShell.frame(dt, now)` draws the gym's scene; otherwise the page draws
@@ -15,14 +15,16 @@ import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
 import { TARGET_FPS } from '../quality.js';
 
-// The tabs that exist. Step 2 turns this into the tab strip; until then a deep link to any other tab lands on the gym.
-const TABS = ['gym'];
+// The tabs this build has, in the order the strip draws them. A tab joins the list when its content exists (step 3
+// adds Customize); the strip itself is drawn only from two on, so today the bar shows none.
+const TABS = [{ id: 'gym', label: 'Gym' }];
 
 export function createGymShell({
-  ui, container, renderer, scene, postFx, tier, governor, roster, service, menu, params = new URLSearchParams(),
-  gameVersion = '', onIdentity = () => {}, go, fight, tour, settings, controls, retry,
+  ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
+  onIdentity = () => {}, go, fight, tour, settings, controls, retry,
 }) {
-  const gym = createGym(ui, { gameVersion });
+  const gym = createGym(ui);
+  gym.setTabs(TABS);
   const nameDialog = createNameDialog(ui, {
     async onSave(name) {
       const result = await service.identity.setDisplayName(name);
@@ -33,10 +35,6 @@ export function createGymShell({
 
   // The skeleton in index.html gave way to the real thing in this task, on the same grid, so nothing moved.
   document.getElementById('boot')?.remove();
-
-  // The tab and friends links of 3.6 are entry points; only the gym tab exists in this step.
-  const tab = params.get('tab');
-  if (tab && !TABS.includes(tab)) console.warn(`[gym] there is no "${tab}" tab on this build; showing the gym`);
 
   // The frame rate the page was drawing at before the gym took over, put back when the gym ends.
   let restoreFps = null;
@@ -67,6 +65,7 @@ export function createGymShell({
   gym.onTaunt(() => stage.taunt());
   gym.onFighterRetry(() => stage.retry());
   gym.onFight((mode) => (mode === 'practice' ? fight() : go('lobby'))); // a room already open returns to its lobby; else the hub
+  gym.onTab((id) => go(id));
   gym.onMatchOptions(() => go('setup'));
   gym.onReturnToRoom(() => go('lobby'));
   gym.onEditName((button) => nameDialog.open(service.identity.get().displayName, button));
@@ -77,6 +76,8 @@ export function createGymShell({
 
   return {
     gym,
+    /** The names of the tabs this build has, for the landing. */
+    tabs: () => TABS.map((tab) => tab.id),
     /** True while the loop should draw the gym's scene instead of the arena's. */
     get active() { return stage.active; },
     /** True while the gym compiles shaders; the loop draws nothing meanwhile, as it does for the arena's own. */

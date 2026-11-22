@@ -309,3 +309,37 @@ describe('reducedMotion', () => {
     assert.equal(kit.reducedMotion(), false);
   });
 });
+
+describe('applyTextSize', () => {
+  const real = document.documentElement;
+  const page = () => {
+    const props = {};
+    document.documentElement = { dataset: {}, style: { setProperty: (name, value) => { props[name] = value; } } };
+    return props;
+  };
+  after(() => { document.documentElement = real; });
+
+  test('the three sizes are 1, 1.2 and 1.4 times the type', () => {
+    assert.deepEqual({ ...kit.TEXT_SCALES }, { normal: 1, large: 1.2, larger: 1.4 });
+  });
+
+  test('puts the scale on the page for base.css and the name for layout rules, and says what it applied', () => {
+    const props = page();
+    assert.equal(kit.applyTextSize('larger'), 1.4);
+    assert.equal(props['--cr-text-scale'], '1.4');
+    assert.equal(document.documentElement.dataset.textSize, 'larger');
+    assert.equal(kit.applyTextSize('large'), 1.2);
+    assert.equal(props['--cr-text-scale'], '1.2');
+    assert.equal(kit.applyTextSize('normal'), 1);
+    assert.equal(props['--cr-text-scale'], '1');
+  });
+
+  test('a name nobody knows is the normal size, including names that are only on Object.prototype', () => {
+    for (const bad of ['huge', '', undefined, null, 2, 'toString', '__proto__', 'constructor']) {
+      const props = page();
+      assert.equal(kit.applyTextSize(bad), 1, String(bad));
+      assert.equal(props['--cr-text-scale'], '1');
+      assert.equal(document.documentElement.dataset.textSize, 'normal');
+    }
+  });
+});

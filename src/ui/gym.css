@@ -12,6 +12,8 @@
   --cr-gym-gutter: max(var(--cr-space-4), env(safe-area-inset-left));
   --cr-gym-backing: rgba(var(--cr-shade-rgb), 0.88);
   --cr-gym-backdrop: #0f1013;
+  /* The Settings gear: a ring with eight teeth, as a mask picture (an original drawing, nothing downloaded). */
+  --cr-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='3'%3E%3Ccircle r='5.5'/%3E%3Cpath d='M0 -8V-11M0 8V11M-8 0H-11M8 0H11M5.7 5.7L7.8 7.8M-5.7 -5.7L-7.8 -7.8M5.7 -5.7L7.8 -7.8M-5.7 5.7L-7.8 7.8'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 @media (min-width: 1700px) {
@@ -63,7 +65,6 @@
   gap: var(--cr-space-4);
   height: var(--cr-gym-bar);
   padding: 0 max(var(--cr-space-4), env(safe-area-inset-right)) 0 var(--cr-gym-gutter);
-  overflow: hidden;
   border-bottom: 1px solid var(--cr-line);
   background: var(--cr-surface);
   pointer-events: auto;
@@ -81,6 +82,53 @@
   text-transform: uppercase;
 }
 
+/* The tab strip takes the room the right cluster leaves and scrolls inside itself when the tabs do not fit; the next tab
+   shows half at the edge, so it is clear there is more. It is drawn only from two tabs on (the page hides it before). */
+.cr-gym-tabs {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--cr-space-1);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.cr-gym-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.cr-gym-tab {
+  flex: none;
+  gap: 0;
+  padding-left: var(--cr-space-2);
+  padding-right: var(--cr-space-2);
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.cr-gym-tab:hover {
+  border-color: var(--cr-line-strong);
+}
+
+/* The brackets mark the selected tab and are always in the box, hidden when it is not selected, so choosing another tab
+   moves nothing. They are a shape, not only the gold. */
+.cr-gym-tab-mark {
+  visibility: hidden;
+  padding: 0 2px;
+}
+
+.cr-gym-tab.is-on {
+  color: var(--cr-gold);
+}
+
+.cr-gym-tab.is-on .cr-gym-tab-mark {
+  visibility: visible;
+}
+
 .cr-gym-cluster {
   display: flex;
   flex: none;
@@ -90,20 +138,35 @@
   margin-left: auto;
 }
 
-/* The name and record: fixed boxes (12 letters, 7 figures), so a new name or record never moves the bar. */
+/* The bar's buttons are 36 px tall inside a 44 px bar at the smallest size, 44 px elsewhere. */
+.cr-gym-bar .cr-btn {
+  min-height: min(44px, calc(var(--cr-gym-bar) - 8px));
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* The profile chip: the name (12 letters, cut with an ellipsis), the record in a box of 7 figures, and a menu arrow. The
+   boxes keep their size, so a new name or record never moves the bar. */
 .cr-gym-profile {
-  display: flex;
-  align-items: baseline;
+  position: relative;
+}
+
+.cr-gym-chip {
   gap: var(--cr-space-2);
-  margin: 0 var(--cr-space-2) 0 0;
+  padding-left: var(--cr-space-3);
+  padding-right: var(--cr-space-3);
+  text-transform: none;
 }
 
 .cr-gym-profile-name {
   width: 12ch;
   overflow: hidden;
+  font-family: var(--cr-font-text);
   font-size: var(--cr-step-1);
+  font-stretch: normal;
   font-weight: 600;
-  text-align: right;
+  letter-spacing: 0;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -117,12 +180,9 @@
 .cr-gym-profile-record {
   width: 8ch;
   padding: 1px 6px;
-  border: 1px solid var(--cr-line-strong);
   border-radius: var(--cr-radius);
-  font-family: var(--cr-font-display);
+  background: var(--cr-surface);
   font-size: var(--cr-step--1);
-  font-stretch: condensed;
-  font-weight: 700;
   letter-spacing: 0.08em;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -135,15 +195,18 @@
   visibility: hidden;
 }
 
-/* The bar's buttons are 36 px tall inside a 44 px bar at the smallest size, 44 px elsewhere. */
-.cr-gym-bar .cr-btn {
-  min-height: min(44px, calc(var(--cr-gym-bar) - 8px));
-  padding-top: 0;
-  padding-bottom: 0;
+.cr-gym-chip-arrow {
+  flex: none;
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-bottom-width: 0;
+  transition: transform var(--cr-fast) var(--cr-ease);
 }
 
-.cr-gym-more {
-  position: relative;
+.cr-gym-chip[aria-expanded="true"] .cr-gym-chip-arrow {
+  transform: rotate(180deg);
 }
 
 .cr-gym-menu {
@@ -158,19 +221,42 @@
   border-radius: var(--cr-radius);
   background: var(--cr-surface);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
 }
 
-.cr-gym-menu-item {
+.cr-gym-bar .cr-gym-menu-item {
   justify-content: flex-start;
   min-width: 160px;
+  min-height: 44px; /* a tap target, in the 44 px bar too */
   border-color: transparent;
   background: transparent;
   white-space: nowrap;
 }
 
-.cr-gym-menu-item:hover,
-.cr-gym-menu-item:focus-visible {
+.cr-gym-bar .cr-gym-menu-item:hover,
+.cr-gym-bar .cr-gym-menu-item:focus-visible {
   background: var(--cr-surface-2);
+}
+
+/* Settings: a gear drawn in CSS (a mask, so it takes the text colour); the word shows from 1366 px, the name stays for a
+   screen reader at every size. */
+.cr-gym-gear-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--cr-gear) center / contain no-repeat;
+  mask: var(--cr-gear) center / contain no-repeat;
+}
+
+.cr-gym-gear-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* The state's word comes first, with a dot that repeats it in colour. */
@@ -225,25 +311,57 @@
   white-space: nowrap;
 }
 
-.cr-gym-version {
-  flex: none;
-  display: none;
-  margin: 0;
-  color: var(--cr-dim);
-  font-size: var(--cr-step--1);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+/* What shows where there is room. Each threshold is written for the three text sizes (the page says which on <html> as
+   data-text-size), the normal one times 1, 1.2 and 1.4, so Larger text gives up the optional words (the Settings label,
+   the long status line, the wordmark) before it takes room from the tabs. */
+@media (min-width: 1366px) {
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-gear-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+}
+
+@media (min-width: 1640px) {
+  :root[data-text-size="large"] .cr-gym-gear-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+}
+
+@media (min-width: 1912px) {
+  :root[data-text-size="larger"] .cr-gym-gear-label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
 }
 
 @media (min-width: 1500px) {
-  .cr-gym-status-text {
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 1100px) {
-  .cr-gym-version {
-    display: block;
+@media (min-width: 1800px) {
+  :root[data-text-size="large"] .cr-gym-status-text {
+    display: inline;
+  }
+}
+
+@media (min-width: 2100px) {
+  :root[data-text-size="larger"] .cr-gym-status-text {
+    display: inline;
   }
 }
 
@@ -253,8 +371,70 @@
   }
 }
 
-/* A phone held upright: the name is cut shorter so the cluster fits 390 px. */
+@media (max-width: 1199px) {
+  :root[data-text-size="large"] .cr-gym-wordmark {
+    display: none;
+  }
+}
+
+@media (max-width: 1399px) {
+  :root[data-text-size="larger"] .cr-gym-wordmark {
+    display: none;
+  }
+}
+
+/* 844 x 390 and the like: with a tab strip, a shorter name box, so five tabs and the whole right cluster fit one row at the
+   normal text size. Without a strip (today) the bar has room for the whole 12 letters. */
+@media (max-width: 900px) {
+  .cr-gym-bar {
+    gap: var(--cr-space-2);
+  }
+
+  .cr-gym-chip {
+    gap: var(--cr-space-1);
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+  }
+
+  .cr-gym.has-tabs .cr-gym-profile-name {
+    width: 8ch;
+  }
+
+  .cr-gym-tab {
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: var(--cr-step--1);
+  }
+
+  .cr-gym-tab-mark {
+    padding: 0 1px;
+  }
+
+  .cr-gym-profile-record {
+    width: 7ch;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+/* A phone held upright: the name is cut shorter so the cluster fits 390 px. With a tab strip (from two tabs on) the
+   strip takes a second row, so the bar is two rows tall and everything that hangs under it follows --cr-gym-bar. */
 @media (max-width: 480px) {
+  .cr-gym.has-tabs {
+    --cr-gym-bar: 96px;
+  }
+
+  .cr-gym.has-tabs .cr-gym-bar {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: var(--cr-space-1) var(--cr-space-2);
+  }
+
+  /* The strip is first in the page (reading order), so it is the first row and the cluster the second. */
+  .cr-gym.has-tabs .cr-gym-tabs {
+    flex: 1 0 100%;
+  }
+
   .cr-gym-bar {
     gap: var(--cr-space-2);
     padding-left: max(var(--cr-space-2), env(safe-area-inset-left));
@@ -268,13 +448,22 @@
     justify-content: space-between;
   }
 
-  .cr-gym-profile {
-    margin-right: 0;
+  .cr-gym-chip {
+    gap: 4px;
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
   }
 
-  .cr-gym-profile-name {
-    width: 5ch;
+  .cr-gym-profile-name,
+  .cr-gym.has-tabs .cr-gym-profile-name {
+    width: 8ch;
     font-size: var(--cr-step-0);
+  }
+
+  /* Larger text takes the room the other 3 letters would need (the full name is under the fighter). */
+  :root[data-text-size="larger"] .cr-gym-profile-name,
+  :root[data-text-size="larger"] .cr-gym.has-tabs .cr-gym-profile-name {
+    width: 5ch;
   }
 
   .cr-gym-profile-record {
@@ -283,9 +472,12 @@
   }
 
   .cr-gym-bar .cr-btn {
+    font-size: var(--cr-step--1);
+  }
+
+  .cr-gym-settings {
     padding-left: var(--cr-space-2);
     padding-right: var(--cr-space-2);
-    font-size: var(--cr-step--1);
   }
 
   .cr-gym-status {
@@ -476,7 +668,7 @@
 }
 
 .cr-gym-fightline {
-  min-height: 24px; /* one line at the sizes where the longest fits; two at 900 px and under (below) */
+  min-height: 24px; /* one line at the sizes where the longest fits; two at 900 px and under (below), and at the larger text sizes */
   margin: 0;
   padding: 0 var(--cr-space-3);
   color: var(--cr-text);
@@ -492,6 +684,13 @@
   font-size: var(--cr-step-2);
   font-weight: 800;
   letter-spacing: 0.1em;
+}
+
+/* Large and Larger text: the longest line ("Private Room: make or join a room") takes two lines, so two are always kept, and the
+   stack does not change height when the mode does. */
+:root[data-text-size="large"] .cr-gym-fightline,
+:root[data-text-size="larger"] .cr-gym-fightline {
+  min-height: calc(2 * 1.4em);
 }
 
 /* A busy FIGHT keeps its colour: it is working, not unavailable. */
@@ -590,6 +789,52 @@
   }
 }
 
+/* Larger text at 844 wide: the two mode names no longer fit side by side in 220 px, so the segmented control goes back to
+   a list of rows (spec 4.3) with the short names, and Match options keeps to one line. A phone held upright has a
+   full-width rail, where the segmented control still fits. */
+@media (max-width: 900px) and (orientation: landscape) {
+  :root[data-text-size="larger"] .cr-gym-modes {
+    display: grid;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-mode {
+    flex: none;
+    justify-content: flex-start;
+    margin-left: 0;
+    border-color: transparent;
+    border-radius: var(--cr-radius);
+    background: transparent;
+    color: var(--cr-text);
+    padding-left: var(--cr-space-4);
+    padding-right: var(--cr-space-4);
+  }
+
+  :root[data-text-size="larger"] .cr-gym-mode.is-on {
+    background: transparent;
+    color: var(--cr-gold);
+  }
+
+  :root[data-text-size="larger"] .cr-gym-mode-marker {
+    display: block;
+  }
+
+  /* The short names, so each row is one line; the full names are the buttons' labels for a screen reader. */
+  :root[data-text-size="larger"] .cr-gym-mode-long {
+    display: none;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-mode-short {
+    display: inline;
+  }
+
+}
+
+@media (max-width: 900px) {
+  .cr-gym-options {
+    white-space: nowrap;
+  }
+}
+
 /* A phone held upright: the rail runs the full width along the bottom and FIGHT fills it. */
 @media (max-width: 560px) and (orientation: portrait) {
   .cr-gym-left {
@@ -613,6 +858,15 @@
 
   .cr-gym-caption {
     bottom: calc(224px + env(safe-area-inset-bottom));
+  }
+
+  /* The rail is taller with bigger type (its note about FIGHT takes two lines), so the name keeps clear of it. */
+  :root[data-text-size="large"] .cr-gym-caption {
+    bottom: calc(232px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-text-size="larger"] .cr-gym-caption {
+    bottom: calc(240px + env(safe-area-inset-bottom));
   }
 
   .cr-gym-error {

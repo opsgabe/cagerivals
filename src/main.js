@@ -60,12 +60,14 @@ import { createRecordBook, formatRecord, outcomeFor } from './services/records.j
 import { createMenu } from './ui/menu.js';
 import { loadShape, savedFighters } from './ui/fighter-store.js';
 import { createGymShell, openRenderer } from './shell/gym-shell.js';
+import { createLanding } from './shell/landing.js';
 import { createOnlineHub } from './ui/online.js';
 import { HONESTY_LINE, createLobby } from './ui/lobby.js';
 import { createHud } from './ui/hud.js';
 import { confirmDialog, topDialog } from './ui/overlay.js';
 import { DEFAULT_PREFERENCES, clearPreferences, loadPreferences, savePreferences } from './ui/preferences.js';
 import { createSettings } from './ui/settings.js';
+import { applyTextSize } from './ui/kit.js';
 import { createControlsPanel } from './ui/controls.js';
 import { createPauseMenu } from './ui/pause.js';
 import { createResultPanel } from './ui/result.js';
@@ -88,6 +90,7 @@ const saved = loadPreferences();
 for (const problem of saved.problems) console.warn(`[settings] ${problem}`);
 let preferences = saved.preferences;
 applyMotionPreference(preferences);
+applyTextSize(preferences.textSize);
 
 // The tier comes first because it decides whether the renderer smooths edges.
 // Only a quality the tiers know counts from the URL; anything else falls back to the saved choice.
@@ -278,6 +281,7 @@ function applyPreferences(prefs, before) {
   const changed = (key) => !before || before[key] !== prefs[key];
   if (changed('reduceMotion')) applyMotionPreference(prefs);
   if (changed('hudSize')) applyHudSize(prefs);
+  if (changed('textSize')) applyTextSize(prefs.textSize);
   if (changed('glow')) postFx.enabled = choose(prefs.glow, tier.bloom);
   const shadows = choose(prefs.shadows, tier.shadows);
   if (changed('shadows') && renderer.shadowMap.enabled !== shadows) {
@@ -325,6 +329,7 @@ const changeSetting = (key, value) => setPreferences({ ...preferences, [key]: va
 const settings = createSettings(ui, {
   preferences,
   effective: effective(),
+  gameVersion: GAME_VERSION,
   onChange: setPreferences,
   onReset() {
     clearPreferences();
@@ -394,7 +399,7 @@ const SERVICE_STATUS = service.kind === 'local'
 // ---- Landing panels ----------------------------------------------------------
 // The gym is built by src/shell/gym-shell.js; it asks for the page's own actions through these callbacks.
 const gymShell = createGymShell({
-  ui, container, renderer, scene, postFx, tier, governor, roster, service, menu, params, gameVersion: GAME_VERSION,
+  ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
   onIdentity: () => refreshIdentity(),
   go: (name) => showLanding(name),
   fight: () => startOfflineFight(menu.getChoices()),
@@ -409,10 +414,6 @@ const lobby = createLobby(ui, { roster });
 gym.setStatus(SERVICE_STATUS);
 onlineHub.setStatus(SERVICE_STATUS);
 
-// Which landing panel the menu screen shows: 'gym', 'setup', 'online' or 'lobby'.
-let landing = 'gym';
-let landingError = ''; // the failed offline load the gym or setup panel is showing
-
 function refreshIdentity() {
   const { displayName } = service.identity.get();
   gym.setIdentity({ displayName });
@@ -420,46 +421,9 @@ function refreshIdentity() {
   onlineHub.setIdentity({ displayName });
 }
 
-// Shows one landing panel and hides the others. A lobby with no room to show
-// falls back to the online hub.
-function showLanding(name, target) {
-  const next = name === 'lobby' && !service.rooms.current() ? 'online' : name;
-  landing = next;
-  if (next !== 'gym') gym.hide();
-  if (next !== 'setup') menu.hide();
-  if (next !== 'online') onlineHub.hide();
-  if (next !== 'lobby') lobby.hide();
-  if (next === 'gym') gym.show(target);
-  else if (next === 'setup') menu.showSetup();
-  else if (next === 'online') onlineHub.show(target);
-  else lobby.show();
-}
-
-// What the screen flow calls 'the menu': the landing panels as one. Busy and
-// error states of an offline load show on both the gym and setup, so the player
-// sees them wherever they started the fight.
-const landingPanels = {
-  show() {
-    // Like the old menu: back on setup only after a fight from there failed.
-    if (landing === 'setup' && !landingError) landing = 'gym';
-    showLanding(landing);
-  },
-  hide() {
-    gym.hide();
-    menu.hide();
-    onlineHub.hide();
-    lobby.hide();
-  },
-  setBusy(isBusy, text) {
-    gym.setBusy(isBusy, text);
-    menu.setBusy(isBusy, text);
-  },
-  setError(text, options) {
-    landingError = text ? String(text) : '';
-    gym.setError(text, options);
-    menu.setError(text, options);
-  },
-};
+// Which landing panel the menu screen shows, and Escape's part in it: src/shell/landing.js.
+const landing = createLanding({ gym, menu, onlineHub, lobby, hasRoom: () => Boolean(service.rooms.current()), tabs: gymShell.tabs });
+const { show: showLanding } = landing;
 
 // The names the menu shows for each fighter model.
 const modelLabels = new Map((roster.models ?? []).map((m) => (typeof m === 'string' ? [m, m] : [m.id, m.label ?? m.id])));
@@ -738,7 +702,7 @@ function stepLights(dt) {
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
-  menu: landingPanels, hud, createFight, roster, checkFight, checkState, checkEvent,
+  menu: landing.panels, hud, createFight, roster, checkFight, checkState, checkEvent,
   resultPanel, labelOf,
   onFightEvent, onFightFrame, decorateResult,
   showViewerChrome(visible) { controls.hidden = !visible; },
@@ -825,7 +789,7 @@ async function leaveRoom() {
 // or the gym) did not ask for this room any more, so it is left again rather
 // than kept as a room nobody is looking at.
 function openRequestedRoom() {
-  if (flow.screen === 'menu' && landing === 'online') showLanding('lobby');
+  if (flow.screen === 'menu' && landing.is('online')) showLanding('lobby');
   else leaveRoom();
 }
 
@@ -937,12 +901,12 @@ const onlineMatch = createOnlineMatch({
     },
     // Back from a match to a landing panel, with a line for the player.
     exit(name, message) {
-      landing = name;
+      landing.set(name);
       if (flow.screen !== 'menu') flow.toMenu();
       else showLanding(name);
       if (!message) return;
-      if (landing === 'lobby') lobby.setError(message);
-      else if (landing === 'online') onlineHub.setError(message);
+      if (landing.is('lobby')) lobby.setError(message);
+      else if (landing.is('online')) onlineHub.setError(message);
     },
   },
 });
@@ -962,11 +926,11 @@ service.rooms.subscribe((room) => {
   }
   onlineMatch.handleRoom(room);
   if (flow.screen !== 'menu') return;
-  if (!room && had && !leavingRoom && landing === 'lobby') {
+  if (!room && had && !leavingRoom && landing.is('lobby')) {
     // Removed by the room (away too long, or the room closed).
     showLanding('online');
     onlineHub.setError('You are no longer in that room.');
-  } else if (room && !had && !roomRequest && (landing === 'gym' || landing === 'online')) {
+  } else if (room && !had && !roomRequest && (landing.isGym() || landing.is('online'))) {
     // Back in a room after a reload: straight to its lobby.
     showLanding('lobby');
   }
@@ -994,7 +958,7 @@ function joinInvite() {
     showLanding('lobby');
     return;
   }
-  if (landing === 'online') joinRoom(invitedCode);
+  if (landing.is('online')) joinRoom(invitedCode);
 }
 
 // ---- Input ownership -----------------------------------------------------
@@ -1021,13 +985,10 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
-  // The landing panels: Escape goes back one step (the lobby asks first).
+  // The landing panels: Escape goes back one step (src/shell/landing.js; the lobby asks first).
   if (event.key === 'Escape' && flow.screen === 'menu') {
     event.preventDefault();
-    if (event.repeat) return;
-    if (landing === 'setup') showLanding('gym');
-    else if (landing === 'online') onlineHub.back();
-    else if (landing === 'lobby') lobby.back();
+    if (!event.repeat) landing.escape();
     return;
   }
   // Online the walkout and the result ask before leaving the room, and Enter
@@ -1095,14 +1056,14 @@ window.cageRivalsShell = {
   resume: () => flow.resume(),
   rematch: () => flow.rematch(),
   // Online: read-only views of the service, for tests.
-  get landing() { return landing; },
+  get landing() { return landing.name; },
   get online() { return flow.online; },
   get onlineMatchId() { return onlineMatch.matchId; },
   // Rounds: the break panel, the player's record and the referee, for tests.
   get breakOpen() { return roundBreak.isOpen; },
   record: () => myRecord(),
   get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
-  screens: () => ({ screen: flow.screen, landing, online: flow.online }),
+  screens: () => ({ screen: flow.screen, landing: landing.name, online: flow.online }),
   gymMemory: () => gymShell.memory(), // geometries and textures on the GPU, for the leak check (read only)
   // Lighting: the preset, the stage the levels follow and the exposure, for
   // tests; refreshLights() applies the preset again after a test changes it.
@@ -1125,7 +1086,7 @@ const firstScreen = ['menu', 'gym', 'tour', 'fight'].includes(asked)
 if (firstScreen === 'tour') flow.toTour();
 else if (firstScreen === 'fight') flow.startFight(savedFighters(roster), { skipWalk: true, rules: offlineRules() });
 else {
-  if (invitedCode) landing = 'online';
+  landing.start(params, Boolean(invitedCode)); // the tab a link names, or the online hub for an invite
   flow.toMenu();
   if (invitedCode) onlineHub.prefillCode(invitedCode);
 }
