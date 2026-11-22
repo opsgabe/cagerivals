@@ -17,6 +17,7 @@ export const KEYS = {
   currentRoom: 'cage-rivals.room.current',        // sessionStorage: the room this tab is in, so a reload can come back
   registry: (code) => `cage-rivals.rooms.${code}`, // localStorage: what a joiner can check before asking the host
   history: (id) => `cage-rivals.history.${id}`,    // localStorage: finished matches for one player
+  inventory: 'cage-rivals.inventory.v1',           // localStorage: what the player owns and wears, per device (not per tab)
 };
 
 export function createStore(backing) {

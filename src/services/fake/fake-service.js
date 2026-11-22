@@ -33,6 +33,7 @@ import {
 } from '../contract.js';
 import { KEYS, createStore } from './store.js';
 import { createIdentity, makeId } from './identity.js';
+import { createInventory } from './inventory.js';
 import {
   applyCommand, createRoom, isNewer, markConnected, markReconnecting, memberTimedOut, practiceReady,
   practiceWantsReady, takeOver,
@@ -71,6 +72,7 @@ export function createFakeService({
   const local = createStore(storage);
   const tab = createStore(session);
   const identity = createIdentity({ local, session: tab, random });
+  const inventory = createInventory({ store: local, roster });
   const myId = () => identity.get().id;
   const ctx = () => ({ now: now(), roster, makeId: (prefix) => makeId(random, prefix) });
 
@@ -603,7 +605,7 @@ export function createFakeService({
 
   return {
     kind: 'local',
-    capabilities: { practiceGuest: true },
+    capabilities: { practiceGuest: true, quickMatch: false, inventory: true },
     identity: {
       get: () => ({ ...identity.get() }),
       async setDisplayName(name) {
@@ -638,6 +640,7 @@ export function createFakeService({
       backToLobby: () => command('backToLobby'),
       addPracticeGuest: () => command('addPracticeGuest'),
     },
+    inventory,
     history: {
       async list() {
         const list = local.read(KEYS.history(myId()));
