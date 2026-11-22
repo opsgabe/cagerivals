@@ -20,7 +20,7 @@ import { createGymRoom, GYM_LIGHTING, PLATFORM } from '../arena/gym/gym-room.js'
 import { createGymBackdrop, LAYERS } from '../arena/gym/gym-backdrop.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
-  GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, heroShift, placeGymCamera,
+  FOOTING, GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitHero, freeRect, heroShift, placeGymCamera,
 } from '../arena/gym/gym-camera.js';
 import { easeInOut } from './walkout-camera.js';
 import { CLIPS, PARTNER_DELAY } from '../arena/gym/idle-plan.js';
@@ -73,6 +73,7 @@ export function createGymStage({
   let framesDrawn = 0; // since the gym became active; the statistics line is written on the second
   let partnerLook = null; // the partner's look, already checked; null when there is no party or the look is not allowed
   let reportedPartner = false; // the line with two fighters in it has been written for this partner
+  let platformR = PLATFORM.hero; // the radius of the platforms now, in metres: the biggest that keeps all of them clear of the panels (place)
   let apart = 0; // 0 when the player stands in the middle, 1 when the two stand side by side: a move that takes MOVE_SECONDS
 
   const setFighterState = (state) => {
@@ -194,10 +195,9 @@ export function createGymStage({
     mine.group.position.x = x;
     mine.group.rotation.y = PARTNER_TURN * k;
     current.blob.position.x = x;
-    // The hero's platform follows him and shrinks to the size of a pedestal when a partner stands beside him.
-    const radius = PLATFORM.hero + (PLATFORM.pair - PLATFORM.hero) * k;
+    // The hero's platform follows him; place() sized it, smaller as a pedestal when a partner stands beside him.
     current.platform.position.x = x;
-    current.platform.scale.set(radius, 1, radius);
+    current.platform.scale.set(platformR, 1, platformR);
     const partner = current.partner;
     if (!partner) return;
     partner.group.visible = apart > 0;
@@ -206,6 +206,7 @@ export function createGymStage({
     current.partnerBlob.scale.setScalar(apart > 0 ? 1 : 0.0001);
     current.partnerPlatform.visible = apart > 0;
     current.partnerPlatform.position.x = PARTNER_X;
+    current.partnerPlatform.scale.set(platformR, 1, platformR);
   }
 
   function startFighter() {
@@ -324,6 +325,7 @@ export function createGymStage({
       bottom: mix(rectFrom.bottom, rect.bottom),
       bar: mix(rectFrom.bar, rect.bar),
       stack: mix(rectFrom.stack, rect.stack),
+      air: mix(rectFrom.air, rect.air),
     };
   }
 
@@ -334,11 +336,43 @@ export function createGymStage({
     const free = shownRect(now);
     // Two fighters side by side must both be in the free width: about 2.5 m across at the pose's own scale.
     const scale = fighterHeight / REFERENCE_HEIGHT;
-    const span = apart > 0 ? (2 * PARTNER_X * easeInOut(Math.min(1, apart)) + PARTY_WIDTH) / scale : 0;
-    const pose = fitPose(track.at(now), height, free, 0.92, span);
-    placeGymCamera(camera, pose, now, { reduced: reducedMotion(), fighterHeight });
-    applyLens(camera, width, height, fitOffset(pose, width, height, free, fighterHeight));
+    const k = easeInOut(Math.min(1, apart));
+    const span = apart > 0 ? (2 * PARTNER_X * k + PARTY_WIDTH) / scale : 0;
+    // His platform is part of what the fit keeps in the picture, clear of the panels (D85, fitHero).
+    const max = PLATFORM.hero + (PLATFORM.pair - PLATFORM.hero) * k;
+    const fit = fitHero(track.at(now), width, height, free, {
+      fighterHeight, span, maxRadius: max, spread: PARTNER_X * k,
+    });
+    platformR = fit.radius;
+    placeGymCamera(camera, fit.pose, now, { reduced: reducedMotion(), fighterHeight });
+    applyLens(camera, width, height, fit.offset);
     camera.updateMatrixWorld(true);
+  }
+
+  // Where a platform really is on the screen: its rim and the foot of its skirt through the camera, in pixels. Read only.
+  function platformBox(platform) {
+    const [width, height] = canvasSize;
+    if (!platform || !platform.visible || !height) return null;
+    const r = platform.scale.x;
+    const point = new THREE.Vector3();
+    let left = Infinity;
+    let right = -Infinity;
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      for (const [y, wide] of [[0, 1], [-FOOTING.drop, FOOTING.skirt]]) {
+        point.set(platform.position.x + Math.cos(a) * r * wide, y, platform.position.z + Math.sin(a) * r * wide).project(camera);
+        const px = (point.x + 1) * 0.5 * width;
+        const py = (1 - point.y) * 0.5 * height;
+        left = Math.min(left, px);
+        right = Math.max(right, px);
+        top = Math.min(top, py);
+        bottom = Math.max(bottom, py);
+      }
+    }
+    const round = (v) => Math.round(v * 10) / 10;
+    return { left: round(left), right: round(right), top: round(top), bottom: round(bottom) };
   }
 
   // Where the fighter really is on the screen right now: every vertex of his posed body through the camera. Read only, for
@@ -587,6 +621,7 @@ export function createGymStage({
           : null,
         apart: Math.round(apart * 1000) / 1000,
         hero: heroBox(),
+        platform: current ? { radius: Math.round(platformR * 1000) / 1000, box: platformBox(current.platform), partner: platformBox(current.partnerPlatform) } : null,
         playerX: Math.round((current?.fighter.group.position.x ?? 0) * 1000) / 1000,
       };
     },

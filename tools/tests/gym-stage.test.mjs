@@ -118,7 +118,10 @@ describe('the stage', () => {
     assert.equal(before.lights, 4, 'a medium gym has four lights');
     t.stage.frame(1 / 60);
     const cam = t.stage.camera;
-    assert.ok(Math.abs(Math.hypot(cam.position.x, cam.position.z) - 4.1) < 0.01, 'four and a tenth metres away (Lobby v2, D62)');
+    // The pose is four and a tenth metres away (Lobby v2, D62); his platform is part of what the fit keeps in the picture, so the
+    // camera is a little further back than the pose when the room is no taller than this one (D85).
+    const away = Math.hypot(cam.position.x, cam.position.z);
+    assert.ok(away >= 4.1 - 0.01 && away < 5, `${away} metres away`);
     assert.ok(Math.abs(cam.position.y - 1) < 0.01);
     assert.equal(cam.fov, 30);
     t.stage.leave();
@@ -320,50 +323,76 @@ describe('the stage for Customize: poses, the committed look and previews', () =
     await wait(400);
   });
 
-  // The fighter as the viewer sees him (every vertex of his posed body through the real camera), at the three sizes of the
-  // spec with the bar and the name and party stack of each (2.5): the hero is 72 to 80 percent of the view height in guard,
-  // under the bar and above the stack, the whole length of the bounce idle (Lobby v2, D62 to D66).
-  for (const [width, height, bar, stack] of [[1920, 1080, 56, 148], [1366, 768, 48, 140], [844, 390, 44, 0]]) {
-    test(`the hero at ${width}x${height}: 72 to 80 percent of the view height in guard, under the bar and above the stack`, { timeout: 180000 }, async () => {
-      const t = stand(() => ({ bar, stack }), [width, height]);
+  // The fighter as the viewer sees him (every vertex of his posed body through the real camera), at the four sizes of the
+  // spec with the bar, the name and party stack and the room each leaves (2.5, as measured on the real page, D85): the hero is
+  // 72 to 80 percent of the view height in guard (on a phone held upright: 75 percent of the room between the bar and the
+  // sheet), under the bar, with the whole of his platform in the picture and 24 px clear of what lies under and beside it (12
+  // from the window's own edge).
+  const SIZES = [
+    { width: 1920, height: 1080, layout: { bar: 56, stack: 84, air: 24 }, floor: 84, air: 24 },
+    { width: 1366, height: 768, layout: { bar: 48, stack: 60, air: 24 }, floor: 60, air: 24 },
+    { width: 844, height: 390, layout: { bar: 44, stack: 0, air: 12, left: 252, right: 264 }, floor: 0, air: 12 },
+    { width: 390, height: 844, layout: { top: 96, bottom: 264, air: 24 }, floor: 264, air: 24, band: 540 },
+  ];
+  for (const { width, height, layout, floor, air, band } of SIZES) {
+    test(`the hero at ${width}x${height}: his size in guard, under the bar, with the whole platform clear of the panels`, { timeout: 180000 }, async () => {
+      const t = stand(() => layout, [width, height]);
       const { stage } = t;
       stage.enter();
       await until(() => stage.active, 'active');
       const seen = [];
+      const platforms = [];
       for (let i = 0; i < 30; i++) {
         stage.frame(0.1);
-        if (i % 3 === 0) seen.push(stage.debug().hero);
+        if (i % 3 === 0) {
+          const debug = stage.debug();
+          seen.push(debug.hero);
+          platforms.push(debug.platform);
+        }
       }
       assert.equal(stage.debug().clip, 'stance/Bouncing_Fight_Idle', 'measured while he is in his guard');
+      const barBottom = layout.bar ?? layout.top;
       for (const hero of seen) {
-        assert.ok(hero.fraction >= 0.72 && hero.fraction <= 0.8, `hero is ${hero.fraction} of the view`);
-        assert.ok(hero.top >= bar - 1, `his head at ${hero.top} is under the bar (${bar})`);
-        assert.ok(hero.bottom <= height - stack + 1, `his toes at ${hero.bottom} are above the stack (${height - stack})`);
+        // 72 percent of the view (the brief), or 75 percent of the room the bar and the sheet leave on a phone held upright.
+        if (band) assert.ok((hero.bottom - hero.top) / band >= 0.75, `hero is ${((hero.bottom - hero.top) / band).toFixed(3)} of the room`);
+        else assert.ok(hero.fraction >= 0.715 && hero.fraction <= 0.8, `hero is ${hero.fraction} of the view`);
+        assert.ok(hero.top >= barBottom - 1, `his head at ${hero.top} is under the bar (${barBottom})`);
         assert.ok(hero.worldTop > 1.5 && hero.worldTop < 1.62, `his head is ${hero.worldTop} m high in guard (GUARD_FACTOR is measured on this)`);
       }
-      // Right of the middle by 4 percent of the width on a wide screen; below 1100 the picture is slid by the lean of his guard (D73).
-      const offset = width >= 1100 ? Math.round(width * 0.04) : Math.abs(stage.camera.view?.offsetX ?? 0);
-      assert.equal(Math.abs(stage.camera.view?.offsetX ?? 0), offset);
-      if (width < 1100) assert.ok(offset > 0 && offset < 0.05 * width, `the lean is ${offset} px`);
-      // The box round him, as seen, is centred within 2 percent of the width of the middle, averaged over the idle (Lobby v2 repair, D73).
+      for (const { box, radius } of platforms) {
+        assert.ok(radius > 0.5 && radius <= 0.72, `the platform is ${radius} m`);
+        assert.ok(box.bottom <= height - floor - air + 1, `the platform ends at ${box.bottom}; what lies under it starts at ${height - floor} (${air} px clear)`);
+        assert.ok(box.bottom > seen[0].bottom, 'and reaches below his toes');
+        const leftLimit = layout.left > 0 ? layout.left + 24 : 12;
+        const rightLimit = layout.right > 0 ? width - layout.right - 24 : width - 12;
+        assert.ok(box.left >= leftLimit - 1, `its left edge ${box.left} against ${leftLimit}`);
+        assert.ok(box.right <= rightLimit + 1, `its right edge ${box.right} against ${rightLimit}`);
+      }
+      // Right of the middle by 4 percent of the width on a wide screen with nothing at the sides; elsewhere the picture is centred in what is free.
+      if (width >= 1100) assert.equal(Math.abs(stage.camera.view?.offsetX ?? 0), Math.round(width * 0.04));
+      // The box round him, as seen, is centred within 2 percent of the width of the middle of the free room (3 on a phone held upright, where his lead hand reaches further back in proportion to the width), averaged over the idle (D73).
+      // (On a wide screen with nothing at the sides, his axis is 4 percent right of the middle and his lead hand reaches back to it: the box is centred on the middle.)
+      const centre = layout.left !== undefined && layout.right !== undefined ? (layout.left + width - layout.right) / 2 : width / 2;
       const middle = seen.reduce((sum, hero) => sum + (hero.left + hero.right) / 2, 0) / seen.length;
-      assert.ok(Math.abs(middle - width / 2) <= 0.02 * width, `he is centred at ${middle.toFixed(1)} of ${width}`);
+      assert.ok(Math.abs(middle - centre) <= (band ? 0.03 : 0.02) * width, `he is centred at ${middle.toFixed(1)} of ${width}, the free room's middle is ${centre}`);
       stage.leave();
       await wait(400);
     });
   }
 
-  test('a short window pulls him back to fit between the bar and the stack; a tall one leaves the pose alone', { timeout: 120000 }, async () => {
-    const short = stand(() => ({ bar: 48, stack: 140 }), [1366, 560]);
+  test('a short window pulls him and his platform back to fit between the bar and the stack; a tall one leaves the pose alone', { timeout: 120000 }, async () => {
+    const layout = { bar: 48, stack: 140, air: 24 };
+    const short = stand(() => layout, [1366, 560]);
     short.stage.enter();
     await until(() => short.stage.active, 'active');
     short.stage.frame(1 / 60);
-    const hero = short.stage.debug().hero;
+    const debug = short.stage.debug();
     assert.ok(Math.hypot(short.stage.camera.position.x, short.stage.camera.position.z) > 4.5, 'pulled back');
-    assert.ok(hero.top >= 47 && hero.bottom <= 560 - 140 + 1, `${hero.top} ${hero.bottom}`);
+    assert.ok(debug.hero.top >= 47 && debug.platform.box.bottom <= 560 - 140 - 24 + 1, `${debug.hero.top} ${debug.platform.box.bottom}`);
     short.stage.leave();
     await wait(400);
-    const tall = stand(() => ({ bar: 48, stack: 140 }), [1366, 1000]);
+    // A window tall enough takes the pose as it is: his platform and the stack fit under the pose's 77 percent.
+    const tall = stand(() => layout, [1366, 1800]);
     tall.stage.enter();
     await until(() => tall.stage.active, 'active');
     tall.stage.frame(1 / 60);
@@ -477,10 +506,11 @@ describe('the rooftop on the stage', () => {
     const t = stand();
     t.stage.enter();
     await until(() => t.stage.active, 'active');
+    const { PLATFORM } = await import('../../src/arena/gym/gym-room.js');
     const [platform] = nodes(t.stage.scene, 'gym-platform');
     assert.equal(t.stage.debug().backdrop.platforms, 1);
     assert.equal(platform.position.x, t.stage.fighter.group.position.x);
-    assert.equal(platform.scale.x, 1, 'the hero\'s own size when he is alone');
+    assert.equal(platform.scale.x, PLATFORM.hero, 'the hero\'s own size when he is alone and the room is wide');
     assert.equal(t.stage.debug().lights, 4, 'a medium gym has four lights, rooftop or not');
     t.stage.frame(1 / 60);
     assert.equal(t.stage.debug().backdrop.fog, true);

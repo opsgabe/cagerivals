@@ -257,11 +257,14 @@ export function createGymShell({
     /** What the GPU holds, for the leak check: { geometries, textures }. */
     memory: () => stage.memory(),
     /** The look in the three places it is read, for tests (read only): the choice, what an offline fight starts with, what the gym shows, where the camera is. */
-    look: () => ({
-      choice: lookChoice(), offline: menu.getChoices()[0], shown: stage.fighter?.look ?? null, camera: stage.debug().camera,
-      party: stage.debug().partner, hero: stage.debug().hero, social: socialShell?.state() ?? null,
-      wallet: wallet ? { balance, lastEarn } : null,
-    }),
+    look: () => {
+      const seen = stage.debug();
+      return {
+        choice: lookChoice(), offline: menu.getChoices()[0], shown: stage.fighter?.look ?? null, camera: seen.camera,
+        party: seen.partner, hero: seen.hero, platform: seen.platform, social: socialShell?.state() ?? null,
+        wallet: wallet ? { balance, lastEarn } : null,
+      };
+    },
     /** The stage, for tests and the preview. */
     stage,
   };
