@@ -217,6 +217,25 @@ describe('the panels the screen flow calls the menu', () => {
     assert.deepEqual(called(log, 'gym.setTab'), [['gym.setTab', 'gym']]);
   });
 
+  test('a link that names a tab shows that tab the first time the panels show; after that a fight comes back to the gym', () => {
+    const { landing } = panels({ tabs: ALL_TABS });
+    landing.start(new URLSearchParams('tab=customize'));
+    landing.panels.show();
+    assert.equal(landing.name, 'customize', 'the page starts on the menu screen through these panels');
+    landing.panels.show();
+    assert.equal(landing.name, 'gym', 'the next time is a fight coming back');
+  });
+
+  test('a link with no tab, or one this build lacks, starts on the gym and does not hold the next return', () => {
+    const { landing } = panels();
+    landing.start(new URLSearchParams('tab=shop'));
+    landing.panels.show();
+    assert.equal(landing.name, 'gym');
+    landing.show('career');
+    landing.panels.show();
+    assert.equal(landing.name, 'gym');
+  });
+
   test('setup comes back to the gym, unless the fight that started from it failed', () => {
     const { landing } = panels();
     landing.show('setup');

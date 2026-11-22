@@ -81,6 +81,7 @@ export function escapeStep({ dialog = false, menu = false, drawer = false, landi
 export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () => ['gym'] }) {
   let current = 'gym';
   let error = ''; // the failed offline load the gym or setup panel is showing
+  let linked = false; // a link named a tab: the first time the panels show, they show that tab, not the gym
 
   // Shows one landing panel and hides the others. A lobby with no room to show falls back to the online hub, and a tab
   // this build does not have falls back to the gym.
@@ -107,7 +108,8 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
     show() {
       // A fight always comes back to the gym tab, whichever tab FIGHT was pressed on; and back on setup only after a
       // fight from there failed.
-      if (isGymName(current) || (current === 'setup' && !error)) current = 'gym';
+      if (!linked && (isGymName(current) || (current === 'setup' && !error))) current = 'gym';
+      linked = false;
       show(current);
     },
     hide() {
@@ -142,6 +144,7 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
       const link = resolveLink(params, { tabs: tabs(), invited });
       if (link.warning) console.warn(link.warning);
       current = link.landing;
+      linked = true;
       return link;
     },
     /**
