@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { createGymRoom, GYM_LIGHTING } from '../arena/gym/gym-room.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
-  GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
+  GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, heroShift, placeGymCamera,
 } from '../arena/gym/gym-camera.js';
 import { easeInOut } from './walkout-camera.js';
 import { CLIPS, PARTNER_DELAY } from '../arena/gym/idle-plan.js';
@@ -284,7 +284,10 @@ export function createGymStage({
     const width = canvas.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || window.innerHeight;
     canvasSize = [width, height];
-    const next = freeRect(width, height, layout());
+    const inset = layout() ?? {};
+    // With no panel at a side the hero stands a little right of the middle on a wide screen, so the rail does not crowd him (D65).
+    const free = inset.left > 0 || inset.right > 0;
+    const next = freeRect(width, height, free ? inset : { ...inset, left: 2 * heroShift(width) });
     if (animate && phase === 'on' && !reducedMotion()) {
       rectFrom = shownRect(seconds);
       rectStart = seconds;
@@ -297,7 +300,12 @@ export function createGymStage({
     const k = easeInOut(Math.min(1, Math.max(0, (now - rectStart) / MOVE_SECONDS)));
     const mix = (a, b) => a + (b - a) * k;
     return {
-      left: mix(rectFrom.left, rect.left), right: mix(rectFrom.right, rect.right), top: mix(rectFrom.top, rect.top), bottom: mix(rectFrom.bottom, rect.bottom),
+      left: mix(rectFrom.left, rect.left),
+      right: mix(rectFrom.right, rect.right),
+      top: mix(rectFrom.top, rect.top),
+      bottom: mix(rectFrom.bottom, rect.bottom),
+      bar: mix(rectFrom.bar, rect.bar),
+      stack: mix(rectFrom.stack, rect.stack),
     };
   }
 
@@ -313,6 +321,27 @@ export function createGymStage({
     placeGymCamera(camera, pose, now, { reduced: reducedMotion(), fighterHeight });
     applyLens(camera, width, height, fitOffset(pose, width, height, free, fighterHeight));
     camera.updateMatrixWorld(true);
+  }
+
+  // Where the fighter really is on the screen right now: every vertex of his posed body through the camera. Read only, for
+  // the hero fraction of the tests and the preview (D64); the page never calls it. `fraction` is what a viewer sees, the head
+  // to the lowest toe (toes are nearer the lens than the head, so a little more than the share on his own axis, which is
+  // what the camera module's fit rule speaks of: `axisFraction`).
+  function heroBox() {
+    const [width, height] = canvasSize;
+    const box = height ? current?.fighter?.screenBox(camera, width, height) : null;
+    if (!box) return null;
+    const corner = new THREE.Vector3();
+    const axis = (y) => (1 - corner.set(current.fighter.group.position.x, y, 0).project(camera).y) * 0.5 * height;
+    const round = (v, k = 10) => Math.round(v * k) / k;
+    return {
+      top: round(box.top), bottom: round(box.bottom), left: round(box.left), right: round(box.right), width, height,
+      fraction: round((box.bottom - box.top) / height, 1000),
+      axisTop: round(axis(box.worldTop)), axisBottom: round(axis(box.worldBottom)),
+      axisFraction: round((axis(box.worldBottom) - axis(box.worldTop)) / height, 1000),
+      worldTop: round(box.worldTop, 1000), worldBottom: round(box.worldBottom, 1000),
+      standing: current.fighter.bounds().top,
+    };
   }
 
   // One line of scene statistics in the console, in the form the arena writes: what a frame of the gym costs (6.5). It
@@ -523,6 +552,7 @@ export function createGymStage({
           ? { built: current.partner.built, clip: current.partner.clip, look: current.partner.look, visible: current.partner.group.visible, x: current.partner.group.position.x }
           : null,
         apart: Math.round(apart * 1000) / 1000,
+        hero: heroBox(),
         playerX: Math.round((current?.fighter.group.position.x ?? 0) * 1000) / 1000,
       };
     },

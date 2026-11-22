@@ -199,6 +199,7 @@ async function buildParts(cfg, firstClips) {
  * @property {(dt: number) => void} update
  * @property {(raycaster: THREE.Raycaster) => boolean} hit
  * @property {() => { top: number, hipsY: number, handsY: number }} bounds
+ * @property {(camera: THREE.Camera, width: number, height: number) => object|null} screenBox
  * @property {() => void} dispose
  */
 
@@ -420,9 +421,41 @@ export function createGymFighter({
     update,
     hit,
     // The height of the head and where the hips and hands are, in metres, for framing the camera.
+    // `top` is his standing height. How much lower his head is in the guard of the bounce idle (GUARD_FACTOR) is the camera
+    // module's number, measured with `screenBox` below (docs/UI-GYM-HUB.md D64).
     bounds() {
       const height = parts?.height ?? 1.8;
       return { top: height, hipsY: height * 0.53, handsY: height * 0.7 };
+    },
+    /**
+     * Where his body is on the screen as drawn this frame: the top, bottom, left and right of every vertex of the skinned
+     * meshes through `camera`, in pixels of a `width` x `height` canvas, and the world-space top and bottom of the same
+     * vertices. It walks every vertex, so it is for the hero measurement of tests and the preview (D64), never the page.
+     */
+    screenBox(camera, width, height) {
+      if (!parts) return null;
+      group.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+      const point = new THREE.Vector3();
+      const box = {
+        top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity, worldTop: -Infinity, worldBottom: Infinity,
+      };
+      parts.root.traverse((o) => {
+        if (!o.isSkinnedMesh || !o.visible) return;
+        for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+          o.getVertexPosition(i, point).applyMatrix4(o.matrixWorld);
+          box.worldTop = Math.max(box.worldTop, point.y);
+          box.worldBottom = Math.min(box.worldBottom, point.y);
+          point.project(camera);
+          const px = (point.x + 1) * 0.5 * width;
+          const py = (1 - point.y) * 0.5 * height;
+          box.top = Math.min(box.top, py);
+          box.bottom = Math.max(box.bottom, py);
+          box.left = Math.min(box.left, px);
+          box.right = Math.max(box.right, px);
+        }
+      });
+      return Number.isFinite(box.top) ? box : null;
     },
     /** Which clip is playing, by path; null before the fighter is built. */
     get clip() { return taunting?.path ?? (parts ? clipPath : null); },

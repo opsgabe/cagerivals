@@ -33,13 +33,13 @@ async function until(check, what, ms = 60000) {
 }
 
 // A renderer that records what the stage asks of it and draws nothing.
-function stand(layout = () => ({ top: 48, bottom: 70 })) {
+function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768]) {
   const listeners = {};
   const canvas = {
-    clientWidth: 1366, clientHeight: 768, style: {},
+    clientWidth: width, clientHeight: height, style: {},
     addEventListener: (type, fn) => { (listeners[type] ??= new Set()).add(fn); },
     removeEventListener: (type, fn) => { listeners[type]?.delete(fn); },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1366, height: 768 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
   };
   const calls = { compile: 0, setScene: [], setCamera: 0, active: [], fighter: [] };
   const renderer = {
@@ -117,7 +117,7 @@ describe('the stage', () => {
     assert.equal(before.lights, 4, 'a medium gym has four lights');
     t.stage.frame(1 / 60);
     const cam = t.stage.camera;
-    assert.ok(Math.abs(Math.hypot(cam.position.x, cam.position.z) - 5) < 0.01, 'five metres away');
+    assert.ok(Math.abs(Math.hypot(cam.position.x, cam.position.z) - 4.1) < 0.01, 'four and a tenth metres away (Lobby v2, D62)');
     assert.ok(Math.abs(cam.position.y - 1) < 0.01);
     assert.equal(cam.fov, 30);
     t.stage.leave();
@@ -308,13 +308,61 @@ describe('the stage for Customize: poses, the committed look and previews', () =
     stage.enter();
     await until(() => stage.active, 'active');
     stage.frame(1 / 60);
-    assert.ok(Math.abs(stage.camera.view?.offsetX ?? 0) < 1e-9, 'centred with nothing at the sides');
+    // nothing at the sides on a 1366 wide screen: the hero stands 4 percent of the width (55 px) right of the middle (D65)
+    assert.ok(Math.abs(stage.camera.view.offsetX + 55) < 1e-9, `offset ${stage.camera.view?.offsetX}`);
     free = { top: 48, bottom: 70, left: 300, right: 420 };
     stage.relayout();
     for (let i = 0; i < 30; i++) stage.frame(0.05);
     // the free middle is 300..946 of 1366, centre 623, so the picture moves 60 pixels to the left of the screen centre
     assert.ok(Math.abs(stage.camera.view.offsetX - 60) < 1, `offset ${stage.camera.view.offsetX}`);
     stage.leave();
+    await wait(400);
+  });
+
+  // The fighter as the viewer sees him (every vertex of his posed body through the real camera), at the three sizes of the
+  // spec with the bar and the name and party stack of each (2.5): the hero is 72 to 80 percent of the view height in guard,
+  // under the bar and above the stack, the whole length of the bounce idle (Lobby v2, D62 to D66).
+  for (const [width, height, bar, stack] of [[1920, 1080, 56, 148], [1366, 768, 48, 140], [844, 390, 44, 0]]) {
+    test(`the hero at ${width}x${height}: 72 to 80 percent of the view height in guard, under the bar and above the stack`, { timeout: 180000 }, async () => {
+      const t = stand(() => ({ bar, stack }), [width, height]);
+      const { stage } = t;
+      stage.enter();
+      await until(() => stage.active, 'active');
+      const seen = [];
+      for (let i = 0; i < 30; i++) {
+        stage.frame(0.1);
+        if (i % 3 === 0) seen.push(stage.debug().hero);
+      }
+      assert.equal(stage.debug().clip, 'stance/Bouncing_Fight_Idle', 'measured while he is in his guard');
+      for (const hero of seen) {
+        assert.ok(hero.fraction >= 0.72 && hero.fraction <= 0.8, `hero is ${hero.fraction} of the view`);
+        assert.ok(hero.top >= bar - 1, `his head at ${hero.top} is under the bar (${bar})`);
+        assert.ok(hero.bottom <= height - stack + 1, `his toes at ${hero.bottom} are above the stack (${height - stack})`);
+        assert.ok(hero.worldTop > 1.5 && hero.worldTop < 1.62, `his head is ${hero.worldTop} m high in guard (GUARD_FACTOR is measured on this)`);
+      }
+      const offset = width >= 1100 ? Math.round(width * 0.04) : 0;
+      assert.equal(Math.abs(stage.camera.view?.offsetX ?? 0), offset, 'right of the middle by 4 percent of the width on a wide screen, centred below 1100');
+      stage.leave();
+      await wait(400);
+    });
+  }
+
+  test('a short window pulls him back to fit between the bar and the stack; a tall one leaves the pose alone', { timeout: 120000 }, async () => {
+    const short = stand(() => ({ bar: 48, stack: 140 }), [1366, 560]);
+    short.stage.enter();
+    await until(() => short.stage.active, 'active');
+    short.stage.frame(1 / 60);
+    const hero = short.stage.debug().hero;
+    assert.ok(Math.hypot(short.stage.camera.position.x, short.stage.camera.position.z) > 4.5, 'pulled back');
+    assert.ok(hero.top >= 47 && hero.bottom <= 560 - 140 + 1, `${hero.top} ${hero.bottom}`);
+    short.stage.leave();
+    await wait(400);
+    const tall = stand(() => ({ bar: 48, stack: 140 }), [1366, 1000]);
+    tall.stage.enter();
+    await until(() => tall.stage.active, 'active');
+    tall.stage.frame(1 / 60);
+    assert.ok(Math.abs(Math.hypot(tall.stage.camera.position.x, tall.stage.camera.position.z) - 4.1) < 0.01, 'the pose as it is');
+    tall.stage.leave();
     await wait(400);
   });
 
