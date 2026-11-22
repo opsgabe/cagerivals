@@ -7,14 +7,14 @@ Every statement about existing code in this document was checked against the sou
 | Section | What it holds |
 |---|---|
 | 1 | Summary, what is reused and replaced, decisions, deviations, findings |
-| 2 | ASCII wireframes at 1920x1080, 1366x768 and 844x390 (a 390x844 phone held in landscape) |
+| 2 | ASCII wireframes at 1920x1080, 1366x768 and 844x390 (a 390x844 phone held in landscape), the fit check (2.4, corrected in Lobby v2) and Lobby v2, the look the operator asked for after step 5 (2.5) |
 | 3 | Tab map, landing names, Escape and back, deep links, where the old home went |
 | 4 | State table for every interactive element |
 | 5 | Flows with numbered steps and click counts |
 | 6 | The 3D gym: one renderer, scene, fighter module, budgets, shadows, disposal, fallback |
 | 7 | UX rules mapped to concrete mechanisms |
 | 8 | Contract additions (typedefs are already in `contract.js`) |
-| 9 | Build order 1 to 8, then open questions |
+| 9 | Build order 1 to 8, then open questions, then what each step built (9.5 to 9.9, and 9.10 for Lobby v2 step V1) |
 
 ## 1. Summary and decisions
 
@@ -53,7 +53,7 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D1 | The gym is a second `THREE.Scene` drawn by the same renderer, canvas, composer and governor as the arena. | Putting it in the arena scene would light it with the twelve arena lights, change the light count (every arena material would recompile), and make `hasMovingParts()` true so the big arena shadow map redraws every frame. Details in 6.1. |
 | D2 | The standalone fighter lives in `src/arena/gym/gym-fighter.js` (arena folder). Until gameplay exports the private rig helpers from `fight.js`, a small copy lives in `src/arena/gym/rig-kit.js`. | CLAUDE.md says stay in your own folders. `fight.js` keeps `bulkUp`, `fitClip`, `buildGloves` and the asset loader private. Asking gameplay to export them is open question Q3. |
 | D3 | One gym panel, five tabs. Landing names `gym`, `customize`, `shop`, `career`, `social`. The old name `home` is accepted as an alias of `gym` for one step, then removed. | A single DOM and top bar avoids rebuilding chrome per tab. |
-| D4 | The big button always says FIGHT. The line above it says what it will do in the selected mode. | The brief names the button FIGHT and says it is always visible. A label that changes per mode would shift the layout. |
+| D4 | The big button always says FIGHT. The line above it says what it will do in the selected mode. | The brief names the button FIGHT and says it is always visible. A label that changes per mode would shift the layout. Amended by Lobby v2 (D68): the label stays FIGHT, but the button becomes a big block inside a mode card. |
 | D5 | Quick Match is absent (not shown, not disabled) unless `capabilities.quickMatch` is true. The fake sets it false. | "Absent beats coming later." |
 | D6 | The profile chip is a menu button with Edit name, Controls and Arena tour. The gear opens Settings directly. | No extra top bar buttons, and every old piece stays within two clicks. |
 | D7 | Customize categories on day one: Body, Skin, Shorts, Gloves. Hair appears only when the roster offers hair. | Hair is not in `FighterChoice`; the fight takes it from the default fighter of each corner (`fight-shell.js` `toConfig`). Showing a Hair category that does not change the fighter in the fight would break "one product". Needs a fight contract change (Q2). |
@@ -72,7 +72,7 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D20 | With no WebGL the page shows a plain message with a Reload button and stops. | `main.js` today builds the renderer without a guard (line 98) and the page stays blank. Keeping the rest of the game alive without WebGL is not worth the lines. |
 | D21 | Priced items are listed only when `capabilities.wallet` is true. Before step 5 only free items exist in Customize. | No locked item without a way to unlock it. |
 | D22 | The mode selector is on every tab (a radio list from 1366 wide, a segmented control at 844) and the selected mode is not remembered between visits: a cold start is always Practice. `cage-rivals.gym.v1` keeps only `friendsOpen`. | A menu on the other tabs, or a remembered Private Room, made a Practice match 3 clicks away from every tab but the Gym, and made the cold-start Enter open a hub instead of a fight. |
-| D23 | The left rail is one bottom-anchored stack: mode selector, one reserved row (the Room chip, else Match options, else empty), the line that says what FIGHT does, FIGHT. The stack is the same on every tab, so FIGHT never moves. | No layout shift when the tab or the mode changes (7.2). |
+| D23 | The left rail is one bottom-anchored stack: mode selector, one reserved row (the Room chip, else Match options, else empty), the line that says what FIGHT does, FIGHT. The stack is the same on every tab, so FIGHT never moves. | No layout shift when the tab or the mode changes (7.2). Replaced by Lobby v2 (D68): the fixed bottom-left rail becomes a card layout, built in step V3; the rail stays until then. |
 | D24 | On a touch screen (no hover) the first tap on an item card previews it and shows the card's action ("Equip" or "Buy, 300 Cage Cash"); the action is the second tap. | The brief asks for hover preview, which touch does not have; without this a player could never see a Locked item on the fighter before paying for it. |
 | D25 | A party guest is moved into the host's room by itself only while the guest's page is on a landing with no dialog open. In a fight, the tour, a purchase or any dialog the guest's slot shows "Kai started a room" with a Join button instead. | A screen that changes by itself can hit a player in the middle of a purchase, a name edit or a fight. |
 | D26 | The gym remembers which of its buttons took the player to another panel (Match options, the room chip, FIGHT in Private Room) and puts focus back on it when the gym shows again; a Practice fight forgets it, so a new visit starts on FIGHT. A fight that failed to load comes back with focus on Try again. | The old `returnTo` pair in `main.js` did this for two buttons and cost lines there; a keyboard player returns to the control they left. Found while building step 1. |
@@ -111,6 +111,17 @@ The brief asked for the conservative option wherever it was ambiguous. Each deci
 | D59 | Pressing an Owned or Equipped card in the Shop says "You own this. Equip it in Customize." in a status line, not an error. | 4.5. |
 | D60 | The wallet answers a request it cannot read (no id, a reason or mode it does not know) with `WRONG_STATE`. The fake's history entry id is the request id. | The contract has no code for a bad request. A request id is the match id or the dialog's id, both of which are unique. |
 | D61 | The Shop panel is built from Customize's classes (`cr-cust-panel`, `cr-cust-grid`, `cr-cust-card`) and overrides the few that differ in `gym-shop.css`. | The two tabs share a size, a place and a card, so the fighter stands in the same free middle and the cards read alike. The cost is that `gym-shop.css` needs `gym-customize.css`. |
+| D62 | Lobby v2, the hero scale: the player's fighter fills 72 to 80 percent of the view height in his guard (the bounce idle), as a viewer sees him, head to lowest toe, at 1920x1080, 1366x768 and 844x390 landscape. The Gym and Social poses move from 5.0 m to 4.1 m (`POSES.gym`, `POSES.social`); the lens stays at 30 degrees. Measured: 75.7 to 77.3, 73.4 to 74.4 and 76.4 to 77.1 percent (9.10). | The operator said the fighter is not big enough and nothing is proportional. At 5.0 m he filled 61 to 62 percent in guard at 1920x1080 and 1366x768 and 47 percent at 844x390 (the old spec said 67 percent, which was his standing height with nothing around him). The reference lobby shows the hero as the largest thing on the screen. |
+| D63 | The top bar lies over the picture and so does the name and party stack under the hero. The bar is a scrim of the surface colour at 0.88 (`--cr-gym-bar-backing`), not a solid fill. The stage is given `top`, `bottom`, `left` and `right` for what is taken for certain (a panel's side, the sheet across a phone held upright), and `bar` and `stack` for what is kept clear only while he fits: he is centred between the bar and the stack, pulled back to fit between them (with 8 px of air) when the window is short, and given up to the bar first, then the stack, only when he cannot fit at all. | Counting the bar and a 140 to 148 px stack as taken made the free rectangle 580 px tall at 1366x768 and 226 at 844x390, so the hero could not grow. A hero that fits needs no overlap; a short window gets a smaller hero, not a name plate over his shins. Rule 3 of 7.7 (a backing of at least 0.88) is kept: the bar's text passes over a white scene (`gym-contrast.test.mjs`). |
+| D64 | Two numbers are measured on the shipped bounce idle and pinned in `gym-camera.js`. `GUARD_FACTOR` 0.87: the top of his head is 1.553 to 1.578 m for a 1.8 m fighter in guard, 13 percent lower than standing. `NEAR`: the face and the toes are nearer the lens than his axis, so the picture shows him 1.4 percent higher and 6.7 percent lower than his axis points at 4 m (0.056 and 0.268 over the distance). The tests compute the hero from them, and the stage test measures every vertex of the posed body through the real camera (`gymLook().hero`, `stage.debug().hero`, read only). | The old 5 m picture was measured by hand on a screenshot at 61.9 percent. On his axis alone the model says 58; with `NEAR` it says 62.2, which is how the two numbers were checked against each other. A taunt or the warm-up stands him up to 1.79 m, so his head goes behind the bar for those few seconds on every size (open issue 1 of 9.10). |
+| D65 | On a screen 1100 px wide or more the hero stands 4 percent of the width right of the middle (77 px at 1920, 55 at 1366). `heroShift` in `gym-camera.js` and `--cr-hero-shift` (4vw from 1100 px, `gym.css`) are one number, and the caption and the party row stand under him, not under the middle. With a panel open, the picture is centred in what is left, as before. | The reference puts the hero a little off centre and the rail is the heaviest thing on the left. |
+| D66 | Where the name and the party stand is one of three words in `--cr-gym-strip` (`gym-social.css`), read by `gym.js` `insets()`: `below` (under him, the default; the stack is soft), `side` (a screen 500 px tall or less in landscape, the Gym tab, friends panel shut: a column at the right edge beside his legs, no room kept under him) and `sheet` (a phone held upright: the sheet across the foot is the floor of his room and the bar is above it, both for certain). | At 844x390 the bar, a 296 px hero and a 100 px stack are 440 px in a 390 px screen. A column beside the legs keeps the party and the name on the Gym tab without taking height. A phone held upright keeps the hero at about 43 percent (open issue 2 of 9.10): its sheet takes the room, and the card layout of V3 is what frees it. |
+| D67 | Lobby v2, the backdrop (planned, step V2): a fight-night rooftop. A vertex-colour dome from dusk blue to a warm horizon, a skyline silhouette with lit windows drawn on a 1024x512 canvas (512x256 on lite), a moon with a halo, fog, spotlight beams as additive unlit cones, dust motes (not on lite), a lit round platform with an emissive rim under the hero, the ring corner and the heavy bag at the sides as dressing. Fixed light counts stay (high 5, medium 4, lite 2); no new assets, no new dependencies. | The room is a closed box in near-black (`0x0f1013`) with only red trim warm. The reference has a scenic night backdrop and a lit platform. A sky dome, a skyline texture, fog and a glowing platform cost 1 to 3 draw calls and no extra lights, and there is headroom (about 60, 55 and 25 spare draw calls on high, medium and lite). |
+| D68 | Lobby v2, the card layout (planned, step V3): a mode card at the bottom left with the mode name, a line about it, the mode list and the FIGHT button as a big block under it (about 20 to 24 percent of the width at 1920, label FIGHT kept); a static Spotlight card at the top left; a translucent, larger top bar; one scaling unit `--u: min(1vh, 0.5625vw)` in place of fixed pixel sizes and the two breakpoints, with clamps that keep 844x390 and a text size of 1.4 usable. This replaces D23 and amends D4. | The rail is 296 px wide at every size, 4 percent of a 1920 screen. 1366 to 1920 grows the chrome only about 1.1 times. |
+| D69 | Lobby v2, the party (planned, step V3): two pedestals beside the hero in 3D with name tags and an Invite plus slot as labels projected from the stage; the party stays two slots (`PARTY_SIZE` is 2, rooms are 1v1); the fighter's name and Taunt move into a small name plate under him. | The slots become part of the scene, not a bottom row that shrinks the hero. |
+| D70 | Lobby v2, friends and the Spotlight card (planned, step V3): from 1366 px up a persistent friends column at the right (about 20 percent of the width), the drawer below. The Spotlight card is static: no timers, no rotating offers, no loot boxes; it shows a real catalog item or the player's record and links to Shop or Career, and is absent when there is nothing to show. | The reference has presence beside the hero; 7.4 (absent beats coming later) and the brief's "no rotating timers" still hold. |
+| D71 | Lobby v2, Quick Match (planned, step V4): the default mode. It pairs real tabs first; if nobody is found in 8 seconds it starts the existing offline fight against a clearly labelled "Sparring partner (CPU)". Practice vs CPU and Private Room stay one click away. Honesty: two tabs that pair each still fight a CPU and only the host's result counts, until the relay of issue 21 lands, and the panels say so. The contract additions go through issue 23 first. | The brief asked for a Quick Match that finds someone; always a fight in about 8 seconds means no dead end. D5 (absent unless `capabilities.quickMatch`) stays. |
+| D72 | Lobby v2 does not change the fight, the contract or the gameplay folders. Every V1 change is in `src/arena/gym`, `src/shell`, `src/ui`, `tools/tests` and this file, and `src/main.js` is not touched (D49 still holds). | CLAUDE.md. |
 
 ### 1.4 Deviations forced by the environment
 
@@ -162,7 +173,7 @@ Three things hold on every frame:
 
 | | 1920x1080 | 1366x768 | 844x390 |
 |---|---|---|---|
-| Top bar height | 56 px | 48 px | 44 px |
+| Top bar height (a 0.88 scrim over the picture since Lobby v2, D63) | 56 px | 48 px | 44 px |
 | Wordmark | shown | shown | hidden |
 | Tabs | text, 15 px | text, 15 px | text, 13 px; the strip scrolls sideways inside itself if it must, the active tab is scrolled into view, and a half-visible tab at the edge shows there is more |
 | Wallet label | "Cage Cash 1,250" | "Cage Cash 1,250" | "CC 1,250" (the Shop header and the buy dialog spell out Cage Cash) |
@@ -178,7 +189,7 @@ Three things hold on every frame:
 | Career and Social panel width | 640 px | 560 px | 400 px |
 | Customize categories | vertical list at the left, above the rail | same | a strip of four buttons on top of the grid: a left list (204 px) plus the rail (212 px) is taller than the 346 px under the bar |
 | Page scroll | none | none | none (regions scroll inside themselves) |
-| 3D camera | fighter fills 67 percent of the view height on Gym and Social, 60 percent on Career, 80 percent on Shop and Customize Body (6.2) | same | same, with the view offset so the fighter sits in the free middle (2.4) |
+| 3D camera | the hero (the fighter in guard, as seen) fills 72 to 80 percent of the view height on Gym and Social (76.9 at the pose, 74.3 at 1366x768 where the bar and the stack leave less room, 2.5), 80 percent standing on Shop and Customize Body (6.2) | same | same, with the view offset so the fighter sits in the free middle (2.4, 2.5) |
 
 Portrait phones (390x844 as held normally) are not wireframed, as the brief asked for landscape. Rule for them: one column, the fighter on top (45 percent of the height), the active tab's content below as a scrolling sheet, FIGHT pinned to the bottom edge at full width, the friends panel a full-height sheet. The horizontal-scroll check in step 1 runs at 390x844 as well as at 844x390.
 
@@ -899,20 +910,53 @@ Social (full friends manager; the party is the first row of the panel and friend
 
 ### 2.4 Fit check
 
-The frames cannot show that everything fits, so these numbers do. They use the measurements in 2.2 and the camera in 6.2 (vertical field of view 30 degrees, a 1.8 m fighter at 5.0 m fills 67 percent of the view height). A fighter in guard is about 0.45 of its height wide. All sizes are CSS pixels.
+The frames cannot show that everything fits, so these numbers do. They use the measurements in 2.2 and the camera in 6.2 (vertical field of view 30 degrees). All sizes are CSS pixels. Lobby v2 (2.5) corrected this check; what it got wrong first is written under the table.
 
 | | 1920x1080 | 1366x768 | 844x390 |
 |---|---|---|---|
-| Height under the top bar | 1024 | 720 | 346 |
-| Rail stack with its margin (2.1) | 276 | 268 | 212 (316 with a three-row mode list at larger text) |
-| Fighter height, Gym pose | 724 | 515 | 261 |
-| Fighter width in guard | 326 | 232 | 118 |
+| Top bar (lies over the picture, D63) | 56 | 48 | 44 |
+| Name and party stack under the hero, with its margin | 148 | 140 | 0 (beside him, D66) |
+| Room between the bar and the stack | 876 | 580 | 346 |
+| Hero in guard, as seen (the share of 72 to 80 percent, D62) | 831 (76.9 percent) | 571 (74.3 percent) | 300 (76.9 percent) |
+| His head and toes, measured on the page (px from the top) | 73 to 86 and 904 to 911 | 50 to 57 and 620 to 624 | 66 to 69 and 366 to 367 |
+| Hero width in guard, measured (the test keeps 0.45 of his height, which is wider) | 333 | 213 | 112 |
 | Rail width with its margin | 304 | 304 | 236 |
+| The hero stands right of the middle by (D65) | 77 | 55 | 0 |
 | Free middle on Customize and Shop (width minus rail, panel and 8) | 1132 | 638 | 248 |
 | Free middle on Career and Social | 968 | 494 | 200 |
-| Two fighters with the friends panel open, and the room for them | 668 in 1296 | 480 in 762 | 252 in 308 |
 
-Every fighter width is smaller than its free middle, and every rail stack is shorter than the height under the bar. Top bar at 844 wide: five tabs take about 360 px and the right cluster about 290 px (up to 350 with a 12 character name) of the 844, so nothing scrolls at normal text size. At Larger text (1.4) the right cluster grows to about 420 px and the tab strip scrolls inside itself; it never pushes the cluster off the screen, because the cluster does not shrink or scroll and the strip takes what is left.
+Every hero width is smaller than its free middle, his head is under the bar and his toes above the stack on every size (`gym-camera.test.mjs` computes it from the camera, `gym-stage.test.mjs` measures it on the posed body), and every rail stack is shorter than the height under the bar. Two fighters side by side (a party) go back as far as the span rule of `fitPose` needs; they were not measured again in V1 beyond the party stage test, which passes with the new poses. Top bar at 844 wide: five tabs take about 360 px and the right cluster about 290 px (up to 350 with a 12 character name) of the 844, so nothing scrolls at normal text size. At Larger text (1.4) the right cluster grows to about 420 px and the tab strip scrolls inside itself; it never pushes the cluster off the screen, because the cluster does not shrink or scroll and the strip takes what is left.
+
+What the first version of this table got wrong, found when the operator looked at the built Gym and said the fighter was too small:
+
+1. It sized the fighter standing (a 1.8 m fighter at 5.0 m, 67 percent). The picture shows him in guard, where his head is 13 percent lower (`GUARD_FACTOR`, D64), so he filled 61 to 62 percent at 1920x1080 and 1366x768.
+2. It subtracted a name strip of 56 px for the stack, and then the party row came in step 4 and the stack became 140 to 148 px. At 844x390 only 226 px were left between the bar and the stack, so `fitPose` pulled him back to 47 percent of the screen.
+3. It counted the top bar and the stack as space no fighter may use. The bar is a scrim over the picture and the stack is a name and two slots, so D63 keeps them clear only while he fits.
+4. It checked that the fighter fitted, not how big he should be. 2.5 now says how big.
+
+### 2.5 Lobby v2
+
+The operator looked at the Gym after step 5 and said it feels plain, the fighter is not big enough, nothing is proportional, and it should feel like the Fortnite lobby. The reference is a lobby with the hero large in the middle, a night scenic backdrop, a lit platform under him, a big PLAY block with a mode card at the bottom left, a feature card at the top left, party slots beside the hero, a tab bar along the top and friends with presence. The build matched this spec; the spec was the problem. It had no hero, no backdrop and no platform, and a fit check (2.4) that only asked whether he fitted. Lobby v2 adds that, in five steps on the same branch:
+
+| Step | What | Status |
+|---|---|---|
+| V1 | This section and decisions D62 to D72; the camera, the free rectangle and the hero offset (9.10) | built |
+| V2 | The rooftop backdrop and the platforms (D67) | planned |
+| V3 | The 2D layout rebuilt to scale: the mode card, the top bar, the Spotlight card, the party pedestals, the friends column (D68 to D70) | planned |
+| V4 | Quick Match (D71) | planned |
+| V5 | Career, post-fight rewards, audio and polish (the old steps 6 to 8) on the new layout | planned |
+
+Only V1 is built. The rows for V2 to V5 are the contract each step builds to and records its deviations against; they are not claims about the code.
+
+**Hero scale (built in V1).** The hero is the fighter in his guard, as a viewer sees him: the top of his highest point to his lowest toe. He fills 72 to 80 percent of the view height on the Gym and Social tabs at 1920x1080, 1366x768 and 844x390 landscape, whatever else is on the screen. The poses are 4.1 m (6.2), `fitPose` pulls the camera back only when the bar and the stack leave less room than he needs, and the numbers are pinned by `gym-camera.test.mjs` (computed from the camera at the three sizes, with the bar and the stack of each) and `gym-stage.test.mjs` (measured on the posed body, 30 frames of the bounce idle at each size). His head is behind the bar for the few seconds of a taunt or the warm-up (D64). Close-ups (Customize Skin, Shorts, Gloves) keep the bar and the stack as taken, as before. Career (5.6 m) and the phone held upright are not part of this step.
+
+**Proportion (planned for V3).** One unit, `--u: min(1vh, 0.5625vw)`, replaces the fixed pixel sizes and the two width breakpoints in `gym.css`: the FIGHT block, the cards, the bar and the type grow with the screen the way the hero does. The reference puts the big action block at about a fifth of the screen width; the current FIGHT is 280 px, 15 percent at 1920 and 20 percent at 1366. Clamps keep 844x390 and a text size of 1.4 usable, and every target stays 44 px.
+
+**Backdrop (planned for V2).** D67. The 3D room is replaced by a rooftop at night with a lit platform under the hero, and a smaller platform for each party member. The vertex-colour dome and the skyline are drawn at load with no file, the fog is set before the scene's shaders compile (`buildScene` in `gym-stage.js`), and the boot veil, `--cr-gym-backdrop` and the skeleton in `index.html` change to the same colour. Lite has the 512x256 skyline, no motes and no beams. Draw calls and triangles stay under 6.5.
+
+**Card layout (planned for V3).** D68 to D70. The mode card, the Spotlight card and the party stand in the frame the hero leaves, and the hero stays 72 to 80 percent. The party moves into the scene as two pedestals and the name moves to a plate under the hero, so the stack of 2.4 goes away and the hero can be centred without a margin for it.
+
+**Quick Match (planned for V4).** D71. The default mode, with a fallback after 8 seconds, so the main button always starts a fight.
 
 ## 3. Tab map, landing names, back behaviour, deep links
 
@@ -1315,7 +1359,7 @@ Camera poses (a pure function `placeGymCamera(camera, pose, seconds)` in `src/ar
 
 | Tab or category | Distance | Target height | Notes |
 |---|---|---|---|
-| Gym, Social | 5.0 m | 1.0 m | full body; drift: yaw plus or minus 6 degrees, one cycle in 24 s |
+| Gym, Social | 4.1 m (5.0 m before Lobby v2, D62) | 1.0 m | full body; the hero fills 76.9 percent of the view height in guard, as seen (2.4); drift: yaw plus or minus 6 degrees, one cycle in 24 s |
 | Career | 5.6 m | 1.0 m | fighter small at the left via the view offset |
 | Shop | 4.2 m | 1.0 m | fighter at the left third (80 percent of the view height) |
 | Customize, Body | 4.2 m | 1.0 m | full body. At 3.6 m the half height of the view is 0.96 m and the feet sit 1.0 m below the target, so they would be cut off; at 4.2 m it is 1.13 m. |
@@ -1323,7 +1367,7 @@ Camera poses (a pure function `placeGymCamera(camera, pose, seconds)` in `src/ar
 | Customize, Shorts | 2.6 m | 0.95 m | hips and legs |
 | Customize, Gloves | 2.2 m | 1.25 m | chest and hands |
 
-Fit rule, tested in `gym-camera.test.mjs` from step 3: for every full-body pose (Gym, Social, Career, Shop, Body) the head and the feet project inside the free rectangle (the view minus the top bar) at 1920x1080, 1366x768 and 844x390. At 844x390 the Body pose puts the head 12 px under the bar and the feet 22 px above the bottom edge, which is the tightest case.
+Fit rule, tested in `gym-camera.test.mjs` (rewritten for Lobby v2, D62 to D66): the hero's head and toes (the fighter in guard, `GUARD_FACTOR` high, widened by `NEAR` for what is nearer the lens) project inside the free rectangle at 1920x1080, 1366x768 and 844x390. The free rectangle has two kinds of edge. `top`, `bottom`, `left` and `right` are taken for certain (a panel, the sheet across a phone held upright). `bar` and `stack` are kept clear while he fits: `heroBand` centres him between them, and `fitPose` pulls the camera back (never into either, with 8 px of air) when the room between them is smaller than the hero. Close-ups treat both as taken. On the Gym and Social poses the hero is 72 to 80 percent of the view height; at 844x390 the stack stands beside him (D66), so he keeps 346 px under the bar and fills 76.9 percent.
 
 The view offset (`camera.setViewOffset`) moves the fighter into the free middle of the screen when the friends panel or the item grid takes a side, so the fighter is not hidden behind a panel and no DOM layout depends on the canvas. Moves between poses tween over 650 ms with the existing `easeInOut` from `walkout-camera.js`. With reduced motion the drift is off and the moves are cuts.
 
@@ -1560,11 +1604,11 @@ Rules that follow:
 
 1. `--cr-red` and `--cr-blue` are never used as text (they fail 4.5:1). They are corner accents only, always with the word Red or Blue beside them, and they pass 3:1 as interface parts on the bg and surface.
 2. The primary button is `#111` on `--cr-gold`: 9.77:1.
-3. Panels that sit over the 3D view use a solid `--cr-surface`, or a scrim of at least 0.88 (`rgba(var(--cr-shade-rgb), 0.88)`). Worst case for a scrim over a pure white backdrop: at 0.72 `--cr-dim` is 3.66:1 and fails; at 0.88 it is 6.60:1, `--cr-text` 13.38:1, `--cr-gold` 8.03:1, `--cr-good` 6.02:1. The existing 0.72 `--cr-scrim` is therefore not used behind any text in the gym.
+3. Panels that sit over the 3D view use a solid `--cr-surface`, or a scrim of at least 0.88 (`rgba(var(--cr-shade-rgb), 0.88)`). Worst case for a scrim over a pure white backdrop: at 0.72 `--cr-dim` is 3.66:1 and fails; at 0.88 it is 6.60:1, `--cr-text` 13.38:1, `--cr-gold` 8.03:1, `--cr-good` 6.02:1. The existing 0.72 `--cr-scrim` is therefore not used behind any text in the gym. The top bar is a 0.88 scrim of `--cr-surface` since Lobby v2 (D63): over pure white `--cr-text` is 11.49:1, `--cr-dim` 5.67:1 and `--cr-gold` 6.90:1; it carries no error text.
 4. Error text (`--cr-danger`) sits on `--cr-surface` or `--cr-surface-2` only (4.94 and 4.58). On a scrim over a bright backdrop it would be 4.13:1, which fails, so it never sits directly on the scene.
 5. Disabled controls are exempt from contrast rules, but the reason beside them is normal text.
 6. A contrast test (`tools/tests/gym-contrast.test.mjs`) parses the tokens from `base.css` and asserts these ratios, so a token change that breaks them fails the build.
-7. Everything that sits over the 3D view has a backing: the rail (mode selector, reserved row, line and FIGHT), the party chips, the friends handle, the caption under the fighter ("Kai", "Previewing: Gold shorts"), and the status lines. The backing is the solid `--cr-surface` or the 0.88 scrim and extends at least 6 px beyond each control, so the 2 px gold ring and its 2 px offset lie on it and the text has the ratios above. The top bar is solid.
+7. Everything that sits over the 3D view has a backing: the rail (mode selector, reserved row, line and FIGHT), the party chips, the friends handle, the caption under the fighter ("Kai", "Previewing: Gold shorts"), and the status lines. The backing is the solid `--cr-surface` or the 0.88 scrim and extends at least 6 px beyond each control, so the 2 px gold ring and its 2 px offset lie on it and the text has the ratios above. The top bar is a 0.88 scrim of `--cr-surface` (D63; it was solid before Lobby v2).
 8. Presence is a word plus a dot, and the dot differs in shape as well as colour:
 
 | Word | Dot | Colour token (on `--cr-surface`) |
@@ -1989,3 +2033,42 @@ Cost of a frame, from the `[gym]` lines (one fighter; step 5 does not change the
 The full suite is 1,196 tests in 133 suites, all passing, in 305 seconds (1,044 before this step; 152 added).
 
 Mutation checks (each fails the named file, and the unmutated tree is green): the wallet paying one request id twice (`wallet.test`), a screen naming the amount (`wallet.test`), a refused write read back as kept (`wallet.test`, `inventory.test`), a double press charging twice (`inventory.test`), the item staying when the cash could not be taken (`inventory.test`), a purchase the balance cannot pay for going through (`inventory.test`), a stale tab not reading the other tab (`wallet.test`, `inventory.test`), Cancel and Escape working while a purchase is in flight (`ui-shop.test`), a retry making a new request id (`ui-shop.test`), the Shop listing the free items (`shop-model.test`, `ui-shop.test`), Buy pressable with too little cash (`ui-shop.test`), a fight paid under a made-up id (`shop-model.test`), a no-contest paying (`shop-model.test`, `wallet.test`), a Locked card equipping instead of asking to buy (`ui-customize.test`), the wallet showing 0 while it loads (`shop-model.test`, `ui-gym-topbar.test`), and a purchase equipping the item by itself (`ui-shop.test`).
+
+### 9.10 Lobby v2 step V1 as built
+
+What step V1 of Lobby v2 made (2.5): this file's Lobby v2 section and D62 to D72, the correction of 2.4, and the hero scale in the code. It is the first step after step 5 and it changes no gameplay, contract or main.js line (D72). Where the plan and the build differ:
+
+| Where | Plan said | Built | Why |
+|---|---|---|---|
+| Pose distance | about 3.8 to 4.0 m | 4.1 m for the Gym and Social poses | At 4.0 m the page measured the hero at 77.6 to 79.3 percent as seen, too near the 80 percent limit for a fighter whose pose moves. 4.1 m measures 75.7 to 77.3 percent at 1920x1080 and leaves the middle of the 72 to 80 band (D62). |
+| `fitPose` share | raised from 0.92 | the sure part of the rectangle keeps the 0.92 share; the room between the bar and the stack has no share, and 8 px of air (`BAND_AIR`) | The hero is only kept clear of the bar and the stack while he fits (D63), so a share on top would have taken 8 percent twice. |
+| `bounds()` aware of the guard | `gym-fighter.js` `bounds()` | `bounds()` is unchanged (his standing height, which scales the pose). The guard is `GUARD_FACTOR` and `NEAR` in `gym-camera.js`, and `screenBox` on the fighter measures them | One home for the number the tests and the camera share; a second one on the fighter would have been read by nothing. |
+| `insets()` | the bar overlays and the party row stops shrinking the rectangle | `bar` and `stack` are soft (D63), and `--cr-gym-strip` says `below`, `side` or `sheet` (D66) | At 844x390 there is no height for the stack under a 76.9 percent hero, so it stands beside him on the Gym tab. |
+| `gym-stage.js` party constants | change | unchanged; the party's span rule works with the new poses | The party stage test passes; two fighters were not measured on the real page again. |
+| Top bar | translucent | `--cr-gym-bar-backing`, a 0.88 scrim of the surface colour, over the picture; its text is tested over white | D63. The first measurement of the bar over a bright scene shows `--cr-text` 11.49:1, `--cr-dim` 5.67:1 and `--cr-gold` 6.90:1. |
+| Hero offset | a little right of the true centre on wide screens | 4 percent of the width from 1100 px up (D65), and the caption and the party row stand under him | The caption was centred on the screen and the party row on the free middle, so three things disagreed about where he stood. |
+
+Files: `src/arena/gym/gym-camera.js` (poses, `GUARD_FACTOR`, `NEAR`, `HERO_SHARE`, `HERO_SHIFT`, `BAND_AIR`, `heroSpan`, `heroBand`, `heroFraction`, `heroShift`, the new `freeRect`, `fitOffset`, `fitPose`), `src/arena/gym/gym-fighter.js` (`screenBox`), `src/shell/gym-stage.js` (the layout's soft edges, the shift, `heroBox` in `debug()`), `src/shell/gym-shell.js` (`gymLook().hero`), `src/ui/gym.js` (`insets()`, `stripMode()`), `src/ui/gym.css` and `gym-social.css` (the bar scrim, `--cr-hero-shift`, `--cr-gym-strip`, the side and sheet rules), and this file. `src/main.js` is untouched: `git diff --numstat c9f234c -- src/main.js` still reads 69 added and 151 removed, as after step 5.
+
+Measured on the real page, software rendering, one tab, eight samples each (`gymLook().hero`, every vertex of the posed body through the camera; the page measurement of D64):
+
+| | 1920x1080 high | 1366x768 medium | 844x390 lite | 390x844 medium |
+|---|---|---|---|---|
+| Hero as seen, share of the view height | 75.7 to 77.3 percent | 73.4 to 74.4 | 76.4 to 77.1 | 43.1 to 43.6 |
+| Head top and lowest toe, px from the top | 73 to 86 and 904 to 911 | 50 to 57 and 620 to 624 | 66 to 69 and 366 to 367 | 116 to 120 and 483 to 485 |
+| Bar and top of the stack | 56 and 932 | 48 and 628 | 44 and beside | 96 and the sheet |
+| Camera distance (pose 4.1) | 4.09 | 4.22 (pulled back to fit) | 4.08 | 6.99 (the sheet's room) |
+| Before (5.0 m) | about 62 percent | about 61 | 47 | about 40 |
+
+The same page at 844 wide with the friends drawer open shows the hero at 54 percent (the drawer and the party row take the room, as before), with the Customize and Shop tabs at 70 percent and the Social tab at 69. At 1366 the Customize, Shop, Social and drawer-open states read 73 to 75 percent. Text size Larger at 1366x768 and 844x390 changes nothing: 73.6 to 74.6 and 76.4 to 77.0. Cost of a frame is the step 5 figure: high 49 draw calls and 30,188 triangles, medium 35 and 30,174, lite 35 and 30,142 (the `[gym]` lines; this step adds no scene object). No page scroll at 1920x1080, 1366x768, 844x390 or 390x844 on the Gym, Customize, Shop and Social tabs or with the drawer open; no layout shift outside an input on load or on any tab change; the console is empty (a scratch script that loads the page and clicks its own tabs; it is not in the repository).
+
+Tests: `gym-camera.test.mjs` is rewritten around the hero (the fraction at the three sizes with their bar and stack, the short window, `heroBand`'s order, the hard bar and sheet, the shift and its CSS twin, the numbers of D64 and the 62 percent of the old pose); `gym-stage.test.mjs` measures the posed body at the three sizes through 30 frames of the bounce idle and the short and tall window; `ui-gym.test.mjs` pins `insets()` for `below`, `side`, `sheet` and a page that cannot say; `gym-contrast.test.mjs` replaces "the top bar is solid" with the scrim and its ratios. Mutation checks, each failing the named files and the unmutated tree green: the pose back at 5.0 m (`gym-camera`), no `NEAR` in `heroSpan` (`gym-camera`), `heroBand` ignoring the stack (`gym-camera`), no hero shift (`gym-camera`), the side mode keeping the stack (`ui-gym`), `fitPose` ignoring the room between the bar and the stack (`gym-camera`), the bar made hard for the hero (`gym-camera`), and the stage not carrying `bar` and `stack` into the animated rectangle (`gym-stage`: the 1920 and 1366 hero tests and the short window test). That last one was a real bug of the first build, found by measuring: the 1366 picture was not pulled back and the name plate covered his toes. The full suite is 1,210 tests in 135 suites, all passing, in 249 seconds (1,196 before this step; 14 added).
+
+Open issues for the steps after V1:
+
+1. His head goes behind the bar for the warm-up and the taunts: a standing fighter is 13 percent taller than in guard (1.79 m was measured), so at 1366x768 his head is about 30 px above the picture for those 3 to 6 seconds. The bar is a 0.88 scrim, so the top of the head is dim, not cut off. V3's top bar is a chance to fade it.
+2. A phone held upright has the hero at 43 percent (40 before): its sheet (the rail 224 px, the party and the name above it) takes 55 percent of the height and is a hard edge (D66). The card layout of V3, with the party in the scene and the name on a plate, is the fix.
+3. With the friends drawer open at 844x390 the hero is 54 percent; the drawer is 300 of 844 px.
+4. Career (5.6 m) is not part of this step.
+5. Two fighters (a party) at 844 wide stand ±0.9 m about the middle, and the rail ends at 252 px; the left fighter's arm can go under the rail's backing. This was true at 5.0 m and is a little worse at 4.1; V3 moves the party into pedestals.
+6. The framing depends on the idle clip. The numbers of D64 come from the bounce idle; another clip or a taller body model needs them measured again with `gymLook().hero`.
