@@ -28,6 +28,9 @@ import { KEYS } from './store.js';
 
 const VERSION = 1;
 const SLOT_WORDS = { skin: 'skin tone', shorts: 'shorts', gloves: 'gloves' };
+// What a purchase says when the browser will not keep it (spec 5.5): it names the next fact the player needs, that
+// nothing was charged.
+const PURCHASE_NOT_KEPT = 'This browser does not allow saving, so this purchase could not be kept. Nothing was charged.';
 
 const titleCase = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -158,12 +161,12 @@ export function createInventory({ store, roster, wallet = null }) {
       if (wallet.current().balance < item.price) return fail('INSUFFICIENT_FUNDS');
       const before = state;
       const next = { revision: state.revision + 1, owned: [...state.owned, item.id], equipped: state.equipped };
-      if (!commit(next, false)) return fail('STORAGE_UNAVAILABLE');
+      if (!commit(next, false)) return fail('STORAGE_UNAVAILABLE', PURCHASE_NOT_KEPT);
       const charged = wallet.charge({ requestId, amount: item.price, itemId: item.id });
       if (!charged.ok) {
         // The cash was not taken, so the item goes back: nothing is owned that was not paid for, and nobody was told.
         commit({ revision: state.revision + 1, owned: before.owned, equipped: before.equipped }, false);
-        return charged;
+        return charged.error.code === 'STORAGE_UNAVAILABLE' ? fail('STORAGE_UNAVAILABLE', PURCHASE_NOT_KEPT) : charged;
       }
       notify();
       return ok({ item: { ...item }, balanceAfter: charged.value.balance, repeated: false });

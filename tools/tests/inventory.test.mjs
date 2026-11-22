@@ -365,6 +365,7 @@ describe('purchase (spec 5.5, 8.4)', () => {
     const result = await inventory.purchase({ requestId: 'r', itemId: 'shorts-gold' });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, 'STORAGE_UNAVAILABLE');
+    assert.equal(result.error.message, 'This browser does not allow saving, so this purchase could not be kept. Nothing was charged.');
     assert.equal(wallet.current().balance, 1000);
     assert.equal(inventory.current().owned.includes('shorts-gold'), false);
     // And a read after the refusal does not treat the refused write as news.
@@ -384,6 +385,7 @@ describe('purchase (spec 5.5, 8.4)', () => {
     mine.subscribe((state) => told.push(state.owned.includes('shorts-gold')));
     const result = await mine.purchase({ requestId: 'r', itemId: 'shorts-gold' });
     assert.equal(result.error.code, 'STORAGE_UNAVAILABLE');
+    assert.match(result.error.message, /Nothing was charged\.$/);
     assert.equal(mine.current().owned.includes('shorts-gold'), false);
     assert.equal(inventoryFile(storage)?.owned.includes('shorts-gold') ?? false, false, 'the file does not keep it either');
     assert.deepEqual(told, [false], 'nobody was told an item arrived that was not paid for');
