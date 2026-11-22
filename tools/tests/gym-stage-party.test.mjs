@@ -270,3 +270,47 @@ describe('a party at 844 x 390: both fighters are clear of the rail card, the na
     assert.ok(forgot.some(({ his }) => hits(his, FRIENDS)), 'without the right edge the partner is behind the friends card');
   });
 });
+
+// The platforms of a party (Lobby v2 step V2, D67): the hero's platform follows him and shrinks to a pedestal, the partner's
+// appears under him with him and goes with him.
+describe('the platforms of a party', () => {
+  const platforms = (stage) => { const found = []; stage.scene.traverse((o) => { if (o.name === 'gym-platform') found.push(o); }); return found; };
+
+  test('one platform alone; two pedestals under the pair, at the fighters\' places; one again when he leaves', { timeout: 180000 }, async () => {
+    const { PLATFORM } = await import('../../src/arena/gym/gym-room.js');
+    const t = stand();
+    t.stage.setPartner(BLUE);
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    await until(() => t.stage.debug().partner?.built, 'the partner to be built', 90000);
+    let [hero, pedestal] = platforms(t.stage);
+    assert.equal(platforms(t.stage).length, 2, 'the partner\'s is made with him');
+    assert.equal(pedestal.visible, false, 'but not shown before the player has moved over');
+    assert.equal(hero.scale.x, PLATFORM.hero);
+    settle(t.stage);
+    assert.equal(pedestal.visible, true);
+    assert.equal(hero.position.x, t.stage.debug().playerX, 'the hero\'s follows him');
+    assert.equal(hero.position.x, -0.9);
+    assert.equal(pedestal.position.x, 0.9);
+    assert.ok(Math.abs(hero.scale.x - PLATFORM.pair) < 1e-9 && Math.abs(pedestal.scale.x - PLATFORM.pair) < 1e-9, 'both the size of a pedestal');
+    assert.ok(pedestal.position.x - hero.position.x - 2 * PLATFORM.pair > 0, 'and they do not touch');
+    // A close-up: he is gone from the picture, so is his pedestal, and the hero's is its own size again.
+    t.stage.pose('shorts');
+    settle(t.stage);
+    assert.equal(pedestal.visible, false);
+    assert.equal(hero.scale.x, PLATFORM.hero);
+    t.stage.pose('social');
+    settle(t.stage);
+    assert.equal(pedestal.visible, true);
+    t.stage.setPartner(null);
+    settle(t.stage);
+    assert.equal(platforms(t.stage).length, 1, 'his pedestal left with him');
+    assert.equal(pedestal.parent, null);
+    [hero] = platforms(t.stage);
+    assert.equal(hero.position.x, 0);
+    assert.equal(hero.scale.x, PLATFORM.hero, 'and the hero\'s is its own size');
+    assert.equal(t.stage.debug().backdrop.platforms, 1);
+    t.stage.leave();
+    await wait(400);
+  });
+});

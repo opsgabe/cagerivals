@@ -16,7 +16,8 @@
 // dip that ends it is over. Until then the page keeps drawing the arena, so no frame compiles a gym shader.
 
 import * as THREE from 'three';
-import { createGymRoom, GYM_LIGHTING } from '../arena/gym/gym-room.js';
+import { createGymRoom, GYM_LIGHTING, PLATFORM } from '../arena/gym/gym-room.js';
+import { createGymBackdrop, LAYERS } from '../arena/gym/gym-backdrop.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
   GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, heroShift, placeGymCamera,
@@ -28,7 +29,6 @@ import { validPartnerLook } from '../ui/social-model.js';
 
 const DIP_MS = 160; // between the gym and the arena the picture dips through the backdrop colour for this long
 const SLOW_MS = 6000; // a fighter not ready after this long gets the "still loading" line
-const BACKDROP = 0x0f1013;
 // A party stands the two fighters 0.9 m either side of the middle, turned 15 degrees toward each other (spec 6.3).
 const PARTY_POSES = ['gym', 'social'];
 const PARTNER_X = 0.9;
@@ -43,7 +43,7 @@ export function createGymStage({
   renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout = () => ({}), onFighter = () => {}, onActive = () => {},
 }) {
   const canvas = renderer.domElement;
-  const camera = new THREE.PerspectiveCamera(GYM_FOV, 1, 0.1, 40);
+  const camera = new THREE.PerspectiveCamera(GYM_FOV, 1, 0.1, LAYERS.dome + 20); // the sky dome is the farthest thing
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const track = createPoseTrack('gym');
@@ -58,7 +58,7 @@ export function createGymStage({
   veilParent.append(veil);
 
   let phase = 'off'; // off | loading | on | leaving
-  let current = null; // { scene, room, fighter, blob }
+  let current = null; // { scene, room, backdrop, fighter, blob, platform, partner, partnerBlob, partnerPlatform }
   let seconds = 0;
   let leaveTimer = 0;
   let slowTimer = 0;
@@ -113,15 +113,21 @@ export function createGymStage({
   // ---- Build ----
   function buildScene() {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(BACKDROP);
+    // The sky and the fog are set before any shader of this scene compiles: fog changes the programs (D67).
+    const backdrop = createGymBackdrop({ tier });
+    scene.background = backdrop.color;
+    scene.fog = backdrop.fog;
+    scene.add(backdrop.group);
     scene.environment = arenaScene.environment;
     scene.environmentIntensity = GYM_LIGHTING.environmentIntensity;
     const room = createGymRoom({ tier, shadows: renderer.shadowMap.enabled });
     scene.add(room.group);
     const blob = room.addBlob(0, 0);
+    const platform = room.addPlatform(0, 0, PLATFORM.hero);
     current = {
-      scene, room, fighter: null, blob, partner: null, partnerBlob: null,
+      scene, room, backdrop, fighter: null, blob, platform, partner: null, partnerBlob: null, partnerPlatform: null,
     };
+    backdrop.setView(canvasSize[1] ? canvasSize[0] / canvasSize[1] : 16 / 9);
     apart = 0;
     startFighter();
     syncPartner();
@@ -142,6 +148,8 @@ export function createGymStage({
     });
     mine.partner = partner;
     mine.partnerBlob = mine.room.addBlob(PARTNER_X, 0);
+    mine.partnerPlatform = mine.room.addPlatform(PARTNER_X, 0, PLATFORM.pair);
+    mine.partnerPlatform.visible = false;
     partner.group.visible = false;
     partner.setLook(partnerLook);
     partner.ready.then(() => {
@@ -158,8 +166,10 @@ export function createGymStage({
     if (!mine?.partner) return;
     mine.partner.dispose();
     if (mine.partnerBlob) mine.room.removeBlob(mine.partnerBlob);
+    if (mine.partnerPlatform) mine.room.removePlatform(mine.partnerPlatform);
     mine.partner = null;
     mine.partnerBlob = null;
+    mine.partnerPlatform = null;
   }
 
   // Brings the partner to what is wanted: made when there is a look, thrown away when there is none, rebuilt for a new look.
@@ -184,12 +194,18 @@ export function createGymStage({
     mine.group.position.x = x;
     mine.group.rotation.y = PARTNER_TURN * k;
     current.blob.position.x = x;
+    // The hero's platform follows him and shrinks to the size of a pedestal when a partner stands beside him.
+    const radius = PLATFORM.hero + (PLATFORM.pair - PLATFORM.hero) * k;
+    current.platform.position.x = x;
+    current.platform.scale.set(radius, 1, radius);
     const partner = current.partner;
     if (!partner) return;
     partner.group.visible = apart > 0;
     partner.group.position.x = PARTNER_X;
     partner.group.rotation.y = -PARTNER_TURN;
     current.partnerBlob.scale.setScalar(apart > 0 ? 1 : 0.0001);
+    current.partnerPlatform.visible = apart > 0;
+    current.partnerPlatform.position.x = PARTNER_X;
   }
 
   function startFighter() {
@@ -262,6 +278,7 @@ export function createGymStage({
       doomed.fighter?.dispose();
       doomed.partner?.dispose();
       doomed.room.dispose();
+      doomed.backdrop.dispose();
       doomed.scene.clear();
     };
     pendingDispose = { timer: setTimeout(run, 0), run };
@@ -284,6 +301,7 @@ export function createGymStage({
     const width = canvas.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || window.innerHeight;
     canvasSize = [width, height];
+    current?.backdrop.setView(width / height);
     const inset = layout() ?? {};
     // With no panel at a side the hero stands a little right of the middle on a wide screen, so the rail does not crowd him (D65).
     const free = inset.left > 0 || inset.right > 0;
@@ -471,6 +489,7 @@ export function createGymStage({
       if (apart > 0 || wanted > 0) current.partner?.update(step);
       placeFighters();
       current.room.update(step, { bagActive: current.fighter.clip === CLIPS.bag, reduced, seconds });
+      current.backdrop.update(step, { reduced, seconds });
       postFx.setScene(current.scene);
       postFx.setCamera(camera);
       place(seconds);
@@ -558,6 +577,7 @@ export function createGymStage({
         taunting: current?.fighter.taunting ?? false,
         camera: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000),
         lights: current?.room.lightCount ?? 0,
+        backdrop: current ? { parts: current.backdrop.parts, motes: current.backdrop.moteCount, beams: current.backdrop.beams, platforms: current.room.platformCount, fog: Boolean(current.scene.fog) } : null,
         shadows: current?.room.shadows ?? false,
         hipScale: current?.fighter.hipScale ?? null,
         partner: current?.partner

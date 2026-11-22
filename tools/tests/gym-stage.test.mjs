@@ -33,7 +33,7 @@ async function until(check, what, ms = 60000) {
 }
 
 // A renderer that records what the stage asks of it and draws nothing.
-function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768]) {
+function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768], tierLabel = 'medium') {
   const listeners = {};
   const canvas = {
     clientWidth: width, clientHeight: height, style: {},
@@ -65,7 +65,7 @@ function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366
   root.append(veilParent);
   let look = roster.defaults[0];
   const stage = createGymStage({
-    renderer, arenaScene, postFx, tier: { label: 'medium' }, roster, veilParent,
+    renderer, arenaScene, postFx, tier: { label: tierLabel }, roster, veilParent,
     getLook: () => look,
     layout: () => layout(),
     onFighter: (state) => calls.fighter.push(state),
@@ -102,7 +102,8 @@ describe('the stage', () => {
     assert.equal(t.veilOn(), false, 'the veil lifts');
     assert.equal(t.calls.setScene.at(-1), t.stage.scene, 'the composer draws the gym scene');
     assert.equal(t.renderer.toneMappingExposure, 1.05, 'the gym exposure');
-    assert.deepEqual([t.postFx.bloom.strength, t.postFx.bloom.threshold], [0.55, 1.1]);
+    const { GYM_LIGHTING } = await import('../../src/arena/gym/gym-room.js');
+    assert.deepEqual([t.postFx.bloom.strength, t.postFx.bloom.radius, t.postFx.bloom.threshold], [GYM_LIGHTING.bloomStrength, GYM_LIGHTING.bloomRadius, GYM_LIGHTING.bloomThreshold]);
     assert.ok(t.stage.scene.environment === t.arenaScene.environment, 'the arena\'s environment texture is shared');
     t.stage.leave();
     await wait(400);
@@ -446,5 +447,95 @@ describe('the stage for Customize: poses, the committed look and previews', () =
     await wait(400);
     assert.equal(t.stage.fighter, null);
     assert.equal(t.stage.scene, null);
+  });
+});
+
+// The rooftop on the stage (Lobby v2 step V2, D67): the sky and the fog are in the scene before the shaders compile, the lit
+// platform stands under the hero, and everything the backdrop and the room made is freed with the gym.
+describe('the rooftop on the stage', () => {
+  const nodes = (scene, named) => { const found = []; scene.traverse((o) => { if (o.name === named) found.push(o); }); return found; };
+
+  test('the scene has the night\'s colour, the fog and the sky before anything compiles, and the camera sees the whole dome', { timeout: 120000 }, async () => {
+    const { GYM_SKY, LAYERS } = await import('../../src/arena/gym/gym-backdrop.js');
+    const t = stand();
+    let atCompile = null;
+    const compile = t.renderer.compile;
+    t.renderer.compile = (scene, camera) => { atCompile ??= { fog: scene.fog?.color.getHexString(), background: scene.background?.getHexString(), sky: nodes(scene, 'gym-sky').length, platforms: nodes(scene, 'gym-platform').length }; compile(scene, camera); };
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const scene = t.stage.scene;
+    assert.equal(scene.background.getHexString(), GYM_SKY.backdrop.slice(1));
+    assert.equal(scene.fog.color.getHexString(), GYM_SKY.fog.slice(1));
+    assert.deepEqual(atCompile, { fog: GYM_SKY.fog.slice(1), background: GYM_SKY.backdrop.slice(1), sky: 1, platforms: 1 }, 'the first compile already had the fog, the sky and the platform');
+    assert.ok(t.stage.camera.far > LAYERS.dome, 'the camera sees the dome');
+    assert.equal(nodes(scene, 'gym-backdrop').length, 1);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  test('the platform stands under the hero, follows him and costs no light', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const [platform] = nodes(t.stage.scene, 'gym-platform');
+    assert.equal(t.stage.debug().backdrop.platforms, 1);
+    assert.equal(platform.position.x, t.stage.fighter.group.position.x);
+    assert.equal(platform.scale.x, 1, 'the hero\'s own size when he is alone');
+    assert.equal(t.stage.debug().lights, 4, 'a medium gym has four lights, rooftop or not');
+    t.stage.frame(1 / 60);
+    assert.equal(t.stage.debug().backdrop.fog, true);
+    t.stage.leave();
+    await wait(400);
+  });
+
+  for (const [label, parts, lights] of [['high', 6, 5], ['medium', 6, 4], ['lite', 3, 2]]) {
+    test(`${label}: ${parts} backdrop draws, ${lights} lights, and the dust moves with the frames`, { timeout: 120000 }, async () => {
+      const t = stand(undefined, undefined, label);
+      t.stage.enter();
+      await until(() => t.stage.active, 'active');
+      assert.equal(t.stage.debug().backdrop.parts.length, parts);
+      assert.equal(t.stage.debug().lights, lights);
+      const motes = nodes(t.stage.scene, 'gym-motes')[0];
+      if (label === 'lite') {
+        assert.equal(motes, undefined, 'no dust on lite');
+        assert.equal(t.stage.debug().backdrop.beams, false, 'and no beams');
+      } else {
+        const before = Array.from(motes.geometry.getAttribute('position').array.slice(0, 30));
+        for (let i = 0; i < 10; i++) t.stage.frame(0.05);
+        assert.notDeepEqual(Array.from(motes.geometry.getAttribute('position').array.slice(0, 30)), before);
+      }
+      t.stage.leave();
+      await wait(400);
+    });
+  }
+
+  test('a window of another shape moves the moon, and leaving frees the backdrop, the room and the platforms with it', { timeout: 120000 }, async () => {
+    const t = stand();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    const scene = t.stage.scene;
+    const moon = nodes(scene, 'gym-moon')[0];
+    const before = moon.position.clone();
+    t.renderer.domElement.clientWidth = 390;
+    t.renderer.domElement.clientHeight = 844;
+    t.stage.frame(0.05);
+    assert.ok(moon.position.x < before.x && moon.scale.x < 1, 'on a phone held upright the moon stands nearer the middle and is smaller');
+    const things = { geometry: new Set(), material: new Set(), texture: new Set() };
+    const freed = { geometry: new Set(), material: new Set(), texture: new Set() };
+    for (const group of [...nodes(scene, 'gym-backdrop'), ...nodes(scene, 'gym-room')]) {
+      group.traverse((object) => {
+        if (object.geometry) things.geometry.add(object.geometry);
+        for (const material of [].concat(object.material ?? [])) {
+          things.material.add(material);
+          for (const key of ['map', 'emissiveMap']) if (material[key]) things.texture.add(material[key]);
+        }
+      });
+    }
+    assert.ok(things.geometry.size > 20 && things.texture.size > 8, `${things.geometry.size} geometries and ${things.texture.size} textures to free`);
+    for (const kind of Object.keys(things)) for (const thing of things[kind]) thing.addEventListener('dispose', () => freed[kind].add(thing));
+    t.stage.leave();
+    await wait(400);
+    for (const kind of Object.keys(things)) assert.equal(freed[kind].size, things[kind].size, `every ${kind} the gym made was freed`);
+    assert.equal(nodes(scene, 'gym-backdrop').length, 0, 'and nothing is left in the scene');
   });
 });
