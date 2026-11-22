@@ -343,6 +343,12 @@ export function createGymRoom({ tier, shadows = false }) {
       blobs.push(blob);
       return blob;
     },
+    /** Takes a blob made by addBlob away again (a partner left); its geometry and material are the room's and stay. */
+    removeBlob(blob) {
+      const at = blobs.indexOf(blob);
+      if (at !== -1) blobs.splice(at, 1);
+      group.remove(blob);
+    },
     setShadows,
     get shadows() { return shadowsOn; },
     /** The materials to rebuild when the Shadows setting flips (their programs were made for the old flag). */

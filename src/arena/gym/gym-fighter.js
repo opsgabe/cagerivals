@@ -3,13 +3,16 @@
 // fighter is private to it. So this module builds one the same way, from the pieces the fight shares with it
 // (src/characters/*) and the copies in rig-kit.js, and plays a short idle plan and the four taunts on it.
 //
-//   const fighter = createGymFighter({ scene, roster, reduced: () => reducedMotion() });
+//   const fighter = createGymFighter({ scene, roster, reduced: () => reducedMotion(), startAt: 0 });
 //   fighter.setLook(choice);                 // the committed look, a FighterChoice; the last call wins
 //   fighter.preview({ shorts: '#d4a017' });  // lay a patch over it for a hover; preview(null) takes it off again
 //   await fighter.ready;                     // the first look is built; rejects if it could not be
 //   fighter.update(dt);                      // once per drawn frame
 //   fighter.play('taunt');                   // a click on the fighter
 //   fighter.dispose();                       // frees everything it made, safe twice
+//
+// A second fighter (a party's partner) is made the same way; `startAt` puts its idle plan that many seconds in, so two
+// fighters never move in step.
 //
 // What it keeps for the page's lifetime: the parsed animation clips (small keyframe sets, slow to load again). What
 // it frees on dispose: every geometry, material and canvas texture it made. The textures the kit loads from files
@@ -67,6 +70,8 @@ export function toGymConfig(choice, roster = {}) {
     ...(choice.model === 'Female' ? FEMALE_LOOK : {}),
   };
 }
+
+let alive = 0; // gym fighters that exist now
 
 // Parsed clips by path, for the page's lifetime. A failed load is forgotten so a retry loads it again.
 const clipCache = new Map();
@@ -202,9 +207,13 @@ async function buildParts(cfg, firstClips) {
  * @param {THREE.Object3D} options.scene  where the fighter's group is added
  * @param {{ skins?: Record<string, string> }} options.roster  the fight's roster, for the skin label of a choice
  * @param {() => boolean} [options.reduced]  asked every frame: true plays the bounce idle alone, with no taunts on a timer
+ * @param {number} [options.startAt]  seconds into the idle plan the fighter begins at (a partner starts later than the player)
  * @returns {GymFighter}
  */
-export function createGymFighter({ scene, roster, reduced = () => false }) {
+export function createGymFighter({
+  scene, roster, reduced = () => false, startAt = 0,
+}) {
+  alive += 1;
   const group = new THREE.Group();
   group.name = 'gym-fighter';
   scene.add(group);
@@ -215,7 +224,7 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
   let target = null; // committed with the patch on top: what should be on show
   let building = false; // one build at a time: a hover across five cards must not start five bodies at once
   let disposed = false;
-  let time = 0; // seconds since the plan began
+  let time = startAt; // seconds since the plan began
   let clipPath = null; // the clip the plan wants
   let taunting = null; // { action, path } while a taunt plays
   let tauntCount = 0;
@@ -236,7 +245,7 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     parts = next;
     group.add(next.root);
     if (old) release(old);
-    else time = 0; // a body that replaces another keeps the idle where it was
+    else time = startAt; // a body that replaces another keeps the idle where it was
     clipPath = null;
     taunting = null;
     planReduced = reduced();
@@ -435,7 +444,12 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
       if (parts) release(parts);
       parts = null;
       scene.remove(group);
-      disposeGloveMaterials();
+      // The glove materials are cached by colour and shared, so the last fighter to go frees them.
+      alive -= 1;
+      if (alive <= 0) {
+        alive = 0;
+        disposeGloveMaterials();
+      }
     },
   };
 }

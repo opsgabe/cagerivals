@@ -11,17 +11,22 @@
 // In the render loop: `if (gymShell.active) gymShell.frame(dt, now)` draws the gym's scene; otherwise the page draws
 // the arena as before.
 
-import { createGym } from '../ui/gym.js';
+import { createGym, gymFeatures } from '../ui/gym.js';
 import { createCustomize } from '../ui/gym-customize.js';
 import { loadShape, migrateFighters, saveShape } from '../ui/fighter-store.js';
 import { loadLook, lookToChoice, saveLook } from '../ui/look.js';
 import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
+import { createSocialShell } from './gym-social-shell.js';
 import { TARGET_FPS } from '../quality.js';
 
 // The tabs this build has, in the order the strip draws them. A tab joins the list when its content exists; the strip is
-// drawn from two on. Customize is always there: Body needs no inventory.
-const TABS = [{ id: 'gym', label: 'Gym' }, { id: 'customize', label: 'Customize' }];
+// drawn from two on. Customize is always there: Body needs no inventory. Social is there when the service has friends.
+const tabsFor = (features) => [
+  { id: 'gym', label: 'Gym' },
+  { id: 'customize', label: 'Customize' },
+  ...(features.social !== 'none' ? [{ id: 'social', label: 'Social' }] : []),
+];
 
 // Said once, the first time the fighter is on screen, for what the migration of an older save changed (spec 5.4, M10).
 const MIGRATED = 'Your fighter now uses the body you set for online rooms. Your offline body is kept.';
@@ -31,12 +36,15 @@ export function createGymShell({
   onIdentity = () => {}, go, fight, tour, settings, controls, retry,
 }) {
   const gym = createGym(ui);
+  const features = gymFeatures(service);
+  const TABS = tabsFor(features);
   gym.setTabs(TABS);
+  let socialShell = null; // made once the stage exists; the first look of the inventory is read before that
 
   // ---- The player's look: body picks, sliders and equipped items, put together ----
   // An older save gives its body to the new 'main' slot first (M5), before anything reads it.
   const migrated = migrateFighters();
-  const inventory = service.capabilities?.inventory === false ? null : (service.inventory ?? null);
+  const inventory = features.inventory ? service.inventory : null;
   const notices = [...(migrated.hadRed ? [MIGRATED] : []), ...(inventory?.notices?.() ?? [])];
   const lookChoice = () => lookToChoice({
     roster,
@@ -49,6 +57,7 @@ export function createGymShell({
   const nameDialog = createNameDialog(ui, {
     async onSave(name) {
       const result = await service.identity.setDisplayName(name);
+      socialShell?.refreshSelf();
       onIdentity();
       return result;
     },
@@ -96,15 +105,18 @@ export function createGymShell({
   inventory?.subscribe((state) => {
     customize.setInventory(state);
     stage.setLook();
+    socialShell?.lookChanged();
   });
   // The body picks and the sliders are saved the moment they change, then the fighter is rebuilt for them. A hover never is.
   customize.onBody((field, value) => {
     saveLook(roster, { ...loadLook(roster), [field]: value });
     stage.setLook();
+    socialShell?.lookChanged();
   });
   customize.onShape((shape) => {
     saveShape('main', shape);
     stage.setLook();
+    socialShell?.lookChanged();
   });
   customize.onPreview((patch, item, line) => {
     stage.preview(patch);
@@ -113,15 +125,21 @@ export function createGymShell({
   customize.onCategory((id, pose) => stage.pose(pose));
   gym.onBusy((busy) => customize.setBusy(busy));
 
+  // ---- Social: the friends panel, the Social tab and the party, when the service has friends ----
+  if (features.social !== 'none') socialShell = createSocialShell({
+    gym, ui, service, roster, stage, lookChoice, go,
+  });
+
   // The tab says which panel is open and where the camera stands; a fight always comes back to the Gym tab.
   const openCustomize = () => {
+    socialShell?.setTab(gym.tab); // first: the stage measures the panel it leaves room for
     const on = gym.isOpen && gym.tab === 'customize';
     if (on) {
       customize.setBody(loadLook(roster));
       customize.setShape(Array.isArray(roster.shape) ? loadShape('main') : null);
     }
     customize.setActive(on);
-    stage.pose(gym.tab === 'customize' ? customize.pose : 'gym');
+    stage.pose(gym.tab === 'customize' ? customize.pose : gym.tab === 'social' ? 'social' : 'gym');
     gym.setCaption('');
     if (gym.isOpen) stage.relayout();
   };
@@ -136,7 +154,11 @@ export function createGymShell({
   });
   gym.onTaunt(() => stage.taunt());
   gym.onFighterRetry(() => stage.retry());
-  gym.onFight((mode) => (mode === 'practice' ? fight() : go('lobby'))); // a room already open returns to its lobby; else the hub
+  // A room already open returns to its lobby; a party of two makes (or is told it may not make) its own room; else the hub.
+  gym.onFight((mode) => {
+    if (mode === 'practice') fight();
+    else if (!socialShell?.privateFight()) go('lobby');
+  });
   gym.onTab((id) => go(id));
   gym.onMatchOptions(() => go('setup'));
   gym.onReturnToRoom(() => go('lobby'));
@@ -150,6 +172,8 @@ export function createGymShell({
     gym,
     /** The player's own fighter as a FighterChoice (null when the roster has no default fighter). */
     lookChoice,
+    /** The social side (friends panel, Social tab, party), or null when the service has no friends; for tests. */
+    social: socialShell,
     /** The names of the tabs this build has, for the landing. */
     tabs: () => TABS.map((tab) => tab.id),
     /** True while the loop should draw the gym's scene instead of the arena's. */
@@ -159,6 +183,7 @@ export function createGymShell({
     /** Once per drawn frame while active. The arena is neither stepped nor drawn; the gym's scene is. */
     frame(dt) {
       stage.frame(dt);
+      socialShell?.frame(dt);
       if (stage.wantsShadow) renderer.shadowMap.needsUpdate = true;
     },
     /** The player changed a setting: the Shadows switch changes every lit material of the gym too (6.6). */
@@ -170,6 +195,7 @@ export function createGymShell({
     /** The look in the three places it is read, for tests (read only): the choice, what an offline fight starts with, what the gym shows, where the camera is. */
     look: () => ({
       choice: lookChoice(), offline: menu.getChoices()[0], shown: stage.fighter?.look ?? null, camera: stage.debug().camera,
+      party: stage.debug().partner, social: socialShell?.state() ?? null,
     }),
     /** The stage, for tests and the preview. */
     stage,

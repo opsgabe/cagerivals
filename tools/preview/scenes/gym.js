@@ -21,6 +21,13 @@
 //                                                  cards are real ones over the fake inventory, and hovering one
 //                                                  previews it (the preview has no fighter; the caption says what it
 //                                                  would show). Add &touch=1 to act as a screen with no hover.
+//   &show=friends | friends-open | requests | friends-empty | friends-error | friends-loading | party-invited | party-full | party-picker | report | block
+//                                                  the social side over an in-memory stand-in for the service (it keeps
+//                                                  friends, requests, blocks and a party, and the buttons work): the Gym tab with the
+//                                                  friends handle, the panel open, the Social tab (with sent requests and blocked),
+//                                                  an empty list, a failed add and a failed row action, the first snapshot still
+//                                                  on its way, a party invite that came in, a party of two, the invite picker, the
+//                                                  report dialog, the block question
 //   &tabs=1|5                                      how many tabs the bar has (default 1, as the real page; topbar,
 //                                                  profile-menu and text-large use 5); &tab=customize marks one selected
 //   &status=local | online | connecting | offline | error     the connection state (default local)
@@ -39,6 +46,7 @@ import { showNoWebgl } from '../../../src/shell/gym-shell.js';
 import { GAME_VERSION } from '../../../src/services/config.js';
 import { fail, ok } from '../../../src/services/contract.js';
 import { createCustomize } from '../../../src/ui/gym-customize.js';
+import { createSocialShell } from '../../../src/shell/gym-social-shell.js';
 import { createInventory } from '../../../src/services/fake/inventory.js';
 import { createStore } from '../../../src/services/fake/store.js';
 import { loadLook } from '../../../src/ui/look.js';
@@ -122,6 +130,221 @@ async function customizePreview(gym, show, params) {
   window.cageRivalsGymPreview.inventory = inventory;
 }
 
+// ---- The social side, over an in-memory stand-in for the service ----
+
+const PEOPLE = {
+  mara: ['Mara Vale', 'online', { kind: 'party', code: 'pt-mara' }],
+  rook: ['Rook Ames', 'online', null],
+  sam: ['Sam Okoye', 'lobby', { kind: 'room', code: 'ABC234' }],
+  dex: ['Dex Moreau', 'away', null],
+  juno: ['Juno Park', 'offline', null],
+};
+const EXTRA = { tess: 'Tess Ford', vex: 'Vex Ito' };
+const person = (id) => ({ id, displayName: PEOPLE[id]?.[0] ?? EXTRA[id] ?? id });
+
+// A service with the parts the screens call: friends, requests, blocks, reports and a party, all kept in memory, with the
+// answers a real one gives (a name nobody has is USER_UNAVAILABLE, a second request is REQUEST_PENDING, and so on).
+function stubService(show) {
+  const me = { id: 'p-preview', displayName: 'Kai' };
+  const social = {
+    revision: 1,
+    friends: show === 'friends-empty' || show === 'friends-loading' ? [] : Object.keys(PEOPLE).map((id) => ({
+      id, displayName: PEOPLE[id][0], presence: PEOPLE[id][1], lastSeenAt: null, joinable: PEOPLE[id][2], fighter: null,
+    })),
+    incoming: show === 'friends-empty' ? [] : [
+      { id: 'q-1', direction: 'in', person: person('tess'), sentAt: 1 }, { id: 'q-2', direction: 'in', person: person('vex'), sentAt: 2 },
+    ],
+    outgoing: show === 'requests' ? [{ id: 'q-3', direction: 'out', person: { id: 'lio', displayName: 'Lio Tran' }, sentAt: 3 }] : [],
+    blocked: show === 'requests' ? [{ id: 'zed', displayName: 'Zed Black' }] : [],
+  };
+  const state = { party: null, selfId: 'kai', incoming: [] };
+  if (show === 'party-invited') {
+    state.incoming = [{ id: 'iv-1', partyId: 'pt-mara', person: person('mara'), expiresAt: Date.now() + 60000 }];
+    state.party = null;
+  }
+  if (show === 'party-full' || show === 'party-picker') {
+    const look = ROSTER.defaults[0];
+    state.party = {
+      id: 'pt-kai', revision: 3, hostId: 'kai', status: 'open', roomCode: null, invites: [], emote: null,
+      members: [
+        {
+          person: { id: 'kai', displayName: 'Kai' }, slot: 0, ready: true, fighter: look, presence: 'online', connection: 'connected',
+        },
+        {
+          person: person('rook'), slot: 1, ready: show === 'party-full', fighter: { ...look, shorts: '#1d4fd6' }, presence: 'online', connection: 'connected',
+        },
+      ],
+    };
+  }
+  if (show === 'party-picker') {
+    state.party = null;
+  }
+  const subs = { social: new Set(), party: new Set() };
+  const emit = (kind) => {
+    const value = kind === 'social' ? social : state;
+    if (kind === 'social') value.revision += 1;
+    for (const cb of subs[kind]) cb(structuredClone(value));
+  };
+  const find = (list, id) => list.find((x) => x.id === id);
+  const done = (value) => Promise.resolve(ok(value));
+  const error = (code, message) => Promise.resolve(fail(code, message));
+  const wait = (ms, make) => new Promise((resolve) => { setTimeout(() => resolve(make()), ms); });
+  const failing = show === 'friends-error';
+  return {
+    kind: 'local',
+    capabilities: {
+      practiceGuest: true, quickMatch: false, inventory: false, social: 'local', party: true,
+    },
+    identity: { get: () => me, setDisplayName: (name) => done({ displayName: name }) },
+    rooms: { current: () => null, subscribe: (cb) => { cb(null); return () => {}; }, join: () => done(), create: () => done() },
+    social: {
+      current: () => structuredClone(social),
+      subscribe(cb) {
+        subs.social.add(cb);
+        if (show === 'friends-loading') return () => subs.social.delete(cb);
+        cb(structuredClone(social));
+        return () => subs.social.delete(cb);
+      },
+      add(name) {
+        const id = name.toLowerCase();
+        if (failing) return error('USER_UNAVAILABLE');
+        if (id === 'kai') return error('SELF_TARGET');
+        if (PEOPLE[id.split(' ')[0]] && social.friends.some((f) => f.displayName.toLowerCase() === id)) return error('ALREADY_FRIENDS');
+        if (!Object.values(PEOPLE).some(([n]) => n.toLowerCase() === id)) return error('USER_UNAVAILABLE');
+        return wait(250, () => {
+          social.outgoing.push({ id: `q-${social.outgoing.length + 10}`, direction: 'out', person: { id, displayName: name }, sentAt: Date.now() });
+          emit('social');
+          return ok({ request: { person: { id, displayName: name } } });
+        });
+      },
+      accept(id) {
+        const request = find(social.incoming, id);
+        if (!request) return error('REQUEST_NOT_FOUND');
+        social.incoming = social.incoming.filter((r) => r.id !== id);
+        social.friends.push({
+          id: request.person.id, displayName: request.person.displayName, presence: 'offline', lastSeenAt: null, joinable: null, fighter: null,
+        });
+        emit('social');
+        return done({ friend: person(request.person.id) });
+      },
+      decline(id) {
+        social.incoming = social.incoming.filter((r) => r.id !== id);
+        emit('social');
+        return done();
+      },
+      cancel(id) {
+        social.outgoing = social.outgoing.filter((r) => r.id !== id);
+        emit('social');
+        return done();
+      },
+      remove(id) {
+        if (failing) return error('FRIEND_NOT_FOUND');
+        social.friends = social.friends.filter((f) => f.id !== id);
+        emit('social');
+        return done();
+      },
+      block(id) {
+        const who = social.friends.find((f) => f.id === id) ?? social.incoming.find((r) => r.person.id === id)?.person ?? { id, displayName: id };
+        social.friends = social.friends.filter((f) => f.id !== id);
+        social.incoming = social.incoming.filter((r) => r.person.id !== id);
+        social.blocked.push({ id, displayName: who.displayName });
+        emit('social');
+        return wait(250, () => ok());
+      },
+      unblock(id) {
+        social.blocked = social.blocked.filter((p) => p.id !== id);
+        emit('social');
+        return done();
+      },
+      report: (id, reason) => (reason ? wait(250, () => ok()) : error('INVALID_REASON')),
+    },
+    party: {
+      current: () => structuredClone(state),
+      subscribe(cb) {
+        subs.party.add(cb);
+        cb(structuredClone(state));
+        return () => subs.party.delete(cb);
+      },
+      invite(id) {
+        if (failing) return error('FRIEND_OFFLINE');
+        const invite = { id: 'iv-9', partyId: 'pt-kai', person: person(id), expiresAt: Date.now() + 60000 };
+        state.party = {
+          id: 'pt-kai', revision: 1, hostId: 'kai', status: 'open', roomCode: null, invites: [invite], emote: null,
+          members: [{ person: { id: 'kai', displayName: 'Kai' }, slot: 0, ready: false, fighter: null, presence: 'online', connection: 'connected' }],
+        };
+        emit('party');
+        return done({ invite });
+      },
+      cancelInvite() {
+        state.party = null;
+        emit('party');
+        return done();
+      },
+      accept(id) {
+        const invite = find(state.incoming, id);
+        if (!invite) return error('INVITE_NOT_FOUND');
+        state.incoming = [];
+        state.party = {
+          id: invite.partyId, revision: 2, hostId: invite.person.id, status: 'open', roomCode: null, invites: [], emote: null,
+          members: [
+            { person: invite.person, slot: 0, ready: false, fighter: null, presence: 'online', connection: 'connected' },
+            { person: { id: 'kai', displayName: 'Kai' }, slot: 1, ready: false, fighter: null, presence: 'online', connection: 'connected' },
+          ],
+        };
+        emit('party');
+        return done({ party: state.party });
+      },
+      decline() {
+        state.incoming = [];
+        emit('party');
+        return done();
+      },
+      join: () => error('INVITE_NOT_FOUND'),
+      leave() {
+        state.party = null;
+        emit('party');
+        return done();
+      },
+      kick() {
+        if (state.party) state.party.members.pop();
+        emit('party');
+        return done();
+      },
+      setReady(ready) {
+        state.party.members.find((m) => m.person.id === 'kai').ready = ready;
+        emit('party');
+        return done();
+      },
+      setFighter: () => done(),
+      emote: () => done(),
+    },
+    dispose() {},
+  };
+}
+
+// The social side wired the way the page wires it (src/shell/gym-social-shell.js), with a stand-in for the 3D stage.
+async function socialPreview(gym, ui, show) {
+  const service = stubService(show);
+  const stage = { fighter: null, setPartner: (look) => console.info(`[preview] partner ${look ? 'shown' : 'none'}`), playPartner() {}, relayout() {} };
+  const shell = createSocialShell({
+    gym,
+    ui,
+    service,
+    roster: ROSTER,
+    stage,
+    lookChoice: () => ROSTER.defaults[0],
+    go: (name) => { console.info(`[preview] go ${name}`); gym.setTab(name); },
+    params: new URLSearchParams(show === 'friends-open' || show === 'friends-empty' || show === 'friends-error' || show === 'friends-loading' ? 'friends=open' : ''),
+  });
+  gym.onTabChange((id) => shell.setTab(id));
+  gym.onBusy(() => {});
+  window.cageRivalsGymPreview.social = shell;
+  window.cageRivalsGymPreview.service = service;
+  shell.setTab(gym.tab);
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  return { service, shell };
+}
+
 const KINDS = ['local', 'online', 'connecting', 'offline', 'error'];
 
 // Five top bars, one under the other, each in one connection state: the word and the dot of every kind side by side.
@@ -145,7 +368,7 @@ export async function build({ THREE }) {
   const params = new URLSearchParams(window.location.search);
   const show = params.get('show') ?? 'default';
 
-  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'gym-customize.css', 'settings.css', 'menu.css']);
+  await addStyles(['base.css', 'dialogs.css', 'gym.css', 'gym-customize.css', 'gym-social.css', 'settings.css', 'menu.css']);
   const size = params.get('size') ?? (show === 'text-large' ? 'larger' : 'normal');
   applyTextSize(size);
 
@@ -181,8 +404,10 @@ export async function build({ THREE }) {
     },
   });
 
+  const social = ['friends', 'friends-open', 'requests', 'friends-empty', 'friends-error', 'friends-loading', 'party-invited', 'party-full', 'party-picker', 'report', 'block'].includes(show);
   const fiveTabs = ['topbar', 'profile-menu', 'text-large'].includes(show) || params.get('tabs') === '5';
-  gym.setTabs(fiveTabs ? TABS : TABS.slice(0, show.startsWith('customize') ? 2 : 1));
+  const socialTabs = [TABS[0], TABS[1], TABS[4]];
+  gym.setTabs(social ? socialTabs : fiveTabs ? TABS : TABS.slice(0, show.startsWith('customize') ? 2 : 1));
   if (params.get('tab')) gym.setTab(params.get('tab'));
   gym.onTab((id) => {
     console.info(`[preview] tab ${id}`);
@@ -206,6 +431,28 @@ export async function build({ THREE }) {
 
   gym.show();
   if (show.startsWith('customize')) await customizePreview(gym, show, params);
+  if (social) {
+    const { service, shell } = await socialPreview(gym, ui, show === 'report' || show === 'block' ? 'friends-open' : show);
+    if (show === 'requests') gym.setTab('social');
+    if (show === 'party-picker') {
+      // No party yet: slot 2 reads [+ Invite] and its picker is open.
+      shell.partyUi.element.querySelector('.cr-party-empty').click();
+    }
+    if (show === 'report' || show === 'block') {
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      const more = document.querySelector('.cr-soc-panel .cr-soc-more');
+      more.click();
+      document.querySelector(`.cr-soc-panel .cr-soc-menu-item[data-item="${show}"]`).click();
+    }
+    if (show === 'friends-error') {
+      // A failed add and a failed row action, the words of both on screen.
+      const input = document.querySelector('.cr-soc-panel .cr-soc-input');
+      input.value = 'Nobody Here';
+      document.querySelector('.cr-soc-panel .cr-soc-add').dispatchEvent(new Event('submit', { cancelable: true }));
+      document.querySelector('.cr-soc-panel .cr-soc-friend .cr-soc-invite')?.click();
+      void service;
+    }
+  }
   if (show === 'busy') gym.setBusy(true);
   if (show === 'error') gym.setError('The fight could not be loaded. Character_Male_45.fbx was not found (404).', { retry: true });
   if (show === 'errorlong') {

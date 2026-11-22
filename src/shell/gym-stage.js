@@ -9,6 +9,8 @@
 //   stage.pose('skin');                // move the camera to a pose (the tab or Customize category on show)
 //   stage.setLook();                   // the committed look changed: ask getLook() again
 //   stage.preview({ shorts: '#d4a017' }); // a hover's patch over the look; null takes it off
+//   stage.setPartner(look);            // a party's partner stands beside the player on the Gym and Social poses; null sends him away
+//   stage.playPartner('thump');        // the partner's emote
 //
 // `active` is true from the moment the scene is built, its shaders are compiled and the first fighter is in it, until the
 // dip that ends it is over. Until then the page keeps drawing the arena, so no frame compiles a gym shader.
@@ -20,12 +22,17 @@ import {
   GYM_FOV, MOVE_SECONDS, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
 } from '../arena/gym/gym-camera.js';
 import { easeInOut } from './walkout-camera.js';
-import { CLIPS } from '../arena/gym/idle-plan.js';
+import { CLIPS, PARTNER_DELAY } from '../arena/gym/idle-plan.js';
 import { el, reducedMotion } from '../ui/kit.js';
+import { validPartnerLook } from '../ui/social-model.js';
 
 const DIP_MS = 160; // between the gym and the arena the picture dips through the backdrop colour for this long
 const SLOW_MS = 6000; // a fighter not ready after this long gets the "still loading" line
 const BACKDROP = 0x0f1013;
+// A party stands the two fighters 0.9 m either side of the middle, turned 15 degrees toward each other (spec 6.3).
+const PARTY_POSES = ['gym', 'social'];
+const PARTNER_X = 0.9;
+const PARTNER_TURN = (15 * Math.PI) / 180;
 
 /**
  * @typedef {'loading'|'slow'|'ready'|'failed'|'lost'} FighterState
@@ -63,6 +70,8 @@ export function createGymStage({
   let canvasSize = [0, 0];
   let wantedPose = 'gym'; // the pose the page asked for; the camera moves there once the gym is drawing
   let framesDrawn = 0; // since the gym became active; the statistics line is written on the second
+  let partnerLook = null; // the partner's look, already checked; null when there is no party or the look is not allowed
+  let apart = 0; // 0 when the player stands in the middle, 1 when the two stand side by side: a move that takes MOVE_SECONDS
 
   const setFighterState = (state) => {
     if (fighterState === state) return;
@@ -107,10 +116,78 @@ export function createGymStage({
     scene.environmentIntensity = GYM_LIGHTING.environmentIntensity;
     const room = createGymRoom({ tier, shadows: renderer.shadowMap.enabled });
     scene.add(room.group);
-    room.addBlob(0, 0);
-    current = { scene, room, fighter: null };
+    const blob = room.addBlob(0, 0);
+    current = {
+      scene, room, fighter: null, blob, partner: null, partnerBlob: null,
+    };
+    apart = 0;
     startFighter();
+    syncPartner();
     return current;
+  }
+
+  // ---- The partner ----
+  // A second fighter, made the same way and drawn on the same two poses as the player. It is only here while there is a
+  // party with a partner whose look the roster allows; the player moves aside for him once he is built, and back when he goes.
+  function startPartner() {
+    const mine = current;
+    const partner = createGymFighter({
+      scene: mine.scene,
+      roster,
+      // The lite tier plays the bounce idle alone on the second fighter (spec 6.5).
+      reduced: () => reducedMotion() || tier.label === 'lite',
+      startAt: PARTNER_DELAY,
+    });
+    mine.partner = partner;
+    mine.partnerBlob = mine.room.addBlob(PARTNER_X, 0);
+    partner.group.visible = false;
+    partner.setLook(partnerLook);
+    partner.ready.then(() => {
+      if (current !== mine || mine.partner !== partner) return;
+      compile(mine.scene).catch((error) => console.warn('[gym] shaders did not compile for the partner:', error));
+    }, (error) => {
+      if (mine.partner !== partner) return;
+      console.warn('[gym] the partner could not be shown:', error?.message ?? error);
+    });
+  }
+
+  function stopPartner() {
+    const mine = current;
+    if (!mine?.partner) return;
+    mine.partner.dispose();
+    if (mine.partnerBlob) mine.room.removeBlob(mine.partnerBlob);
+    mine.partner = null;
+    mine.partnerBlob = null;
+  }
+
+  // Brings the partner to what is wanted: made when there is a look, thrown away when there is none, rebuilt for a new look.
+  function syncPartner() {
+    if (!current) return;
+    if (!partnerLook) {
+      stopPartner();
+      return;
+    }
+    if (!current.partner) startPartner();
+    else current.partner.setLook(partnerLook);
+  }
+
+  // The two stand side by side only on the poses that show the whole of both, and only once the partner is built.
+  const wantsApart = () => Boolean(current?.partner?.built) && PARTY_POSES.includes(wantedPose);
+
+  function placeFighters() {
+    if (!current) return;
+    const k = easeInOut(Math.min(1, Math.max(0, apart)));
+    const mine = current.fighter;
+    const x = k === 0 ? 0 : -PARTNER_X * k; // not -0
+    mine.group.position.x = x;
+    mine.group.rotation.y = PARTNER_TURN * k;
+    current.blob.position.x = x;
+    const partner = current.partner;
+    if (!partner) return;
+    partner.group.visible = apart > 0;
+    partner.group.position.x = PARTNER_X;
+    partner.group.rotation.y = -PARTNER_TURN;
+    current.partnerBlob.scale.setScalar(apart > 0 ? 1 : 0.0001);
   }
 
   function startFighter() {
@@ -181,6 +258,7 @@ export function createGymStage({
     const run = () => {
       pendingDispose = null;
       doomed.fighter?.dispose();
+      doomed.partner?.dispose();
       doomed.room.dispose();
       doomed.scene.clear();
     };
@@ -342,6 +420,10 @@ export function createGymStage({
       seconds += step;
       const reduced = reducedMotion();
       current.fighter.update(step);
+      const wanted = wantsApart() ? 1 : 0;
+      apart = reduced ? wanted : apart + Math.sign(wanted - apart) * Math.min(Math.abs(wanted - apart), step / MOVE_SECONDS);
+      if (apart > 0 || wanted > 0) current.partner?.update(step);
+      placeFighters();
       current.room.update(step, { bagActive: current.fighter.clip === CLIPS.bag, reduced, seconds });
       postFx.setScene(current.scene);
       postFx.setCamera(camera);
@@ -393,6 +475,22 @@ export function createGymStage({
       current?.fighter?.preview(patch);
     },
 
+    /**
+     * A party's partner: the look he sent. It is untrusted (another player's page made it), so it is checked against the
+     * roster first; a look that is not allowed, or null, means no second fighter (the slot says "look not loaded").
+     * Returns true when the partner will be drawn.
+     */
+    setPartner(look) {
+      partnerLook = validPartnerLook(look, roster) ? structuredClone(look) : null;
+      syncPartner();
+      return partnerLook !== null;
+    },
+
+    /** The partner's emote ('taunt', 'pump', 'thump' or 'battlecry'); true when it started. */
+    playPartner(name) {
+      return Boolean(current?.partner?.built && apart > 0 && current.partner.play(name));
+    },
+
     /** What the GPU holds, for the leak check: geometries and textures the renderer has made. */
     memory() {
       const { geometries, textures } = renderer.info.memory;
@@ -410,6 +508,11 @@ export function createGymStage({
         lights: current?.room.lightCount ?? 0,
         shadows: current?.room.shadows ?? false,
         hipScale: current?.fighter.hipScale ?? null,
+        partner: current?.partner
+          ? { built: current.partner.built, clip: current.partner.clip, look: current.partner.look, visible: current.partner.group.visible, x: current.partner.group.position.x }
+          : null,
+        apart: Math.round(apart * 1000) / 1000,
+        playerX: Math.round((current?.fighter.group.position.x ?? 0) * 1000) / 1000,
       };
     },
 
