@@ -222,13 +222,14 @@ export function footingRadius(pose, width, height, rect, fighterHeight = REFEREN
   const perMetre = height / (2 * pose.distance * scale * TAN);
   const { head, feet } = heroSpan(pose, height, fighterHeight);
   const margin = (hasPanel) => (hasPanel ? FOOTING.panel : FOOTING.edge);
-  const room = (rect.right - rect.left) / 2 - Math.max(margin(rect.left > 0), margin(rect.right < width)) - (pose.full ? heroLean(width, feet - head) : 0);
+  // (4 px more: the camera drifts six degrees either way, which moves a platform out to the side of the middle by that much.)
+  const room = (rect.right - rect.left) / 2 - Math.max(margin(rect.left > 0), margin(rect.right < width)) - (pose.full ? heroLean(width, feet - head) : 0) - (spread > 0 ? 4 : 0);
   // A circle's silhouette is widest a little nearer the lens than its middle, where the picture is a little bigger: by the
   // factor 1 / sqrt(1 - (r / distance) squared), worked out for the biggest platform so it is never short.
   const q = (FOOTING.skirt * max) / (pose.distance * scale);
   const widest = 1 / Math.sqrt(Math.max(0.01, 1 - q * q));
   // `spread` metres: how far a second platform stands out to each side of the middle (a party's two pedestals).
-  return Math.min(max, Math.max(min, room / (perMetre * widest * FOOTING.skirt) - spread));
+  return Math.min(max, Math.max(min, (room / (perMetre * widest) - spread) / FOOTING.skirt));
 }
 
 /**
@@ -284,16 +285,16 @@ export function fitPose(pose, height, rect, share = 0.92, span = 0, radius = 0, 
 /**
  * The whole fit for one frame, the way the stage does it: the pose he is at, the radius of his platform and the slide of the picture.
  * On a pose with a platform (`pose.platform` above 0) the platform is part of what is kept in the picture (D85): the biggest the free
- * width takes (at most `maxRadius`, with `spread` metres more taken by a second platform), then the pose that fits him and it between
+ * width takes (at most `maxRadius`, at least `minRadius`, with `spread` metres more taken by a second platform), then the pose that fits him and it between
  * the bar and the stack with `rect.air` clear below. The pose goes back a little for the platform, so the radius is worked out
  * again for the pose that came out (it can only have grown) and the pose once more. A pose with none is fitted as ever.
  * @returns {{ pose: object, radius: number, offset: { x: number, y: number } }}
  */
 export function fitHero(wanted, width, height, rect, {
-  fighterHeight = REFERENCE_HEIGHT, span = 0, maxRadius = 1, spread = 0, share = 0.92,
+  fighterHeight = REFERENCE_HEIGHT, span = 0, maxRadius = 1, minRadius = 0.5, spread = 0, share = 0.92,
 } = {}) {
   const weight = wanted.platform ?? 0;
-  const radiusFor = (pose) => footingRadius(pose, width, height, rect, fighterHeight, maxRadius, 0.5, spread);
+  const radiusFor = (pose) => footingRadius(pose, width, height, rect, fighterHeight, maxRadius, minRadius, spread);
   let radius = radiusFor(wanted);
   let pose = fitPose(wanted, height, rect, share, span, radius * weight, fighterHeight);
   if (weight > 0) {

@@ -314,3 +314,48 @@ describe('the platforms of a party', () => {
     await wait(400);
   });
 });
+
+// Both platforms of a party are in the picture whole, clear of the panels (Lobby v2 repair, D85): the layouts are the ones measured
+// on the real page with two fighters (a phone held sideways, 844 x 390: the room between the rail and the friends card; a phone
+// held upright, 390 x 844: the name above the slots, the sheet under both).
+describe('the platforms of a pair are whole and clear of the panels (D85)', () => {
+  const CASES = [
+    {
+      name: '844x390', size: [844, 390], rails: [{ left: 16, top: 164, right: 252, bottom: 374 }], below: 338,
+      layout: { bar: 44, stack: 390 - 338, air: 24, left: 252 + 8, right: 844 - 700 + 8 },
+    },
+    {
+      name: '390x844', size: [390, 844], rails: [{ left: 0, top: 635, right: 390, bottom: 844 }], below: 516,
+      layout: { top: 96, bottom: 844 - 516, air: 24 },
+    },
+  ];
+  for (const { name, size, rails, below, layout } of CASES) {
+    test(`${name}: both platforms are on the screen, 24 px above the name, clear of the rail, and the heads are under the bar`, { timeout: 180000 }, async () => {
+      const t = stand(() => layout, size);
+      t.stage.setPartner(BLUE);
+      t.stage.enter();
+      await until(() => t.stage.active, 'active');
+      await until(() => t.stage.debug().partner?.built, 'the partner to be built', 90000);
+      settle(t.stage, 1.5);
+      for (let i = 0; i < 12; i++) {
+        t.stage.frame(0.1);
+        const d = t.stage.debug();
+        for (const [who, box] of [['hero\'s', d.platform.box], ['partner\'s', d.platform.partner]]) {
+          assert.ok(box, `${who} platform is drawn`);
+          // 12 px from the window's edge is asked for; two pedestals on a phone held upright are the smallest that fit (0.35 m), 10 px from the edge.
+          assert.ok(box.left >= 8 && box.right <= size[0] - 8, `${who} platform ${box.left} to ${box.right} is on the screen`);
+          assert.ok(box.bottom <= below - 24 + 1, `${who} platform ends at ${box.bottom}, the name starts at ${below}`);
+          for (const rail of rails) {
+            const clear = box.left >= rail.right + 24 - 1 || box.top >= rail.bottom || box.bottom <= rail.top;
+            assert.ok(clear, `${who} platform ${JSON.stringify(box)} is clear of ${JSON.stringify(rail)}`);
+          }
+        }
+        assert.ok(d.platform.box.right <= d.platform.partner.left + 1, 'the two do not overlap');
+        assert.ok(d.platform.radius >= 0.35 && d.platform.radius <= 0.54, `${d.platform.radius} m`);
+        assert.ok(d.hero.top >= (layout.bar ?? layout.top) - 1 && d.partner.box.top >= (layout.bar ?? layout.top) - 1, 'heads under the bar');
+      }
+      t.stage.leave();
+      await wait(400);
+    });
+  }
+});

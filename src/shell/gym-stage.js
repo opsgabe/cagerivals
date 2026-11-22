@@ -33,6 +33,8 @@ const SLOW_MS = 6000; // a fighter not ready after this long gets the "still loa
 const PARTY_POSES = ['gym', 'social'];
 const PARTNER_X = 0.9;
 const PARTNER_TURN = (15 * Math.PI) / 180;
+const PLATFORM_MIN = 0.5; // the smallest platform under one fighter, in metres: smaller than his feet would look like a plate
+const PLATFORM_MIN_PAIR = 0.35; // and under each of two
 const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, added to the space between the two
 
 /**
@@ -340,8 +342,10 @@ export function createGymStage({
     const span = apart > 0 ? (2 * PARTNER_X * k + PARTY_WIDTH) / scale : 0;
     // His platform is part of what the fit keeps in the picture, clear of the panels (D85, fitHero).
     const max = PLATFORM.hero + (PLATFORM.pair - PLATFORM.hero) * k;
+    // Two pedestals may be smaller than one platform can be: on a phone held upright both must fit in 390 px.
+    const min = PLATFORM_MIN - (PLATFORM_MIN - PLATFORM_MIN_PAIR) * k;
     const fit = fitHero(track.at(now), width, height, free, {
-      fighterHeight, span, maxRadius: max, spread: PARTNER_X * k,
+      fighterHeight, span, maxRadius: max, minRadius: min, spread: PARTNER_X * k,
     });
     platformR = fit.radius;
     placeGymCamera(camera, fit.pose, now, { reduced: reducedMotion(), fighterHeight });
