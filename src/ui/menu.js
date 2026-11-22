@@ -24,7 +24,7 @@ const CORNERS = [
 
 // One entry per picker, in the order they are shown. `options(roster)` returns
 // [text, value] pairs. `swatch` pickers hold a colour and show it as a dot.
-const PICKERS = [
+export const PICKERS = [
   { key: 'model', label: 'Fighter', options: (r) => (r.models ?? []).map((m) => (typeof m === 'string' ? [m, m] : [m.label ?? m.id, m.id])) },
   { key: 'height', label: 'Height', options: (r) => Object.entries(r.heights ?? {}) },
   { key: 'weight', label: 'Weight class', options: (r) => Object.keys(r.weights ?? {}).map((name) => [name, name]) },
@@ -79,7 +79,7 @@ function channel() {
 // The pickers to build: the ones the roster lists in `pickers` (all six when
 // it lists none), minus any whose option list is empty, since an empty select
 // would only show a blank box.
-function pickersFor(roster) {
+export function pickersFor(roster) {
   const wanted = Array.isArray(roster.pickers) ? new Set(roster.pickers) : null;
   return PICKERS
     .filter((picker) => !wanted || wanted.has(picker.key))
