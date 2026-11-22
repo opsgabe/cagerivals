@@ -846,7 +846,7 @@ export function createGymSocial(parent, {
       return panelView.closeMenus() || tabView.closeMenus();
     },
     dismissDrawer() {
-      if (!open || tab !== 'gym' || !narrow()) return false;
+      if (!open || tab !== 'gym' || gymPanel.hidden || !narrow()) return false;
       setOpen(false);
       return true;
     },

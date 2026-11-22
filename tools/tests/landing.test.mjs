@@ -368,6 +368,17 @@ describe('escape, as the page runs it', () => {
     assert.equal(onTab.landing.name, 'gym');
   });
 
+  test('on Match options, the hub and a lobby the gym\'s menu and drawer are left alone: Escape goes back one step', () => {
+    for (const name of ['setup', 'online', 'lobby']) {
+      const { landing, log, state } = panels({ tabs: ALL_TABS, menuOpen: true, drawerOpen: true });
+      landing.show(name);
+      log.length = 0;
+      assert.equal(landing.escape(), true, name);
+      assert.equal(called(log, 'gym.dismiss').length + called(log, 'gym.dismissDrawer').length, 0, `${name}: the gym is not asked`);
+      assert.equal(state.menuOpen && state.drawerOpen, true, `${name}: both are still open for when the gym is back`);
+    }
+  });
+
   test('on customize, shop, career and social it goes to the gym tab and puts focus on the Gym tab button', () => {
     for (const tab of ['customize', 'shop', 'career', 'social']) {
       const { landing, log } = panels({ tabs: ALL_TABS });

@@ -152,9 +152,12 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
      * own step before this. Returns true when it did something.
      */
     escape() {
-      const menuClosed = Boolean(gym.dismiss?.());
+      // A menu or drawer of the gym is only the gym's to close while the gym is what is on screen: on Match options, the
+      // online hub or a lobby, Escape goes back one step and leaves them as they are.
+      const onGym = isGymName(current);
+      const menuClosed = onGym && Boolean(gym.dismiss?.());
       // The friends drawer is the next layer: it closes only when no small menu did.
-      const drawerClosed = !menuClosed && Boolean(gym.dismissDrawer?.());
+      const drawerClosed = onGym && !menuClosed && Boolean(gym.dismissDrawer?.());
       const step = escapeStep({ menu: menuClosed, drawer: drawerClosed, landing: current });
       if (step === 'menu' || step === 'drawer') return true;
       if (step === 'tab') {

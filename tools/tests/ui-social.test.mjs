@@ -707,6 +707,11 @@ describe('the drawer', () => {
     narrow.social.open();
     narrow.social.setTab('social');
     assert.equal(narrow.social.dismissDrawer(), false, 'the Social tab has no drawer');
+    // With the gym panel hidden (another landing) it is not the drawer's to close either.
+    narrow.social.setTab('gym');
+    narrow.social.gymPanel.hidden = true;
+    assert.equal(narrow.social.dismissDrawer(), false);
+    assert.equal(narrow.social.isOpen, true);
   });
 
   test('the Gym tab shows the handle and panel, the Social tab shows its own panel, any other tab shows neither', () => {
