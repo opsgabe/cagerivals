@@ -8,6 +8,7 @@
 //   gym.setIdentity({ displayName: 'Kai' });
 //   gym.setRecord('4-1-0');                 // wins-losses-draws beside the name; '' hides it
 //   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
+//   gym.setWallet({ status: 'ready', balance: 1250 });   // Cage Cash in the top bar; a click opens the Shop tab
 //   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
 //   gym.onFight((mode, button) => ...);     // mode is 'practice' or 'private'
 //   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize, Social and the friends panel)
@@ -336,6 +337,10 @@ export function createGym(parent) {
 
     // '4-1-0': the record shown beside the name. '' or anything else hides it.
     setRecord: topbar.setRecord,
+
+    // { status: 'ready'|'loading'|'error', balance }: the Cage Cash in the top bar, a button to the Shop tab while there
+    // is one. null leaves it out (a service with no wallet).
+    setWallet: topbar.setWallet,
 
     // { kind, text }: kind is one of local, online, connecting, offline, error. The word and the dot always show; the
     // longer text shows beside them where there is room.

@@ -1,6 +1,6 @@
 // The Customize tab of the gym (spec 4.5, 5.4): categories on the left (a strip on top of the grid on a small screen)
 // and an item grid on the right. Body has the Fighter, Height and Weight pickers and the body sliders; Skin, Shorts and
-// Gloves have a grid of cards, each Equipped, Owned or (once there is a wallet) Locked. Hovering or focusing a card shows
+// Gloves have a grid of cards, each Equipped, Owned or (with a wallet) Locked. Hovering or focusing a card shows
 // it on the fighter without keeping it; clicking or pressing Enter equips it. Like every screen module it builds its own
 // DOM, knows nothing about the 3D scene or the game service, and gets what it needs from the page:
 //
@@ -11,6 +11,8 @@
 //   });
 //   gym.mount(customize.panel);                            // the gym's overlay holds it
 //   customize.setInventory(service.inventory.current());   // owned and equipped, again on every change
+//   customize.setWallet({ on: true, balance: 1250 });      // the service has a wallet: priced items are listed as Locked
+//   customize.onBuy((item, card) => ...);                  // a Locked card was pressed: the page opens the buy confirm
 //   customize.setBody({ model, height, weight });  customize.setShape({ arms: 3 });
 //   customize.setActive(true);                             // the tab is open: the catalog loads the first time
 //   customize.onPreview((patch, item) => ...);             // a hover or focus; patch null means put the look back
@@ -21,7 +23,7 @@
 // Styles are in gym-customize.css.
 
 import {
-  button, channel, el, setAttr, setHidden, setText,
+  button, channel, el, formatCash, setAttr, setHidden, setText,
 } from './kit.js';
 import { attachRoving } from './focus-nav.js';
 import { createBodySection, shapeKeysFor } from './body-sliders.js';
@@ -50,7 +52,7 @@ const touchOnly = () => typeof globalThis.matchMedia === 'function' && globalThi
 export function createCustomize({ roster, catalog, equip }) {
   const uid = `cr-cust-${++count}`;
   const channels = {
-    preview: channel(), body: channel(), shape: channel(), category: channel(),
+    preview: channel(), body: channel(), shape: channel(), category: channel(), buy: channel(),
   };
 
   // What the screen knows. Nothing here is the source of truth: the service and the stores are, and the page hands
@@ -68,6 +70,8 @@ export function createCustomize({ roster, catalog, equip }) {
   let previewId = null;
   let message = '';
   let hasInventory = false;
+  let hasWallet = false; // the service has a wallet, so items that cost Cage Cash are listed (as Locked)
+  let balance = null; // Cage Cash now, or null while the wallet has not answered
 
   // ---- DOM ----
 
@@ -144,7 +148,7 @@ export function createCustomize({ roster, catalog, equip }) {
 
   function renderCategories() {
     catList = categoriesFor({
-      roster, items, hasInventory, wallet: false, loaded: catalogState === 'ready',
+      roster, items, hasInventory, wallet: hasWallet, loaded: catalogState === 'ready',
     });
     if (!catList.some((c) => c.id === category)) category = catList[0]?.id ?? 'body';
     for (const [id, node] of catButtons) {
@@ -258,7 +262,7 @@ export function createCustomize({ roster, catalog, equip }) {
     }
     grid.removeAttribute('aria-busy');
     const cards = cardsFor({
-      slot: category, items, inventory, pending, previewId, balance: null,
+      slot: category, items, inventory, pending, previewId, balance, wallet: hasWallet,
     });
     const touch = touchOnly();
     const next = cards.map((card) => {
@@ -310,7 +314,7 @@ export function createCustomize({ roster, catalog, equip }) {
     setAttr(node, 'aria-pressed', String(card.state === 'equipped'));
     setAttr(node, 'aria-busy', card.busy ? 'true' : null);
     setAttr(node, 'aria-disabled', busy ? 'true' : null);
-    const word = touch && card.previewing ? (card.state === 'locked' ? `Buy, ${card.price} Cage Cash` : 'Equip')
+    const word = touch && card.previewing ? (card.state === 'locked' ? `Buy, ${formatCash(card.price)} Cage Cash` : 'Equip')
       : card.previewing ? 'Previewing' : card.text;
     setText(words.get(node), word);
   }
@@ -325,8 +329,11 @@ export function createCustomize({ roster, catalog, equip }) {
       gate.show({ ...item, id });
     } else if (action === 'equip') {
       doEquip(item);
+    } else if (action === 'buy') {
+      // A Locked card opens the buy confirm; this panel never spends anything itself (spec 4.5).
+      showLine('');
+      channels.buy.emit({ ...item }, cardNodes.find((entry) => entry.item.id === id).node);
     }
-    // A Locked card opens the buy confirm in the Shop step; there is nothing to buy before the wallet exists.
   }
 
   async function doEquip(item) {
@@ -435,6 +442,17 @@ export function createCustomize({ roster, catalog, equip }) {
       renderPanel();
     },
 
+    /**
+     * { on, balance }: whether the service has a wallet, and the balance in it (null while it has not answered). With a
+     * wallet the items that cost Cage Cash are listed as Locked, each with its price and, when short, how much more.
+     */
+    setWallet(next) {
+      hasWallet = Boolean(next?.on);
+      balance = hasWallet && Number.isInteger(next?.balance) && next.balance >= 0 ? next.balance : null;
+      renderCategories();
+      renderPanel();
+    },
+
     /** { owned, equipped } from the service, on every change. */
     setInventory(state) {
       inventory = { owned: state?.owned ?? [], equipped: state?.equipped ?? {} };
@@ -455,6 +473,11 @@ export function createCustomize({ roster, catalog, equip }) {
 
     /** Locks every control while a fight loads. */
     setBusy: setBusyState,
+
+    /** Says a line under the grid in the contract's plain words (a purchase that found the item gone); '' clears it. */
+    say(text) {
+      showLine(text ? String(text) : '');
+    },
 
     /** The category on show: 'body', 'skin', 'shorts' or 'gloves'. */
     get category() { return category; },
@@ -491,6 +514,8 @@ export function createCustomize({ roster, catalog, equip }) {
     onBody: (cb) => channels.body.add(cb),
     onShape: (cb) => channels.shape.add(cb),
     onCategory: (cb) => channels.category.add(cb),
+    // cb(item, card): a Locked card was pressed (or its second tap on touch); the page opens the buy confirm.
+    onBuy: (cb) => channels.buy.add(cb),
   };
 }
 

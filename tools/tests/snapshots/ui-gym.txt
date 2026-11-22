@@ -6,6 +6,21 @@ focus: none
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
+        <button class="cr-btn cr-gym-wallet" hidden type="button">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+        </button>
+        <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </p>
         <div class="cr-gym-profile">
           <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
             <span class="cr-gym-profile-name is-empty">"Set name"</span>
@@ -77,6 +92,21 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
+        <button class="cr-btn cr-gym-wallet" hidden type="button">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+        </button>
+        <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </p>
         <div class="cr-gym-profile">
           <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
             <span class="cr-gym-profile-name is-empty">"Set name"</span>
@@ -148,6 +178,21 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
+        <button class="cr-btn cr-gym-wallet" hidden type="button">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+        </button>
+        <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </p>
         <div class="cr-gym-profile">
           <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
             <span class="cr-gym-profile-name">"Kai"</span>
@@ -217,6 +262,21 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
   <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
   <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
   <div class="cr-gym-cluster">
+    <button class="cr-btn cr-gym-wallet" hidden type="button">
+      <span class="cr-gym-wallet-words" aria-hidden="true">
+        <span class="cr-gym-wallet-long">"Cage Cash"</span>
+        <span class="cr-gym-wallet-short">"CC"</span>
+      </span>
+      <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+    </button>
+    <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+      <span class="cr-gym-wallet-words" aria-hidden="true">
+        <span class="cr-gym-wallet-long">"Cage Cash"</span>
+        <span class="cr-gym-wallet-short">"CC"</span>
+      </span>
+      <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
+    </p>
     <div class="cr-gym-profile">
       <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Set name. Profile menu." id="cr-gym-#-chip" type="button">
         <span class="cr-gym-profile-name is-empty">"Set name"</span>
@@ -387,6 +447,21 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
     </button>
   </div>
   <div class="cr-gym-cluster">
+    <button class="cr-btn cr-gym-wallet" hidden type="button">
+      <span class="cr-gym-wallet-words" aria-hidden="true">
+        <span class="cr-gym-wallet-long">"Cage Cash"</span>
+        <span class="cr-gym-wallet-short">"CC"</span>
+      </span>
+      <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+    </button>
+    <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+      <span class="cr-gym-wallet-words" aria-hidden="true">
+        <span class="cr-gym-wallet-long">"Cage Cash"</span>
+        <span class="cr-gym-wallet-short">"CC"</span>
+      </span>
+      <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+      <span class="cr-visually-hidden"></span>
+    </p>
     <div class="cr-gym-profile">
       <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
         <span class="cr-gym-profile-name">"Kai"</span>
@@ -673,6 +748,21 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
+        <button class="cr-btn cr-gym-wallet" aria-disabled="true" hidden type="button">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+        </button>
+        <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </p>
         <div class="cr-gym-profile">
           <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-disabled="true" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
             <span class="cr-gym-profile-name">"Kai"</span>
@@ -790,6 +880,21 @@ focus: button.cr-btn.cr-gym-retry
       <h1 class="cr-gym-wordmark" id="cr-gym-#-title">"CAGE RIVALS"</h1>
       <div class="cr-gym-tabs" aria-label="Sections" hidden role="tablist"></div>
       <div class="cr-gym-cluster">
+        <button class="cr-btn cr-gym-wallet" hidden type="button">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+        </button>
+        <p class="cr-gym-wallet cr-gym-wallet-plain" hidden role="status">
+          <span class="cr-gym-wallet-words" aria-hidden="true">
+            <span class="cr-gym-wallet-long">"Cage Cash"</span>
+            <span class="cr-gym-wallet-short">"CC"</span>
+          </span>
+          <span class="cr-gym-wallet-figure" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </p>
         <div class="cr-gym-profile">
           <button class="cr-btn cr-gym-chip" aria-controls="cr-gym-#-menu" aria-expanded="false" aria-haspopup="menu" aria-label="Kai 4-1-0. Profile menu." id="cr-gym-#-chip" type="button">
             <span class="cr-gym-profile-name">"Kai"</span>

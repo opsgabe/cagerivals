@@ -1,12 +1,13 @@
 // The Gym's top bar (spec 3.2, 4.2): the wordmark, the tab strip, and on the right the profile chip with its menu, the
 // Settings button and the connection status. src/ui/gym.js builds one and lays the rest of the screen under it. Like
 // every screen module it builds its own DOM and knows nothing about the game service: the page hands it the player's
-// name, record and connection state, and listens for what the player picks.
+// name, record, wallet and connection state, and listens for what the player picks.
 //
 //   const bar = createGymTopbar({ uid: 'cr-gym-1', locked: () => busy || hidden });
 //   bar.setTabs([{ id: 'gym', label: 'Gym' }, ...]);   // the strip is drawn only from two tabs on (D18)
 //   bar.setTab('gym');                                  // which one is selected
 //   bar.setIdentity({ displayName: 'Kai' });  bar.setRecord('4-1-0');
+//   bar.setWallet({ status: 'ready', balance: 1250 });  // Cage Cash, a link to the Shop tab when there is one; null leaves it out
 //   bar.setStatus({ kind: 'local', text: '...' });
 //   bar.onTab((id, button) => ...);  bar.onEditName((button) => ...);  bar.onSettings(...); ...
 //
@@ -15,6 +16,7 @@
 
 import { STATUS_WORDS, button, channel, el, setAttr, setHidden, setText } from './kit.js';
 import { attachRoving } from './focus-nav.js';
+import { walletFace } from './shop-model.js';
 
 // The profile menu, in order. Career is there only while a Career tab exists (absent beats coming later).
 const MENU = [
@@ -127,6 +129,7 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
     setHidden(strip, tabs.length < 2);
     renderTabs();
     updateMenu();
+    renderWallet();
   }
 
   // ---- Profile chip and its menu ----
@@ -247,12 +250,51 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
   status.append(statusKind, statusText);
   status.hidden = true; // until the page says how the game is connected
 
-  cluster.append(profile, settingsButton, status);
+  // ---- Wallet: Cage Cash, a button to the Shop tab (plain text while there is no Shop tab) ----
+
+  // Both faces hold the same three parts: the long word, the short word (CSS shows one) and the figure in a box that is
+  // always the same size, so a new balance never moves the bar. Neither is drawn until the page has a wallet to show.
+  const faceOf = (node) => {
+    const words = el('span', 'cr-gym-wallet-words');
+    words.setAttribute('aria-hidden', 'true');
+    words.append(el('span', 'cr-gym-wallet-long', 'Cage Cash'), el('span', 'cr-gym-wallet-short', 'CC'));
+    const figure = el('span', 'cr-gym-wallet-figure');
+    figure.setAttribute('aria-hidden', 'true');
+    node.append(words, figure);
+    return figure;
+  };
+  const walletLink = button('cr-gym-wallet', '');
+  const walletLinkFigure = faceOf(walletLink);
+  const walletPlain = el('p', 'cr-gym-wallet cr-gym-wallet-plain');
+  const walletPlainFigure = faceOf(walletPlain);
+  const walletSaid = el('span', 'cr-visually-hidden');
+  walletPlain.append(walletSaid);
+  walletPlain.setAttribute('role', 'status');
+  walletLink.hidden = true;
+  walletPlain.hidden = true;
+  walletLink.addEventListener('click', guarded(() => channels.tab.emit('shop', walletLink)));
+  let wallet = null; // { status, balance } or null
+
+  function renderWallet() {
+    const link = tabs.some((tab) => tab.id === 'shop');
+    setHidden(walletLink, !wallet || !link);
+    setHidden(walletPlain, !wallet || link);
+    if (!wallet) return;
+    const face = walletFace({ ...wallet, link });
+    setText(walletLinkFigure, face.figure);
+    setText(walletPlainFigure, face.figure);
+    setAttr(walletLink, 'aria-label', face.label);
+    setText(walletSaid, face.label);
+    walletLink.dataset.status = face.status;
+    walletPlain.dataset.status = face.status;
+  }
+
+  cluster.append(walletLink, walletPlain, profile, settingsButton, status);
   element.append(wordmark, strip, cluster);
 
   renderChip();
 
-  const lockable = () => [chip, settingsButton, ...tabNodes(), ...items.map((item) => item.node)];
+  const lockable = () => [walletLink, chip, settingsButton, ...tabNodes(), ...items.map((item) => item.node)];
 
   return {
     element,
@@ -294,6 +336,15 @@ export function createGymTopbar({ uid, locked = () => false } = {}) {
       displayName = typeof name === 'string' ? name.trim() : '';
       renderChip();
     },
+    /**
+     * { status, balance }: 'ready' with the balance, 'loading' (the figure reads ----, never a false 0) or 'error' (the
+     * figure reads ?). null takes the wallet out of the bar (the service has none). It opens the Shop tab when there is one.
+     */
+    setWallet(next) {
+      wallet = next ? { status: next.status, balance: next.balance ?? null } : null;
+      renderWallet();
+    },
+    get walletShown() { return Boolean(wallet); },
     setRecord(value) {
       record = typeof value === 'string' && /^\d+-\d+-\d+$/.test(value.trim()) ? value.trim() : '';
       renderChip();

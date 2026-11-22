@@ -996,3 +996,64 @@ focus: none
     </div>
   </section>
 </div>
+
+##### shorts with a wallet
+focus: none
+<div class="cr-cust-grid" role="group">
+  <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="shorts-red" data-state="equipped" tabindex="0" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+    <span class="cr-cust-card-name">"Red"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Equipped"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-blue" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+    <span class="cr-cust-card-name">"Blue"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+    <span class="cr-cust-card-name">"Black"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+    <span class="cr-cust-card-name">"White"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+    <span class="cr-cust-card-name">"Gold"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+    <span class="cr-cust-card-name">"Green"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+    <span class="cr-cust-card-name">"Purple"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+</div>

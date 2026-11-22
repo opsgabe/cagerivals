@@ -145,6 +145,53 @@
   padding-bottom: 0;
 }
 
+/* The wallet: Cage Cash and the figure in a box of 9 figures, so a new balance never moves the bar. It is a button to the
+   Shop tab, or plain text while there is none. Below 1366 px (and where Larger text leaves no room) the short word CC
+   stands for Cage Cash; the full words are the button's name for a screen reader at every size. The figure is gold, which
+   is 9.6:1 on the bar, and a loading or failed balance is spelled ---- or ? and never shows a made-up 0. */
+.cr-gym-wallet {
+  gap: var(--cr-space-2);
+  padding-left: var(--cr-space-3);
+  padding-right: var(--cr-space-3);
+  text-transform: none;
+}
+
+/* The plain face is not a button: the same box without the border and the press. */
+p.cr-gym-wallet {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  min-height: min(44px, calc(var(--cr-gym-bar) - 8px));
+}
+
+.cr-gym-wallet-words {
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-gym-wallet-long {
+  display: none;
+}
+
+.cr-gym-wallet-figure {
+  width: 7ch;
+  overflow: hidden;
+  color: var(--cr-gold);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step-1);
+  font-stretch: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: right;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* The profile chip: the name (12 letters, cut with an ellipsis), the record in a box of 7 figures, and a menu arrow. The
    boxes keep their size, so a new name or record never moves the bar. */
 .cr-gym-profile {
@@ -314,7 +361,7 @@
 /* What shows where there is room. Each threshold is written for the three text sizes (the page says which on <html> as
    data-text-size), the normal one times 1, 1.2 and 1.4, so Larger text gives up the optional words (the Settings label,
    the long status line, the wordmark) before it takes room from the tabs. */
-@media (min-width: 1366px) {
+@media (min-width: 1600px) {
   :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -325,7 +372,7 @@
   }
 }
 
-@media (min-width: 1640px) {
+@media (min-width: 1920px) {
   :root[data-text-size="large"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -336,7 +383,7 @@
   }
 }
 
-@media (min-width: 1912px) {
+@media (min-width: 2240px) {
   :root[data-text-size="larger"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -347,39 +394,94 @@
   }
 }
 
-@media (min-width: 1500px) {
+/* The full words Cage Cash where there is room, at the same widths as the Settings label above. */
+@media (min-width: 1600px) {
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 1920px) {
+  :root[data-text-size="large"] .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root[data-text-size="large"] .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root[data-text-size="large"] .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 2240px) {
+  :root[data-text-size="larger"] .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 2000px) {
   :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 1800px) {
+@media (min-width: 2400px) {
   :root[data-text-size="large"] .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 2100px) {
+@media (min-width: 2800px) {
   :root[data-text-size="larger"] .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (max-width: 999px) {
+@media (max-width: 1279px) {
   .cr-gym-wordmark {
     display: none;
   }
 }
 
-@media (max-width: 1199px) {
+@media (max-width: 1535px) {
   :root[data-text-size="large"] .cr-gym-wordmark {
     display: none;
   }
 }
 
-@media (max-width: 1399px) {
+@media (max-width: 1791px) {
   :root[data-text-size="larger"] .cr-gym-wordmark {
     display: none;
+  }
+}
+
+/* Below 1500 the profile chip gives up a little of its box (10 letters of the name, 7 figures of the record) so the tab
+   strip keeps its room. */
+@media (max-width: 1499px) {
+  .cr-gym-profile-name {
+    width: 10ch;
+  }
+
+  .cr-gym-profile-record {
+    width: 7ch;
   }
 }
 
@@ -387,22 +489,30 @@
    normal text size. Without a strip (today) the bar has room for the whole 12 letters. */
 @media (max-width: 900px) {
   .cr-gym-bar {
-    gap: var(--cr-space-2);
+    gap: 6px;
+  }
+
+  .cr-gym-tabs {
+    gap: 2px;
   }
 
   .cr-gym-chip {
-    gap: var(--cr-space-1);
-    padding-left: var(--cr-space-2);
-    padding-right: var(--cr-space-2);
+    gap: 2px;
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 8ch;
+    width: 6ch;
+  }
+
+  .cr-gym.has-tabs .cr-gym-status {
+    margin-left: 0;
   }
 
   .cr-gym-tab {
-    padding-left: 6px;
-    padding-right: 6px;
+    padding-left: 4px;
+    padding-right: 4px;
     font-size: var(--cr-step--1);
   }
 
@@ -414,6 +524,16 @@
     width: 7ch;
     padding-left: 4px;
     padding-right: 4px;
+  }
+
+  .cr-gym-wallet {
+    gap: var(--cr-space-1);
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+  }
+
+  .cr-gym-wallet-figure {
+    width: 6ch;
   }
 }
 
@@ -454,21 +574,62 @@
     padding-right: var(--cr-space-2);
   }
 
+  /* The cluster holds the wallet, the chip, Settings and the connection word in one row of 374 px, so the name gives up
+     room (5 letters; the full name is under the fighter) and the wallet shows its short word and a figure of 6. */
   .cr-gym-profile-name,
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 8ch;
+    width: 5ch;
     font-size: var(--cr-step-0);
   }
 
-  /* Larger text takes the room the other 3 letters would need (the full name is under the fighter). */
+  /* Larger text takes a little more of it (4 letters). */
   :root[data-text-size="larger"] .cr-gym-profile-name,
   :root[data-text-size="larger"] .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 5ch;
+    width: 4ch;
   }
 
   .cr-gym-profile-record {
-    width: 7ch;
-    padding: 1px 4px;
+    width: 6ch;
+    padding: 1px 3px;
+    letter-spacing: 0.04em;
+  }
+
+  .cr-gym-chip {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .cr-gym-wallet {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .cr-gym-wallet-figure {
+    font-size: var(--cr-step-0);
+  }
+
+  .cr-gym-status-kind {
+    gap: 4px;
+    letter-spacing: 0.04em;
+  }
+
+  /* Bigger text on a phone held upright: the wallet, the chip and Settings take the whole 374 px row, so the connection
+     word goes to a row of its own under them, and the bar is that much taller (every panel hangs from --cr-gym-bar). */
+  :root[data-text-size="large"] .cr-gym.has-tabs,
+  :root[data-text-size="larger"] .cr-gym.has-tabs {
+    --cr-gym-bar: 124px;
+  }
+
+  :root[data-text-size="large"] .cr-gym-cluster,
+  :root[data-text-size="larger"] .cr-gym-cluster {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  :root[data-text-size="large"] .cr-gym-status,
+  :root[data-text-size="larger"] .cr-gym-status {
+    flex: 1 0 100%;
+    padding-left: 2px;
   }
 
   .cr-gym-bar .cr-btn {

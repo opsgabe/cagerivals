@@ -528,3 +528,96 @@ describe('customize, what it must never do', () => {
     delete globalThis.innerHeight;
   });
 });
+
+describe('customize with a wallet: Locked cards (spec 4.5, 5.5)', () => {
+  // The roster can dress the three priced colours, so the shorts and gloves categories hold them.
+  const PRICED = { ...ROSTER, colors: { ...ROSTER.colors, Gold: '#d4a017', Green: '#1f8a3a', Purple: '#6b2fb3' } };
+
+  async function withWallet({ balance = 1250, ...rest } = {}) {
+    const made_ = await made({ roster: PRICED, ...rest });
+    const bought = [];
+    made_.customize.onBuy((item, node) => bought.push([item.id, node === card(item.id), item.price]));
+    made_.customize.setWallet({ on: true, balance });
+    made_.customize.setCategory('shorts');
+    return { ...made_, bought };
+  }
+
+  test('without a wallet the priced colours are not listed at all (D21)', async () => {
+    const { customize } = await made({ roster: PRICED });
+    customize.setCategory('shorts');
+    assert.deepEqual(allNodes().filter((n) => n.dataset?.item).map((n) => n.dataset.item), ['shorts-red', 'shorts-blue', 'shorts-black', 'shorts-white']);
+  });
+
+  test('with a wallet they are listed after the free ones, each Locked with its price in words', async () => {
+    await withWallet();
+    assert.deepEqual(allNodes().filter((n) => n.dataset?.item).map((n) => `${n.dataset.item}:${n.dataset.state}`), [
+      'shorts-red:equipped', 'shorts-blue:owned', 'shorts-black:owned', 'shorts-white:owned',
+      'shorts-gold:locked', 'shorts-green:locked', 'shorts-purple:locked',
+    ]);
+    assert.equal(wordOf('shorts-gold'), 'Costs 300 Cage Cash.');
+    look('shorts with a wallet', 'cr-cust-grid');
+  });
+
+  test('a short balance says how much more, in words', async () => {
+    await withWallet({ balance: 120 });
+    assert.equal(wordOf('shorts-gold'), 'Costs 300 Cage Cash. You need 180 more.');
+  });
+
+  test('a wallet that has not answered lists them with the price and no shortfall', async () => {
+    const { customize } = await withWallet();
+    customize.setWallet({ on: true, balance: null });
+    assert.equal(stateOf('shorts-gold'), 'locked');
+    assert.equal(wordOf('shorts-gold'), 'Costs 300 Cage Cash.');
+  });
+
+  test('a Locked card asks the page for the confirm and neither equips nor buys by itself', async () => {
+    const { calls, bought } = await withWallet();
+    card('shorts-gold').click();
+    await settle();
+    assert.deepEqual(bought, [['shorts-gold', true, 300]]);
+    assert.deepEqual(calls, []);
+    assert.equal(stateOf('shorts-gold'), 'locked');
+  });
+
+  test('hovering a Locked card previews it, so it can be seen before it is paid for', async () => {
+    const { events } = await withWallet();
+    fire(card('shorts-purple'), 'pointerenter', { pointerType: 'mouse' });
+    await sleep(120);
+    assert.deepEqual(events.at(-1), ['preview', { shorts: '#6b2fb3' }, 'Previewing: Purple shorts']);
+  });
+
+  test('touch: the first tap previews and the card reads Buy with the price; the second tap asks for the confirm', async () => {
+    globalThis.matchMedia = (query) => ({ matches: query === '(hover: none)' });
+    const { bought, customize } = await withWallet();
+    card('shorts-gold').click();
+    assert.equal(customize.previewId, 'shorts-gold');
+    assert.equal(wordOf('shorts-gold'), 'Buy, 300 Cage Cash');
+    assert.deepEqual(bought, []);
+    card('shorts-gold').click();
+    assert.deepEqual(bought, [['shorts-gold', true, 300]]);
+  });
+
+  test('a bought item is Owned, and the next press equips it', async () => {
+    const { customize, calls, inventory } = await withWallet();
+    customize.setInventory({ owned: [...inventory.current().owned, 'shorts-gold'], equipped: inventory.current().equipped });
+    assert.equal(stateOf('shorts-gold'), 'owned');
+    card('shorts-gold').click();
+    await settle();
+    assert.deepEqual(calls, [['equip', 'shorts', 'shorts-gold']]);
+  });
+
+  test('a fight loading locks the Locked cards too', async () => {
+    const { customize, bought } = await withWallet();
+    customize.setBusy(true);
+    card('shorts-gold').click();
+    assert.deepEqual(bought, []);
+  });
+
+  test('say() puts the service\'s words under the grid, and an empty text takes them away', async () => {
+    const { customize } = await withWallet();
+    customize.say('That item is not in the shop. Reload the page and try again.');
+    assert.equal(customize.message, 'That item is not in the shop. Reload the page and try again.');
+    customize.say('');
+    assert.equal(customize.message, '');
+  });
+});
