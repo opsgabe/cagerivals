@@ -12,8 +12,13 @@
 // The free items in src/services/catalog.js are owned from the start. What is stored is never trusted: an item id the
 // catalog does not have, or one the roster cannot dress a fighter in, is dropped on load, and an equipped item the player
 // no longer owns goes back to the free default for its slot, with one notice saying so. A file from another version is
-// not touched: this session runs in memory and leaves it as it is. There is no wallet yet, so a priced item cannot be
-// bought and `purchase` says so (the Shop brings the wallet).
+// not touched: this session runs in memory and leaves it as it is.
+//
+// A purchase (spec 5.5, 8.4) takes the price from the wallet and puts the item in `owned` as one step. The two live in two
+// files, so the order is chosen so that no state loses the player's cash without the item: the item is written first, then
+// the cash is taken, and when taking the cash fails the item is taken out again. Everything between the first write and
+// the end runs in one task with no await, so two presses of Buy cannot both pass the balance check. A request id that was
+// used before answers with the first balance and `repeated: true`, and charges nothing more, in this tab or another.
 
 import { fail, ok } from '../contract.js';
 import {
@@ -34,11 +39,12 @@ function wordsFor(id, slot) {
 
 /**
  * @param {object} options
- * @param {{ read(key: string): unknown, write(key: string, value: unknown): boolean }} options.store  the device store (src/services/fake/store.js)
+ * @param {{ read(key: string): unknown, write(key: string, value: unknown): boolean, writeOrKeep(key: string, value: unknown, previous: unknown): boolean }} options.store  the device store (src/services/fake/store.js)
  * @param {object} options.roster  the fight module's roster; only the items it can dress are offered
- * @returns {import('../contract.js').InventoryApi & { notices(): string[] }}
+ * @param {ReturnType<import('./wallet.js').createWallet>|null} [options.wallet]  what a purchase is paid from; without one nothing priced can be bought
+ * @returns {import('../contract.js').InventoryApi & { notices(): string[], sync(): void }}
  */
-export function createInventory({ store, roster }) {
+export function createInventory({ store, roster, wallet = null }) {
   const items = availableItems(roster);
   const byId = new Map(items.map((item) => [item.id, item]));
   const defaults = defaultEquipped(roster);
@@ -49,8 +55,8 @@ export function createInventory({ store, roster }) {
   const foreign = stored !== null && typeof stored === 'object' && stored.version !== VERSION;
   const messages = [];
 
-  function load() {
-    const file = !foreign && stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  function load(from = stored) {
+    const file = !foreign && from && typeof from === 'object' && !Array.isArray(from) ? from : {};
     const owned = new Set(free);
     for (const id of Array.isArray(file.owned) ? file.owned : []) if (byId.has(id)) owned.add(id);
     const equipped = {};
@@ -73,6 +79,26 @@ export function createInventory({ store, roster }) {
   let state = load();
   const subscribers = new Set();
   const snapshot = () => ({ revision: state.revision, owned: [...state.owned], equipped: { ...state.equipped } });
+  const fileOf = (s) => ({ version: VERSION, ...s });
+
+  // Another tab of this browser may have bought or equipped something since this one last looked. Only a newer file
+  // counts, and one that was refused here (held in memory) is never read back as news.
+  function sync() {
+    if (foreign) return;
+    const file = store.read(KEYS.inventory);
+    if (!file || typeof file !== 'object' || file.version !== VERSION || !Number.isInteger(file.revision) || file.revision <= state.revision) return;
+    state = load(file);
+    notify();
+  }
+
+  // Puts a new state on disk and in this tab as one step. A refused write changes nothing. `tell` false holds back the
+  // subscribers, for the first half of a purchase that is not yet paid for.
+  function commit(next, tell = true) {
+    if (!foreign && !store.writeOrKeep(KEYS.inventory, fileOf(next), fileOf(state))) return false;
+    state = next;
+    if (tell) notify();
+    return true;
+  }
 
   function notify() {
     for (const cb of [...subscribers]) {
@@ -103,6 +129,7 @@ export function createInventory({ store, roster }) {
     },
 
     async equip(slot, itemId) {
+      sync();
       const item = byId.get(itemId);
       if (!item) return fail('ITEM_NOT_FOUND');
       if (!SLOTS.includes(slot) || item.slot !== slot) return fail('WRONG_STATE');
@@ -111,20 +138,39 @@ export function createInventory({ store, roster }) {
       const next = { revision: state.revision + 1, owned: state.owned, equipped: { ...state.equipped, [slot]: itemId } };
       // One write holds the whole file, so there is never half of a change on disk. The player's choice is kept only when
       // the browser kept it; a refused write leaves everything as it was and says so.
-      if (!foreign && !store.write(KEYS.inventory, { version: VERSION, ...next })) return fail('STORAGE_UNAVAILABLE');
-      state = next;
-      notify();
+      if (!commit(next)) return fail('STORAGE_UNAVAILABLE');
       return ok();
     },
 
-    // Nothing here can be bought until the wallet exists (step 5): a free item is already owned, a priced one has no
-    // way to be paid for, and anything else is not in the catalog.
     async purchase(request) {
+      const requestId = request?.requestId;
+      if (typeof requestId !== 'string' || requestId === '') return fail('WRONG_STATE');
       const item = byId.get(request?.itemId);
       if (!item) return fail('ITEM_NOT_FOUND');
+      sync();
+      wallet?.sync();
+      // A request id that was used before is the same purchase again: the first answer, and nothing more charged.
+      const first = wallet?.answerFor(requestId) ?? null;
+      if (first) return ok({ item: { ...item }, balanceAfter: first.balanceAfter, repeated: true });
       if (state.owned.includes(item.id)) return fail('ALREADY_OWNED');
-      return fail('UNSUPPORTED');
+      // A free item is always owned, so a price of 0 never gets here; without a wallet a priced one cannot be paid for.
+      if (!wallet || isFree(item)) return fail('UNSUPPORTED');
+      if (wallet.current().balance < item.price) return fail('INSUFFICIENT_FUNDS');
+      const before = state;
+      const next = { revision: state.revision + 1, owned: [...state.owned, item.id], equipped: state.equipped };
+      if (!commit(next, false)) return fail('STORAGE_UNAVAILABLE');
+      const charged = wallet.charge({ requestId, amount: item.price, itemId: item.id });
+      if (!charged.ok) {
+        // The cash was not taken, so the item goes back: nothing is owned that was not paid for, and nobody was told.
+        commit({ revision: state.revision + 1, owned: before.owned, equipped: before.equipped }, false);
+        return charged;
+      }
+      notify();
+      return ok({ item: { ...item }, balanceAfter: charged.value.balance, repeated: false });
     },
+
+    /** Reads what another tab of this browser wrote (the page calls it on a storage event). */
+    sync,
 
     notices() {
       return messages.splice(0, messages.length);

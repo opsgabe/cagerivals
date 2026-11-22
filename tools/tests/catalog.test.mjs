@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { installNodeEnv } from '../strike-harness/node-env.mjs';
 import { checkFighter } from '../../src/services/contract.js';
 import {
-  CATALOG, SLOTS, availableItems, defaultEquipped, isFree, itemById, itemsBySlot,
+  CATALOG, PRICES, REWARDS, SLOTS, availableItems, defaultEquipped, isFree, itemById, itemsBySlot, pricedItems,
 } from '../../src/services/catalog.js';
 import { ROSTER as TEST_ROSTER } from './fake-env.mjs';
 
@@ -45,12 +45,32 @@ describe('the catalog list', () => {
     assert.throws(() => { CATALOG.push({}); });
   });
 
-  test('step 3 holds the free set only: five skins and four colours of shorts and gloves, all price 0', () => {
-    assert.equal(CATALOG.length, 5 + 4 + 4);
-    assert.ok(CATALOG.every(isFree));
+  test('the free set is five skins and four colours of shorts and gloves; three priced colours of shorts and gloves come on top', () => {
+    const free = CATALOG.filter(isFree);
+    assert.equal(free.length, 5 + 4 + 4);
+    assert.equal(CATALOG.length, 13 + 6);
     assert.deepEqual(itemsBySlot('skin').map((item) => item.label), ['Light', 'Tan', 'Olive', 'Brown', 'Dark']);
-    assert.deepEqual(itemsBySlot('shorts').map((item) => item.label), ['Red', 'Blue', 'Black', 'White']);
-    assert.deepEqual(itemsBySlot('gloves').map((item) => item.label), ['Red', 'Blue', 'Black', 'White']);
+    assert.deepEqual(itemsBySlot('shorts').map((item) => item.label), ['Red', 'Blue', 'Black', 'White', 'Gold', 'Green', 'Purple']);
+    assert.deepEqual(itemsBySlot('gloves').map((item) => item.label), ['Red', 'Blue', 'Black', 'White', 'Gold', 'Green', 'Purple']);
+  });
+
+  test('shorts cost 300 Cage Cash and gloves 250, skins cost nothing (placeholders, Q10)', () => {
+    assert.deepEqual({ ...PRICES }, { shorts: 300, gloves: 250 });
+    assert.deepEqual(pricedItems().map((item) => [item.id, item.price]), [
+      ['shorts-gold', 300], ['shorts-green', 300], ['shorts-purple', 300],
+      ['gloves-gold', 250], ['gloves-green', 250], ['gloves-purple', 250],
+    ]);
+    assert.ok(itemsBySlot('skin').every(isFree));
+  });
+
+  test('no item rotates, expires or is random: the same list every time, and every price is fixed data', () => {
+    for (const item of CATALOG) {
+      assert.deepEqual(Object.keys(item).sort(), ['id', 'label', 'price', 'slot', 'value'], item.id);
+    }
+  });
+
+  test('a fight pays less than the cheapest item, so a first purchase takes more than one fight', () => {
+    assert.ok(Math.max(...Object.values(REWARDS)) < Math.min(...pricedItems().map((item) => item.price)));
   });
 });
 
@@ -91,7 +111,8 @@ describe('the catalog against the real roster', () => {
 describe('lookups', () => {
   test('itemById finds an item and answers null for anything else', () => {
     assert.equal(itemById('shorts-blue').value, '#1d4fd6');
-    assert.equal(itemById('shorts-gold'), null);
+    assert.equal(itemById('shorts-gold').price, 300);
+    assert.equal(itemById('shorts-pink'), null);
     assert.equal(itemById(undefined), null);
     assert.equal(itemById('__proto__'), null);
   });

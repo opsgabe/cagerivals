@@ -39,6 +39,7 @@ import {
 import { KEYS, createStore } from './store.js';
 import { createIdentity, makeId } from './identity.js';
 import { createInventory } from './inventory.js';
+import { createWallet } from './wallet.js';
 import { createParty } from './party.js';
 import { createPresence } from './presence.js';
 import { createSocial, personIdOf } from './social.js';
@@ -81,7 +82,8 @@ export function createFakeService({
   const local = createStore(storage);
   const tab = createStore(session);
   const identity = createIdentity({ local, session: tab, random });
-  const inventory = createInventory({ store: local, roster });
+  const wallet = createWallet({ store: local, now });
+  const inventory = createInventory({ store: local, roster, wallet });
   const myId = () => identity.get().id;
   const ctx = () => ({ now: now(), roster, makeId: (prefix) => makeId(random, prefix) });
 
@@ -641,6 +643,9 @@ export function createFakeService({
   const onVisibility = () => presence.publish();
   pageEvents?.addEventListener?.('pagehide', onPageHide);
   pageEvents?.addEventListener?.('visibilitychange', onVisibility);
+  // Another tab of this browser bought something or was paid: this one reads it, so a stale tab never writes over it.
+  const onStorage = () => { wallet.sync(); inventory.sync(); };
+  pageEvents?.addEventListener?.('storage', onStorage);
 
   Promise.resolve().then(() => {
     if (!disposed && !room && !joiningCode) return resume();
@@ -650,7 +655,7 @@ export function createFakeService({
   return {
     kind: 'local',
     capabilities: {
-      practiceGuest: true, quickMatch: false, inventory: true, social: 'local', party: true,
+      practiceGuest: true, quickMatch: false, inventory: true, wallet: true, social: 'local', party: true,
     },
     identity: {
       get: () => ({ ...identity.get() }),
@@ -697,6 +702,10 @@ export function createFakeService({
       addPracticeGuest: () => command('addPracticeGuest'),
     },
     inventory,
+    // The page gets the contract's four calls only; the charge half stays with the inventory.
+    wallet: {
+      current: wallet.current, subscribe: wallet.subscribe, earn: wallet.earn, history: wallet.history,
+    },
     social,
     party,
     history: {
@@ -723,6 +732,7 @@ export function createFakeService({
       subscribers.clear();
       pageEvents?.removeEventListener?.('pagehide', onPageHide);
       pageEvents?.removeEventListener?.('visibilitychange', onVisibility);
+      pageEvents?.removeEventListener?.('storage', onStorage);
       party.dispose();
       social.dispose();
       presence.dispose();

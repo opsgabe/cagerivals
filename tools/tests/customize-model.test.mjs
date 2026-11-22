@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { installFakeDom } from './fake-dom.mjs';
 import { ROSTER } from './fake-env.mjs';
-import { CATALOG } from '../../src/services/catalog.js';
+import { CATALOG, isFree } from '../../src/services/catalog.js';
 
 let model;
 before(async () => {
@@ -15,9 +15,11 @@ before(async () => {
   model = await import('../../src/ui/customize-model.js');
 });
 
-const OWNED = CATALOG.map((item) => item.id);
+// What a new player owns: the free items. The priced ones are in `ALL`, for the cases that have a wallet.
+const OWNED = CATALOG.filter(isFree).map((item) => item.id);
 const INVENTORY = { owned: OWNED, equipped: { skin: 'skin-tan', shorts: 'shorts-red', gloves: 'gloves-black' } };
-const ITEMS = CATALOG.map((item) => ({ ...item }));
+const ITEMS = CATALOG.filter(isFree).map((item) => ({ ...item }));
+const ALL = CATALOG.map((item) => ({ ...item }));
 const GOLD = {
   id: 'shorts-gold', slot: 'shorts', label: 'Gold', price: 300, value: '#d4a017',
 };
@@ -99,6 +101,27 @@ describe('cardsFor', () => {
   test('an item the player does not own is not listed without a wallet (D21)', () => {
     const list = model.cardsFor({ slot: 'shorts', items: [...ITEMS, GOLD], inventory: INVENTORY });
     assert.equal(ids(list).includes('shorts-gold'), false);
+  });
+
+  test('with a wallet every priced item is listed after the free ones, Locked until bought, and a bought one is Owned', () => {
+    const list = model.cardsFor({ slot: 'shorts', items: ALL, inventory: INVENTORY, balance: 1000 });
+    assert.deepEqual(list.map((c) => [c.id, c.state]), [
+      ['shorts-red', 'equipped'], ['shorts-blue', 'owned'], ['shorts-black', 'owned'], ['shorts-white', 'owned'],
+      ['shorts-gold', 'locked'], ['shorts-green', 'locked'], ['shorts-purple', 'locked'],
+    ]);
+    const bought = model.cardsFor({ slot: 'shorts', items: ALL, inventory: { ...INVENTORY, owned: [...OWNED, 'shorts-gold'] }, balance: 700 });
+    assert.equal(bought.find((c) => c.id === 'shorts-gold').state, 'owned');
+    assert.equal(bought.find((c) => c.id === 'shorts-gold').text, 'Owned');
+  });
+
+  test('a wallet that has not answered lists the priced items as Locked with the price and no shortfall, never a wrong one', () => {
+    for (const balance of [null, undefined, NaN, -1]) {
+      const list = model.cardsFor({ slot: 'gloves', items: ALL, inventory: INVENTORY, balance, wallet: true });
+      const gold = list.find((c) => c.id === 'gloves-gold');
+      assert.equal(gold.state, 'locked');
+      assert.equal(gold.text, 'Costs 250 Cage Cash.');
+    }
+    assert.equal(model.cardsFor({ slot: 'gloves', items: ALL, inventory: INVENTORY, balance: null }).some((c) => c.state === 'locked'), false, 'and with no wallet at all they are not listed');
   });
 
   test('with a wallet a priced item is Locked and says its price in words, and how much more is needed (7.5)', () => {

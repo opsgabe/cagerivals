@@ -7,7 +7,8 @@
 //
 // Hair is not a category (spec D7, Q2): the fight takes hair from its default fighter, so a hair card would change
 // nothing in the fight. Priced items are listed only when the service has a wallet (spec D21), so there is never a Locked
-// card without a way to unlock it.
+// card without a way to unlock it. Locked cards say what they cost and, when the balance is known and short, how much
+// more is needed (spec 7.5).
 
 import { SLOTS } from '../services/catalog.js';
 import { bodyOptions } from './look.js';
@@ -63,22 +64,25 @@ export function categoriesFor({
  * @param {{ owned: string[], equipped: Record<string, string> }} parts.inventory
  * @param {{ slot: string, itemId: string }|null} [parts.pending]  an equip that has been asked for and not answered
  * @param {string|null} [parts.previewId]  the item shown on the fighter by a hover or focus
- * @param {number|null} [parts.balance]  Cage Cash, or null when there is no wallet
+ * @param {number|null} [parts.balance]  Cage Cash now, or null when it is not known (no wallet, or one that has not answered)
+ * @param {boolean} [parts.wallet]  the service has a wallet, so priced items are listed as Locked. Defaults to whether the
+ *   balance is known; a wallet that has not answered yet lists them without saying how much more is needed
  * @returns {{ id: string, slot: string, label: string, value: string, price: number, state: 'equipped'|'owned'|'locked',
  *   previewing: boolean, busy: boolean, text: string }[]}
  */
 export function cardsFor({
-  slot, items, inventory, pending = null, previewId = null, balance = null,
+  slot, items, inventory, pending = null, previewId = null, balance = null, wallet = undefined,
 }) {
-  const wallet = balance !== null && balance !== undefined;
+  const known = Number.isInteger(balance) && balance >= 0;
+  const listsPriced = wallet ?? known;
   const owned = new Set(inventory?.owned ?? []);
   const worn = pending && pending.slot === slot ? pending.itemId : inventory?.equipped?.[slot];
   return items
-    .filter((item) => item.slot === slot && (owned.has(item.id) || wallet))
+    .filter((item) => item.slot === slot && (owned.has(item.id) || listsPriced))
     .map((item) => {
       const state = item.id === worn ? 'equipped' : owned.has(item.id) ? 'owned' : 'locked';
       let text = state === 'equipped' ? 'Equipped' : state === 'owned' ? 'Owned' : `Costs ${item.price} Cage Cash.`;
-      if (state === 'locked' && balance < item.price) text += ` You need ${item.price - balance} more.`;
+      if (state === 'locked' && known && balance < item.price) text += ` You need ${item.price - balance} more.`;
       return {
         id: item.id,
         slot: item.slot,
