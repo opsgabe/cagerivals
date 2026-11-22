@@ -108,6 +108,13 @@ describe('friend actions (spec 4.4)', () => {
     assert.deepEqual(friendAction(friend('mara', 'match'), solo), { invite: 'none', reason: 'In a match', join: false, inParty: false });
   });
 
+  test('a friend who already has an invite waiting says so in place of Invite, and the partner still wins', () => {
+    const waiting = partyOf([member('kai', 0)], { invites: [{ id: 'iv-1', partyId: 'pt-1', person: { id: 'mara', displayName: 'Mara' }, expiresAt: 9 }] });
+    assert.deepEqual(friendAction(friend('mara', 'online'), { party: waiting, selfId: 'kai' }), { invite: 'none', reason: 'Invited, waiting', join: false, inParty: false });
+    assert.equal(friendAction(friend('rook', 'online'), { party: waiting, selfId: 'kai' }).invite, 'button', 'someone else can still be invited (it takes the first back)');
+    assert.equal(friendAction(friend('mara', 'offline'), { party: waiting, selfId: 'kai' }).reason, 'Invited, waiting');
+  });
+
   test('Join only when the friend has somewhere to join, whatever their presence', () => {
     const joinable = { kind: 'room', code: 'ABC234' };
     assert.equal(friendAction(friend('sam', 'lobby', { joinable }), solo).join, true);

@@ -119,12 +119,23 @@ export function fitOffset(pose, width, height, rect, fighterHeight = REFERENCE_H
  * A full-body pose pulled back, when it has to be, so the fighter is no taller than `share` of the free rectangle: a
  * phone held upright has a tall, narrow picture and little room between the top bar and the rail. Close-ups and poses
  * that already fit come back as they are.
+ *
+ * `span` is how wide, in metres at the pose's own scale, what must be in the picture is (0 for one fighter, whose width
+ * never decides: he is far narrower than he is tall). Two fighters side by side are about 2.5 m across, and a free area
+ * with a panel at the side can be narrower than that at the distance that fits their height, so the pose goes back
+ * until the span fits the free width as well. Whichever of the two needs more distance wins.
  */
-export function fitPose(pose, height, rect, share = 0.92) {
+export function fitPose(pose, height, rect, share = 0.92, span = 0) {
   if (!pose.full) return pose;
   const available = Math.max(1, rect.bottom - rect.top) * share;
   const shown = (REFERENCE_HEIGHT / (2 * pose.distance * TAN)) * height; // the fighter's height in pixels
-  return shown > available ? { ...pose, distance: pose.distance * (shown / available) } : pose;
+  let distance = shown > available ? pose.distance * (shown / available) : pose.distance;
+  if (span > 0) {
+    const room = Math.max(1, rect.right - rect.left) * share;
+    // px per metre is height / (2 d TAN), so the span is span * height / (2 d TAN) wide: that must be at most `room`.
+    distance = Math.max(distance, (span * height) / (2 * TAN * room));
+  }
+  return distance === pose.distance ? pose : { ...pose, distance };
 }
 
 /** Lens and view offset for a canvas of `width` x `height`: the gym's field of view, and the picture slid by `offset`. */

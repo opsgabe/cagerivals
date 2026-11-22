@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { createGymRoom, GYM_LIGHTING } from '../arena/gym/gym-room.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
-  GYM_FOV, MOVE_SECONDS, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
+  GYM_FOV, MOVE_SECONDS, REFERENCE_HEIGHT, applyLens, createPoseTrack, fitOffset, fitPose, freeRect, placeGymCamera,
 } from '../arena/gym/gym-camera.js';
 import { easeInOut } from './walkout-camera.js';
 import { CLIPS, PARTNER_DELAY } from '../arena/gym/idle-plan.js';
@@ -33,6 +33,7 @@ const BACKDROP = 0x0f1013;
 const PARTY_POSES = ['gym', 'social'];
 const PARTNER_X = 0.9;
 const PARTNER_TURN = (15 * Math.PI) / 180;
+const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, added to the space between the two
 
 /**
  * @typedef {'loading'|'slow'|'ready'|'failed'|'lost'} FighterState
@@ -71,6 +72,7 @@ export function createGymStage({
   let wantedPose = 'gym'; // the pose the page asked for; the camera moves there once the gym is drawing
   let framesDrawn = 0; // since the gym became active; the statistics line is written on the second
   let partnerLook = null; // the partner's look, already checked; null when there is no party or the look is not allowed
+  let reportedPartner = false; // the line with two fighters in it has been written for this partner
   let apart = 0; // 0 when the player stands in the middle, 1 when the two stand side by side: a move that takes MOVE_SECONDS
 
   const setFighterState = (state) => {
@@ -304,7 +306,10 @@ export function createGymStage({
     const [width, height] = canvasSize;
     const fighterHeight = current.fighter.bounds().top;
     const free = shownRect(now);
-    const pose = fitPose(track.at(now), height, free);
+    // Two fighters side by side must both be in the free width: about 2.5 m across at the pose's own scale.
+    const scale = fighterHeight / REFERENCE_HEIGHT;
+    const span = apart > 0 ? (2 * PARTNER_X * easeInOut(Math.min(1, apart)) + PARTY_WIDTH) / scale : 0;
+    const pose = fitPose(track.at(now), height, free, 0.92, span);
     placeGymCamera(camera, pose, now, { reduced: reducedMotion(), fighterHeight });
     applyLens(camera, width, height, fitOffset(pose, width, height, free, fighterHeight));
     camera.updateMatrixWorld(true);
@@ -312,7 +317,7 @@ export function createGymStage({
 
   // One line of scene statistics in the console, in the form the arena writes: what a frame of the gym costs (6.5). It
   // draws once more with the counters kept, because the glow's passes would otherwise reset them.
-  function report() {
+  function report(label = '') {
     const info = renderer.info;
     info.autoReset = false;
     info.reset();
@@ -321,7 +326,7 @@ export function createGymStage({
     const { geometries, textures } = info.memory;
     info.autoReset = true;
     console.info(
-      `[gym] drawCalls=${calls} triangles=${triangles} geometries=${geometries} textures=${textures} programs=${info.programs.length} `
+      `[gym]${label} drawCalls=${calls} triangles=${triangles} geometries=${geometries} textures=${textures} programs=${info.programs.length} `
       + `lights=${current.room.lightCount} shadows=${current.room.shadows} quality=${tier.label}`,
     );
   }
@@ -430,6 +435,12 @@ export function createGymStage({
       place(seconds);
       if (canvasSize[0] !== (canvas.clientWidth || canvasSize[0]) || canvasSize[1] !== (canvas.clientHeight || canvasSize[1])) relayout();
       if (++framesDrawn === 2) report();
+      // Once for each partner, the cost of a frame with two fighters in the picture (spec 6.5).
+      if (apart >= 1 && !reportedPartner && current.partner?.built) {
+        reportedPartner = true;
+        report(' (two fighters)');
+      }
+      if (!current.partner) reportedPartner = false;
     },
 
     /** The Taunt button: true when a taunt started. */

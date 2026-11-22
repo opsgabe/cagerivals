@@ -184,6 +184,26 @@ describe('fit: head and feet inside the part of the screen no bar covers', () =>
     assert.ok(head + offset.y >= rect.top && feet + offset.y <= rect.bottom);
   });
 
+  test('a span: two fighters side by side go back until both are in the free width, and one fighter never does', () => {
+    // 1366x768 on the Social tab: the free width is what the rail and a 560 px panel leave, about 470 px.
+    const rect = cam.freeRect(1366, 768, { top: 48, bottom: 56 + 72, left: 312, right: 592 });
+    const alone = cam.fitPose(cam.POSES.social, 768, rect);
+    assert.equal(alone, cam.POSES.social, 'one fighter fits at the pose as it is');
+    const span = 2 * 0.9 + 0.8; // between the two, plus a fighter's width
+    const two = cam.fitPose(cam.POSES.social, 768, rect, 0.92, span);
+    assert.ok(two.distance > alone.distance, `pulled back: ${two.distance}`);
+    // What was asked: the span, in pixels at that distance, is at most the share of the free width.
+    const px = (span * 768) / (2 * Math.tan((cam.GYM_FOV * Math.PI) / 360) * two.distance);
+    assert.ok(px <= (rect.right - rect.left) * 0.92 + 1e-6, `${px} fits ${(rect.right - rect.left) * 0.92}`);
+    assert.ok(px > (rect.right - rect.left) * 0.92 - 1, 'and not further back than it needs');
+    // A wide free area needs nothing: the height rule already put the pose far enough back.
+    const wide = cam.freeRect(1920, 1080, { top: 56, bottom: 128 });
+    assert.equal(cam.fitPose(cam.POSES.gym, 1080, wide, 0.92, span), cam.POSES.gym);
+    // Close-ups ignore a span, and a span of zero is the old rule.
+    assert.equal(cam.fitPose(cam.POSES.skin, 768, rect, 0.92, span), cam.POSES.skin);
+    assert.equal(cam.fitPose(cam.POSES.social, 768, rect, 0.92, 0), cam.POSES.social);
+  });
+
   test('close-ups are never pulled back', () => {
     const rect = cam.freeRect(390, 844, { top: 44, bottom: 300 });
     assert.equal(cam.fitPose(cam.POSES.skin, 844, rect), cam.POSES.skin);

@@ -120,6 +120,8 @@ export function friendAction(friend, { party = null, selfId = '' } = {}) {
   const inParty = Boolean(party?.members?.some((m) => m.person.id === friend.id));
   const join = Boolean(friend.joinable) && !inParty;
   if (inParty) return { invite: 'none', reason: 'In your party', join: false, inParty: true };
+  // An invite already waiting: the row says so, and asking again would only be the same invite.
+  if (party?.invites?.some((i) => i.person.id === friend.id)) return { invite: 'none', reason: 'Invited, waiting', join, inParty };
   if (friend.presence === 'offline') return { invite: 'none', reason: 'Offline', join, inParty };
   if (friend.presence === 'match') return { invite: 'none', reason: 'In a match', join, inParty };
   if (party && party.members.length >= 2) return { invite: 'disabled', reason: 'Party is full.', join, inParty };

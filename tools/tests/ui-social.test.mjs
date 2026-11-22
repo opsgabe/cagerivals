@@ -205,6 +205,17 @@ describe('a friend row', () => {
     assert.equal(visible(one(rows[4], 'cr-soc-reason-text-inline')), false, 'Offline is not said twice');
   });
 
+  test('a friend with an invite waiting has no Invite button and says "Invited, waiting"', () => {
+    const { social } = built();
+    social.setSocial(snapshot({ friends: [friend('mara', 'online')] }));
+    social.setParty({
+      party: party([member('kai', 0)], { invites: [{ id: 'iv-1', partyId: 'pt-1', person: { id: 'mara', displayName: 'Mara' }, expiresAt: 9 }] }), incoming: [],
+    });
+    const row = byClass(social.views.panel.element, 'cr-soc-friend')[0];
+    assert.equal(visible(one(row, 'cr-soc-invite')), false);
+    assert.equal(one(row, 'cr-soc-reason-text-inline').textContent, 'Invited, waiting');
+  });
+
   test('a full party disables Invite and says why in text, and the partner is marked', () => {
     const { social } = built();
     social.setSocial(snapshot({ friends: [friend('mara', 'online'), friend('rook', 'online')] }));
@@ -365,6 +376,25 @@ describe('the add field', () => {
     assert.equal(view.input.value, '');
     assert.equal(one(view.element, 'cr-soc-line-note').textContent, 'Request sent to Mara Vale.');
     assert.equal(one(view.element, 'cr-soc-line-error').textContent, '');
+  });
+
+  test('the "Request sent" note goes by itself after a few seconds', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { social, a } = built();
+      a.answers.add = { ok: true, value: { request: { person: { id: 'mara vale', displayName: 'Mara Vale' } } } };
+      social.setSocial(snapshot());
+      submit(social, 'Mara Vale');
+      await tick();
+      const note = one(social.views.panel.element, 'cr-soc-line-note');
+      assert.equal(note.textContent, 'Request sent to Mara Vale.');
+      mock.timers.tick(5900);
+      assert.equal(note.textContent, 'Request sent to Mara Vale.');
+      mock.timers.tick(200);
+      assert.equal(note.textContent, '');
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   test('when she had already asked, the answer is that you are friends', async () => {
@@ -884,9 +914,12 @@ describe('the party slots', () => {
     ui.set({ party: party([member('kai', 0)], { invites: [{ id: 'iv-1', partyId: 'pt-1', person: { id: 'mara vale', displayName: 'Mara Vale' }, expiresAt: 5 }] }) });
     const invited = one(ui.element, 'cr-party-invited');
     assert.equal(visible(invited), true);
+    assert.equal(invited.tagName, 'button', 'the whole chip is the button, a 44 px target');
     assert.equal(one(invited, 'cr-party-name').textContent, 'Invited Mara Vale');
+    assert.equal(one(invited, 'cr-party-state').textContent, 'Cancel', 'what pressing it does is in words');
+    assert.equal(invited.getAttribute('aria-label'), 'Invited Mara Vale, waiting. Cancel the invite.');
     assert.equal(visible(one(ui.element, 'cr-party-empty')), false);
-    click(one(invited, 'cr-party-cancel'));
+    click(invited);
     await tick();
     assert.deepEqual(a.calls.at(-1), ['cancelInvite', 'iv-1']);
   });
@@ -961,9 +994,11 @@ describe('the party slots', () => {
   test('the host started a room: the guest\'s slot says so and has Join, which joins; the failure stays in words', async () => {
     const { ui, a } = partyBuilt();
     ui.set({ self: { id: 'kai', displayName: 'Kai' }, party: party([member('rook ames', 0), member('kai', 1)], { roomCode: 'ABC234', status: 'room' }) });
-    const partner = one(ui.element, 'cr-party-member');
-    assert.equal(one(partner, 'cr-party-name').textContent, 'Rook Ames started a room');
-    const join = one(partner, 'cr-party-join');
+    assert.equal(visible(one(ui.element, 'cr-party-member')), false, 'the plain chip gives way to the Join chip');
+    const join = one(ui.element, 'cr-party-room');
+    assert.equal(join.tagName, 'button', 'the whole chip is Join');
+    assert.equal(one(join, 'cr-party-name').textContent, 'Rook Ames started a room');
+    assert.equal(one(join, 'cr-party-state').textContent, 'Join');
     assert.equal(visible(join), true);
     a.answers.joinRoom = fail('ROOM_FULL');
     click(join);

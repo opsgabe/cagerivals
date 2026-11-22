@@ -180,7 +180,7 @@
 .cr-soc-close {
   flex: none;
   gap: var(--cr-space-1);
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: var(--cr-space-3);
 }
 
@@ -294,7 +294,7 @@
 }
 
 .cr-soc-disclosure {
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: var(--cr-space-3);
   gap: var(--cr-space-2);
   justify-content: flex-start;
@@ -419,12 +419,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--cr-space-1) var(--cr-space-2);
+  gap: var(--cr-space-2);
   min-width: 0;
 }
 
 .cr-soc-actions .cr-btn {
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: var(--cr-space-2);
   font-size: var(--cr-step--1);
   letter-spacing: 0.04em;
@@ -512,7 +512,7 @@
 
 @media (min-width: 901px) {
   .cr-soc-view-tab .cr-soc-row {
-    grid-template-columns: minmax(120px, 0.45fr) minmax(0, 2fr);
+    grid-template-columns: minmax(170px, auto) minmax(0, 1fr);
     align-items: center;
   }
 
@@ -586,8 +586,12 @@
 
 .cr-party-slot .cr-party-name {
   max-width: 100%;
+  font-family: var(--cr-font-text);
   font-size: var(--cr-step-0);
+  font-weight: 600;
+  letter-spacing: 0;
   line-height: 1.2;
+  text-transform: none;
 }
 
 .cr-party-state {
@@ -642,26 +646,20 @@
   gap: 2px;
 }
 
-.cr-party-cancel,
-.cr-party-join {
-  min-height: 28px;
-  padding: 0 var(--cr-space-2);
-  font-size: var(--cr-step--1);
+.cr-party-invited,
+.cr-party-room {
+  border-style: dashed;
+  border-color: var(--cr-line-strong);
 }
 
-.cr-party-invited .cr-party-state {
-  display: none;
+.cr-party-invited .cr-party-state,
+.cr-party-room .cr-party-state {
+  color: var(--cr-gold);
+  font-weight: 700;
 }
 
-.cr-party-invited {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--cr-space-2);
-}
-
-.cr-party-invited .cr-party-name {
-  flex: 1 1 100%;
+.cr-party-room {
+  border-color: var(--cr-gold);
 }
 
 /* The invite picker and the party menu open upward from their button. */
@@ -729,8 +727,8 @@
 }
 
 .cr-party-more {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 var(--cr-space-2);
   background: var(--cr-gym-backing);
   letter-spacing: 0.1em;
@@ -793,7 +791,7 @@
 }
 
 .cr-party-invite .cr-btn {
-  min-height: 32px;
+  min-height: 44px;
   padding-inline: var(--cr-space-3);
 }
 
@@ -871,7 +869,7 @@
 }
 
 .cr-party-row-actions .cr-btn {
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .cr-party-row-actions .cr-btn[hidden] {
@@ -912,7 +910,6 @@
   .cr-soc-close {
     grid-column: 3;
     grid-row: 1;
-    min-height: 32px;
   }
 
   .cr-soc-hint {
@@ -953,16 +950,6 @@
   .cr-party-slot .cr-party-name,
   .cr-party-state {
     font-size: var(--cr-step--1);
-  }
-
-  .cr-party-cancel,
-  .cr-party-join {
-    min-height: 22px;
-    font-size: 12px;
-  }
-
-  .cr-party-row-actions .cr-btn {
-    min-height: 32px;
   }
 
   .cr-soc-panel,

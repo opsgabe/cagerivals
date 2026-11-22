@@ -121,16 +121,22 @@ export function createGymParty({ actions, ask }) {
 
     // Slot 2.
     const empty = button('cr-party-slot cr-party-empty', '');
-    const invited = el('div', 'cr-party-slot cr-party-invited');
+    // A whole chip is the button (a 44 px target): "Invited Rook" and the word Cancel, which takes the invite back.
+    const invited = button('cr-party-slot cr-party-invited cr-party-cancel', '');
     const invitedName = nameNode('');
-    const invitedState = el('span', 'cr-party-state', 'waiting...');
-    const cancel = labelled('cr-party-cancel', 'Cancel', 'Cancelling...');
-    invited.append(invitedName, invitedState, cancel);
+    const invitedState = el('span', 'cr-party-state', 'Cancel');
+    invited.append(invitedName, invitedState);
+    const cancel = invited;
+    // The partner. When his room is open the whole chip is the Join button.
     const member = el('div', 'cr-party-slot cr-party-member');
     const memberName = nameNode('');
     const memberState = el('span', 'cr-party-state');
-    const join = labelled('cr-party-join', 'Join', 'Joining...');
-    member.append(memberName, memberState, join);
+    member.append(memberName, memberState);
+    const roomJoin = button('cr-party-slot cr-party-room cr-party-join', '');
+    const roomName = nameNode('');
+    const roomState = el('span', 'cr-party-state', 'Join');
+    roomJoin.append(roomName, roomState);
+    const join = roomJoin;
 
     // The picker under "[+ Invite]": the friends who can be invited now, or why nobody can.
     const picker = el('div', 'cr-party-picker');
@@ -141,7 +147,7 @@ export function createGymParty({ actions, ask }) {
     const pickerNone = el('p', 'cr-party-picker-none', NOBODY_ONLINE);
     picker.append(pickerList, pickerNone);
     const slot2 = el('div', 'cr-party-slot2');
-    slot2.append(empty, invited, member, picker);
+    slot2.append(empty, invited, member, roomJoin, picker);
 
     // Party actions: the four emotes, Kick and Leave. Only while there is a partner.
     const more = button('cr-party-more', '...');
@@ -374,7 +380,9 @@ export function createGymParty({ actions, ask }) {
       setAttr(youToggle, 'aria-label', `${you1}, ${slot1.readyWord}. ${slot1.ready ? 'Press to get ready no more.' : 'Press to get ready.'}`);
       setHidden(empty, two.kind !== 'empty');
       setHidden(invited, two.kind !== 'invited');
-      setHidden(member, two.kind !== 'member');
+      const room = two.kind === 'member' ? model.roomLine : null;
+      setHidden(member, two.kind !== 'member' || Boolean(room));
+      setHidden(roomJoin, !room);
       if (two.kind === 'empty') {
         setText(empty, two.label);
         empty.dataset.label = two.label;
@@ -385,16 +393,16 @@ export function createGymParty({ actions, ask }) {
       }
       if (two.kind === 'invited') {
         setText(invitedName, `Invited ${two.name}`);
-        setAttr(cancel, 'aria-label', `Cancel the invite to ${two.name}`);
+        setAttr(cancel, 'aria-label', `Invited ${two.name}, waiting. Cancel the invite.`);
       }
       if (two.kind === 'member') {
-        const room = model.roomLine;
-        setText(memberName, room ? room.text : two.name);
-        setText(memberState, room ? '' : `${two.presence}, ${two.readyWord.toLowerCase()}`);
-        setHidden(join, !room);
-        setAttr(member, 'aria-label', room ? `${room.text}. Join the room.` : null);
-        member.classList.toggle('has-note', two.note !== '' && !room);
-        if (two.note && !room) setText(memberState, `${two.presence}, ${two.readyWord.toLowerCase()}. Look not loaded.`);
+        setText(memberName, two.name);
+        setText(memberState, `${two.presence}, ${two.readyWord.toLowerCase()}${two.note ? '. Look not loaded.' : ''}`);
+        member.classList.toggle('has-note', two.note !== '');
+        if (room) {
+          setText(roomName, room.text);
+          setAttr(roomJoin, 'aria-label', `${room.text}. Join the room.`);
+        }
       }
       // The actions menu is there only while there is a partner.
       setHidden(actionBox, !model.canLeave);

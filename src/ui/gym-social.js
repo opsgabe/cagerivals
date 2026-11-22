@@ -28,6 +28,7 @@ import {
 } from './social-model.js';
 
 let count = 0;
+const NOTE_MS = 6000; // how long "Request sent to Mara Vale." stays under the field
 
 // Puts `nodes` in `parent` in order, touching the DOM only when the list really changed: moving a focused button out of
 // its parent and back would take its focus with it.
@@ -232,6 +233,7 @@ function createFriendsView({
   });
 
   let pause = 0;
+  let noteTimer = 0;
   const fieldError = (text) => {
     setText(problem, text);
     setAttr(input, 'aria-invalid', text ? 'true' : null);
@@ -256,6 +258,10 @@ function createFriendsView({
       input.value = '';
       const friend = result.value?.friend;
       setText(note, friend ? `You and ${friend.displayName} are friends.` : `Request sent to ${result.value?.request?.person?.displayName ?? checked.name}.`);
+      // News for a few seconds, not a fact that stays: the list below says who is a friend.
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => setText(note, ''), NOTE_MS);
+      noteTimer?.unref?.(); // in a browser a number: nothing to do; in the tests' Node it must not keep the process up
       return;
     }
     const rule = errorRule(result.error?.code);
