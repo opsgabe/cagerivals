@@ -1,0 +1,817 @@
+##### hidden
+focus: none
+<div>
+  <div class="stub-dialog cr-buy-dialog" hidden>
+    <h2 class="cr-dialog-title">"Buy?"</h2>
+    <div class="cr-dialog-body">
+      <div class="cr-buy-item">
+        <span class="cr-buy-swatch" aria-hidden="true"></span>
+        <span class="cr-buy-name"></span>
+      </div>
+      <dl class="cr-buy-rows">
+        <div class="cr-buy-row">
+          <dt class="cr-buy-term">"Price"</dt>
+          <dd class="cr-buy-value"></dd>
+        </div>
+        <div class="cr-buy-row">
+          <dt class="cr-buy-term">"Balance now"</dt>
+          <dd class="cr-buy-value"></dd>
+        </div>
+        <div class="cr-buy-row">
+          <dt class="cr-buy-term">"Balance after"</dt>
+          <dd class="cr-buy-value"></dd>
+        </div>
+      </dl>
+      <p class="cr-buy-reason" hidden id="cr-buy-#-reason" role="status"></p>
+      <p class="cr-buy-problem" hidden id="cr-buy-#-problem" role="alert"></p>
+    </div>
+    <div class="cr-dialog-actions">
+      <button class="cr-btn" data-autofocus type="button">"Cancel"</button>
+      <button class="cr-btn cr-btn-primary cr-buy-confirm" type="button">"Buy"</button>
+    </div>
+  </div>
+  <div class="cr-shop" hidden>
+    <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+      <div class="cr-shop-head">
+        <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+        <p class="cr-shop-balance" aria-label="Cage Cash 1,250" data-status="ready" role="status">
+          <span class="cr-shop-balance-words">"Cage Cash"</span>
+          " "
+          <span class="cr-shop-balance-figure">"1,250"</span>
+        </p>
+      </div>
+      <div class="cr-shop-filters" aria-label="Show" hidden role="group"></div>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-grid" aria-busy="true" aria-labelledby="cr-shop-#-title" role="group">
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+          <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        </div>
+        <p class="cr-shop-empty" hidden></p>
+      </div>
+      <div class="cr-shop-note" hidden>
+        <p class="cr-shop-note-text" role="status"></p>
+        <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### default
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 1,250" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"1,250"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" role="group">
+      <button class="cr-btn cr-shop-filter is-on" aria-pressed="true" data-filter="all" tabindex="0" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"All"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="shorts" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Shorts"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="gloves" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Gloves"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+    </div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" role="group">
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+      </div>
+      <p class="cr-shop-empty" hidden>"Nothing is for sale right now."</p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### poor
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 120" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"120"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" role="group">
+      <button class="cr-btn cr-shop-filter is-on" aria-pressed="true" data-filter="all" tabindex="0" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"All"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="shorts" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Shorts"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="gloves" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Gloves"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+    </div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" role="group">
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash. You need 180 more."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash. You need 180 more."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash. You need 180 more."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash. You need 130 more."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash. You need 130 more."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash. You need 130 more."</span>
+          </span>
+        </button>
+      </div>
+      <p class="cr-shop-empty" hidden>"Nothing is for sale right now."</p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### wallet loading
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash is loading." data-status="loading" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"----"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" role="group">
+      <button class="cr-btn cr-shop-filter is-on" aria-pressed="true" data-filter="all" tabindex="0" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"All"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="shorts" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Shorts"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="gloves" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Gloves"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+    </div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" role="group">
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+      </div>
+      <p class="cr-shop-empty" hidden>"Nothing is for sale right now."</p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### wallet failed
+focus: none
+<div class="cr-shop-head">
+  <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+  <p class="cr-shop-balance" aria-label="Cage Cash could not be loaded." data-status="error" role="status">
+    <span class="cr-shop-balance-words">"Cage Cash"</span>
+    " "
+    <span class="cr-shop-balance-figure">"?"</span>
+  </p>
+</div>
+
+##### loading
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 1,250" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"1,250"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" hidden role="group"></div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-busy="true" aria-labelledby="cr-shop-#-title" role="group">
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+      </div>
+      <p class="cr-shop-empty" hidden></p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### catalog failed
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 1,250" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"1,250"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" hidden role="group"></div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" hidden role="group"></div>
+      <p class="cr-shop-empty" hidden>"Nothing is for sale right now."</p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line">
+      <p class="cr-cust-line-text" role="alert">"The service did not answer. Check your connection and try again."</p>
+      <button class="cr-btn cr-cust-retry" type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### owns everything
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 1,250" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"1,250"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" role="group">
+      <button class="cr-btn cr-shop-filter is-on" aria-pressed="true" data-filter="all" tabindex="0" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"All"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="shorts" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Shorts"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="gloves" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Gloves"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+    </div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" hidden role="group">
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="owned" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-green" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+      </div>
+      <p class="cr-shop-empty">"You own everything in the shop."</p>
+    </div>
+    <div class="cr-shop-note" hidden>
+      <p class="cr-shop-note-text" role="status"></p>
+      <button class="cr-btn cr-shop-equip" hidden type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### previewing
+focus: none
+<div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" role="group">
+  <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="0" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card cr-shop-card is-previewing" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Previewing"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+    <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+    </span>
+  </button>
+</div>
+
+##### bought
+focus: none
+<div class="cr-shop">
+  <section class="cr-cust-panel cr-shop-panel" aria-labelledby="cr-shop-#-title">
+    <div class="cr-shop-head">
+      <h2 class="cr-cust-title cr-shop-title" id="cr-shop-#-title">"Shop"</h2>
+      <p class="cr-shop-balance" aria-label="Cage Cash 950" data-status="ready" role="status">
+        <span class="cr-shop-balance-words">"Cage Cash"</span>
+        " "
+        <span class="cr-shop-balance-figure">"950"</span>
+      </p>
+    </div>
+    <div class="cr-shop-filters" aria-label="Show" role="group">
+      <button class="cr-btn cr-shop-filter is-on" aria-pressed="true" data-filter="all" tabindex="0" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"All"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="shorts" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Shorts"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+      <button class="cr-btn cr-shop-filter" aria-pressed="false" data-filter="gloves" tabindex="-1" type="button">
+        <span class="cr-shop-filter-mark" aria-hidden="true">"["</span>
+        <span class="cr-shop-filter-label">"Gloves"</span>
+        <span class="cr-shop-filter-mark" aria-hidden="true">"]"</span>
+      </button>
+    </div>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-grid" aria-labelledby="cr-shop-#-title" role="group">
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-gold" data-state="owned" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple shorts"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-gold" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Gold gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-green" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Green gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card cr-shop-card" aria-pressed="false" data-item="gloves-purple" data-state="locked" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+          <span class="cr-cust-card-name cr-shop-card-name">"Purple gloves"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Costs 250 Cage Cash."</span>
+          </span>
+        </button>
+      </div>
+      <p class="cr-shop-empty" hidden>"Nothing is for sale right now."</p>
+    </div>
+    <div class="cr-shop-note">
+      <p class="cr-shop-note-text" role="status">"Bought Gold shorts. Equip them in Customize."</p>
+      <button class="cr-btn cr-shop-equip" aria-label="Equip Gold shorts" type="button">"Equip"</button>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### confirm
+focus: none
+<div class="stub-dialog cr-buy-dialog">
+  <h2 class="cr-dialog-title">"Buy Gold shorts?"</h2>
+  <div class="cr-dialog-body">
+    <div class="cr-buy-item">
+      <span class="cr-buy-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+      <span class="cr-buy-name">"Gold shorts"</span>
+    </div>
+    <dl class="cr-buy-rows">
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Price"</dt>
+        <dd class="cr-buy-value">"300 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance now"</dt>
+        <dd class="cr-buy-value">"1,250 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance after"</dt>
+        <dd class="cr-buy-value">"950 Cage Cash"</dd>
+      </div>
+    </dl>
+    <p class="cr-buy-reason" hidden id="cr-buy-#-reason" role="status"></p>
+    <p class="cr-buy-problem" hidden id="cr-buy-#-problem" role="alert"></p>
+  </div>
+  <div class="cr-dialog-actions">
+    <button class="cr-btn" data-autofocus type="button">"Cancel"</button>
+    <button class="cr-btn cr-btn-primary cr-buy-confirm" type="button">"Buy"</button>
+  </div>
+</div>
+
+##### confirm poor
+focus: none
+<div class="stub-dialog cr-buy-dialog">
+  <h2 class="cr-dialog-title">"Buy Gold shorts?"</h2>
+  <div class="cr-dialog-body">
+    <div class="cr-buy-item">
+      <span class="cr-buy-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+      <span class="cr-buy-name">"Gold shorts"</span>
+    </div>
+    <dl class="cr-buy-rows">
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Price"</dt>
+        <dd class="cr-buy-value">"300 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance now"</dt>
+        <dd class="cr-buy-value">"120 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row is-short">
+        <dt class="cr-buy-term">"Balance after"</dt>
+        <dd class="cr-buy-value">"Not available"</dd>
+      </div>
+    </dl>
+    <p class="cr-buy-reason" id="cr-buy-#-reason" role="status">"Not enough Cage Cash. You need 180 more."</p>
+    <p class="cr-buy-problem" hidden id="cr-buy-#-problem" role="alert"></p>
+  </div>
+  <div class="cr-dialog-actions">
+    <button class="cr-btn" data-autofocus type="button">"Close"</button>
+    <button class="cr-btn cr-btn-primary cr-buy-confirm" aria-describedby="cr-buy-#-reason" aria-disabled="true" type="button">"Buy"</button>
+  </div>
+</div>
+
+##### confirm buying
+focus: none
+<div class="stub-dialog cr-buy-dialog">
+  <h2 class="cr-dialog-title">"Buy Gold shorts?"</h2>
+  <div class="cr-dialog-body">
+    <div class="cr-buy-item">
+      <span class="cr-buy-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+      <span class="cr-buy-name">"Gold shorts"</span>
+    </div>
+    <dl class="cr-buy-rows">
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Price"</dt>
+        <dd class="cr-buy-value">"300 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance now"</dt>
+        <dd class="cr-buy-value">"1,250 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance after"</dt>
+        <dd class="cr-buy-value">"950 Cage Cash"</dd>
+      </div>
+    </dl>
+    <p class="cr-buy-reason" hidden id="cr-buy-#-reason" role="status"></p>
+    <p class="cr-buy-problem" hidden id="cr-buy-#-problem" role="alert"></p>
+  </div>
+  <div class="cr-dialog-actions">
+    <button class="cr-btn" aria-disabled="true" data-autofocus type="button">"Cancel"</button>
+    <button class="cr-btn cr-btn-primary cr-buy-confirm" aria-busy="true" aria-disabled="true" type="button">"Buying..."</button>
+  </div>
+</div>
+
+##### confirm error
+focus: button.cr-btn.cr-btn-primary.cr-buy-confirm
+<div class="stub-dialog cr-buy-dialog">
+  <h2 class="cr-dialog-title">"Buy Gold shorts?"</h2>
+  <div class="cr-dialog-body">
+    <div class="cr-buy-item">
+      <span class="cr-buy-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+      <span class="cr-buy-name">"Gold shorts"</span>
+    </div>
+    <dl class="cr-buy-rows">
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Price"</dt>
+        <dd class="cr-buy-value">"300 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance now"</dt>
+        <dd class="cr-buy-value">"1,250 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance after"</dt>
+        <dd class="cr-buy-value">"950 Cage Cash"</dd>
+      </div>
+    </dl>
+    <p class="cr-buy-reason" hidden id="cr-buy-#-reason" role="status"></p>
+    <p class="cr-buy-problem" aria-live="assertive" id="cr-buy-#-problem" role="alert">"The service did not answer. Check your connection and try again."</p>
+  </div>
+  <div class="cr-dialog-actions">
+    <button class="cr-btn" data-autofocus type="button">"Cancel"</button>
+    <button class="cr-btn cr-btn-primary cr-buy-confirm" type="button">"Try again"</button>
+  </div>
+</div>
+
+##### confirm no balance
+focus: none
+<div class="stub-dialog cr-buy-dialog">
+  <h2 class="cr-dialog-title">"Buy Gold shorts?"</h2>
+  <div class="cr-dialog-body">
+    <div class="cr-buy-item">
+      <span class="cr-buy-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+      <span class="cr-buy-name">"Gold shorts"</span>
+    </div>
+    <dl class="cr-buy-rows">
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Price"</dt>
+        <dd class="cr-buy-value">"300 Cage Cash"</dd>
+      </div>
+      <div class="cr-buy-row">
+        <dt class="cr-buy-term">"Balance now"</dt>
+        <dd class="cr-buy-value">"Not available"</dd>
+      </div>
+      <div class="cr-buy-row is-short">
+        <dt class="cr-buy-term">"Balance after"</dt>
+        <dd class="cr-buy-value">"Not available"</dd>
+      </div>
+    </dl>
+    <p class="cr-buy-reason" id="cr-buy-#-reason" role="status">"Your Cage Cash could not be loaded. Close this and open the shop again."</p>
+    <p class="cr-buy-problem" hidden id="cr-buy-#-problem" role="alert"></p>
+  </div>
+  <div class="cr-dialog-actions">
+    <button class="cr-btn" data-autofocus type="button">"Close"</button>
+    <button class="cr-btn cr-btn-primary cr-buy-confirm" aria-describedby="cr-buy-#-reason" aria-disabled="true" type="button">"Buy"</button>
+  </div>
+</div>

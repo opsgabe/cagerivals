@@ -155,3 +155,20 @@ export function applyTextSize(size) {
   root.dataset.textSize = name;
   return TEXT_SCALES[name];
 }
+
+/**
+ * A whole amount of Cage Cash with thousands separated by commas: 1250 gives '1,250'. Anything that is not a whole number
+ * of at least 0 gives '' so a screen never shows a made-up figure. Written by hand so it reads the same in every browser.
+ * @param {unknown} amount
+ * @returns {string}
+ */
+export function formatCash(amount) {
+  if (!Number.isInteger(amount) || amount < 0) return '';
+  return String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** 'Cage Cash' with an amount in words: cashWords(300) is '300 Cage Cash'. '' for an amount that is not a whole number. */
+export function cashWords(amount) {
+  const text = formatCash(amount);
+  return text ? `${text} Cage Cash` : '';
+}

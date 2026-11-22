@@ -370,3 +370,25 @@ describe('buttonsIn and closestWithClass', () => {
     assert.equal(kit.closestWithClass(null, 'row'), null);
   });
 });
+
+describe('formatCash and cashWords', () => {
+  test('thousands are separated by commas, small amounts are left alone', () => {
+    assert.equal(kit.formatCash(0), '0');
+    assert.equal(kit.formatCash(40), '40');
+    assert.equal(kit.formatCash(999), '999');
+    assert.equal(kit.formatCash(1000), '1,000');
+    assert.equal(kit.formatCash(1250), '1,250');
+    assert.equal(kit.formatCash(12345678), '12,345,678');
+  });
+
+  test('anything that is not a whole number of at least 0 is no figure at all', () => {
+    for (const bad of [-1, 1.5, NaN, Infinity, '100', null, undefined, {}, []]) assert.equal(kit.formatCash(bad), '', String(bad));
+    assert.equal(kit.cashWords(undefined), '');
+  });
+
+  test('cashWords spells the currency out', () => {
+    assert.equal(kit.cashWords(300), '300 Cage Cash');
+    assert.equal(kit.cashWords(1250), '1,250 Cage Cash');
+    assert.equal(kit.cashWords(0), '0 Cage Cash');
+  });
+});

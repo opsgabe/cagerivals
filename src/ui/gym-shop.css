@@ -1,0 +1,328 @@
+/* The Shop tab of the gym (src/ui/gym-shop.js) and the buy confirm (src/ui/buy-dialog.js). The Shop is a panel over the
+   right of the scene with the things that cost Cage Cash, and the fighter beside it, drawn by the stage on the canvas under
+   all this. It uses the size, place and cards of Customize's panel (gym-customize.css: .cr-cust-panel, .cr-cust-grid,
+   .cr-cust-card), so the two tabs look and measure alike and the fighter stands in the same free middle; this file holds
+   what is only the Shop's: its header with the balance, the filter buttons, the line about the last purchase, and the
+   confirm. The panel has a fixed size and the grid scrolls inside it, so nothing moves when the catalog arrives or a line
+   appears (spec 7.2). Everything over the 3D view has a backing of at least 0.88 (spec 7.7, rule 3). Colours, type and
+   spacing come from the tokens in base.css; the buttons are the shared ones in dialogs.css. */
+
+.cr-shop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.cr-shop[hidden] {
+  display: none !important;
+}
+
+.cr-shop [hidden] {
+  display: none !important;
+}
+
+/* Customize's small-screen rules turn its panel into the lower half of a tab with a strip above it; the Shop's filters are
+   inside its panel, so it keeps the whole box. */
+.cr-shop .cr-shop-panel.cr-cust-panel {
+  top: var(--cr-cust-top);
+  border-top-color: var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  padding: var(--cr-space-3);
+}
+
+/* ---- Header: the title and the balance ---- */
+
+.cr-shop-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cr-space-3);
+}
+
+/* Customize hides its title on a small screen (its category strip says it); the Shop has no strip, so its title stays. */
+.cr-shop-head .cr-shop-title {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
+.cr-shop-balance {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cr-space-2);
+  margin: 0;
+  font-size: var(--cr-step-0);
+  white-space: nowrap;
+}
+
+.cr-shop-balance-words {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A box of 9 figures, so a new balance never moves the header. */
+.cr-shop-balance-figure {
+  display: inline-block;
+  min-width: 9ch;
+  color: var(--cr-gold);
+  font-size: var(--cr-step-1);
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Filters ---- */
+
+.cr-shop-filters {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-space-1);
+}
+
+.cr-shop-filter {
+  gap: 0;
+  padding-left: var(--cr-space-2);
+  padding-right: var(--cr-space-2);
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.cr-shop-filter:hover {
+  border-color: var(--cr-line-strong);
+}
+
+/* The brackets mark the chosen filter and are in every box all the time, hidden when it is not chosen, so choosing moves
+   nothing. They are a shape, not only the gold. */
+.cr-shop-filter-mark {
+  visibility: hidden;
+  padding: 0 2px;
+}
+
+.cr-shop-filter.is-on {
+  color: var(--cr-gold);
+}
+
+.cr-shop-filter.is-on .cr-shop-filter-mark {
+  visibility: visible;
+}
+
+/* ---- Cards: Customize's, with the name allowed two lines (a slot word comes with it: 'Purple gloves') ---- */
+
+.cr-shop-card-name {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
+
+/* Two columns where three would break a word in the middle: a phone, and Larger text. */
+@media (max-width: 560px) {
+  .cr-shop .cr-cust-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+:root[data-text-size="larger"] .cr-shop .cr-cust-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cr-shop-empty {
+  margin: 0;
+  padding: var(--cr-space-4) var(--cr-space-2);
+  color: var(--cr-text);
+  font-size: var(--cr-step-0);
+  line-height: 1.4;
+}
+
+/* ---- The line about the last purchase, or about what a click on an Owned card means ---- */
+
+.cr-shop-note {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+}
+
+.cr-shop-note-text {
+  flex: 1 1 160px;
+  margin: 0;
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cr-shop-equip {
+  flex: none;
+}
+
+/* ---- The caption under the fighter on this tab: as on Customize ---- */
+
+/* The name is in the top bar; the row under the fighter speaks only while something is previewed. It keeps its box, and
+   keeps to the free middle between the rail and the panel, where the stage puts the fighter. */
+.cr-gym[data-tab="shop"] .cr-gym-taunt {
+  display: none;
+}
+
+.cr-gym[data-tab="shop"] .cr-gym-caption-name {
+  font-size: var(--cr-step-0);
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.cr-gym[data-tab="shop"] .cr-gym-caption-row:not(.is-captioned) {
+  visibility: hidden;
+}
+
+.cr-gym[data-tab="shop"] .cr-gym-caption {
+  left: calc((var(--cr-gym-gutter) + var(--cr-gym-fight-w) + 16px + 100vw - var(--cr-cust-w) - var(--cr-space-4)) / 2);
+  width: min(320px, calc(100vw - var(--cr-gym-gutter) - var(--cr-gym-fight-w) - 16px - var(--cr-cust-w) - 2 * var(--cr-space-4)));
+}
+
+/* ---- A phone held upright: the panel is a sheet above the rail, as wide as the window ---- */
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .cr-shop .cr-shop-panel.cr-cust-panel {
+    top: auto;
+    right: 0;
+    bottom: 224px;
+    left: 0;
+    width: auto;
+    height: calc(var(--cr-cust-sheet) + 52px);
+    padding: var(--cr-space-2);
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+    background: var(--cr-surface);
+  }
+
+  /* The sheet is short: the header gives its row to the grid. The balance is in the top bar, and the title and balance
+     stay for a screen reader. */
+  .cr-shop-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cr-gym[data-tab="shop"] .cr-gym-caption {
+    left: 50%;
+    bottom: calc(224px + var(--cr-cust-sheet) + 52px + 8px);
+    width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  }
+}
+
+/* ---- The buy confirm ---- */
+
+.cr-buy-dialog [hidden] {
+  display: none !important;
+}
+
+.cr-buy-item {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-3);
+  margin-bottom: var(--cr-space-3);
+}
+
+.cr-buy-swatch {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 50%;
+}
+
+.cr-buy-name {
+  min-width: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.cr-buy-rows {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--cr-line);
+}
+
+.cr-buy-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cr-space-3);
+  padding: var(--cr-space-2) 0;
+  border-bottom: 1px solid var(--cr-line);
+}
+
+.cr-buy-term {
+  margin: 0;
+  color: var(--cr-dim);
+}
+
+.cr-buy-value {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The last row is the one that matters: set a little heavier, and in words when it cannot be (see the line below). */
+.cr-buy-row:last-child .cr-buy-value {
+  font-weight: 700;
+}
+
+.cr-buy-row.is-short .cr-buy-value {
+  color: var(--cr-dim);
+  font-weight: 400;
+}
+
+.cr-buy-reason,
+.cr-buy-problem {
+  margin: var(--cr-space-3) 0 0;
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-line-strong);
+  border-left-width: 3px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cr-buy-problem {
+  border-color: var(--cr-danger);
+}
+
+.cr-buy-problem::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+@media (forced-colors: active) {
+  .cr-shop-filter.is-on {
+    border-width: 2px;
+  }
+}

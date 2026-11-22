@@ -12,6 +12,7 @@
 
 import { SLOTS } from '../services/catalog.js';
 import { bodyOptions } from './look.js';
+import { formatCash } from './kit.js';
 
 /** The categories in the order the list shows them, with what the screen calls them. */
 export const CATEGORIES = Object.freeze([
@@ -81,8 +82,8 @@ export function cardsFor({
     .filter((item) => item.slot === slot && (owned.has(item.id) || listsPriced))
     .map((item) => {
       const state = item.id === worn ? 'equipped' : owned.has(item.id) ? 'owned' : 'locked';
-      let text = state === 'equipped' ? 'Equipped' : state === 'owned' ? 'Owned' : `Costs ${item.price} Cage Cash.`;
-      if (state === 'locked' && known && balance < item.price) text += ` You need ${item.price - balance} more.`;
+      let text = state === 'equipped' ? 'Equipped' : state === 'owned' ? 'Owned' : `Costs ${formatCash(item.price)} Cage Cash.`;
+      if (state === 'locked' && known && balance < item.price) text += ` You need ${formatCash(item.price - balance)} more.`;
       return {
         id: item.id,
         slot: item.slot,
