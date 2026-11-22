@@ -289,6 +289,26 @@ test('a rename carries friends over and everyone linked to the old name follows'
   env.disposeAll();
 });
 
+test('a change that no message announced is still seen within a heartbeat', async () => {
+  const env = createEnv();
+  const kai = await player(env, 'kai', 'Kai Storm');
+  const mara = await player(env, 'mara', 'Mara Vale');
+  const seen = [];
+  social(mara).subscribe((state) => seen.push(state.incoming.length));
+  // A request written straight into her file, with no "social-dirty" sent: the way a lost message looks.
+  const key = KEYS.social('mara vale');
+  const file = JSON.parse(env.local.map.get(key) ?? JSON.stringify({ version: 1, name: 'Mara Vale', friends: [], incoming: [], outgoing: [], blocked: [], reports: [] }));
+  file.incoming.push({ id: 'q-quiet', from: { id: 'kai storm', displayName: 'Kai Storm' }, sentAt: 1 });
+  env.local.map.set(key, JSON.stringify(file));
+  assert.deepEqual(seen, [0], 'nothing told her');
+  await env.advance(1200, 200);
+  assert.deepEqual(seen, [0, 1], 'the heartbeat read her file again');
+  await env.advance(3000, 200);
+  assert.deepEqual(seen, [0, 1], 'and said nothing more while nothing changed');
+  void kai;
+  env.disposeAll();
+});
+
 test('a second tab that picks another name does not take the first tab\'s friends with it', async () => {
   const env = createEnv();
   const kai = await player(env, 'kai', 'Kai Storm');

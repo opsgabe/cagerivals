@@ -182,6 +182,9 @@ export function createSocial({ store, presence, identity, now, random, onBlocked
     if (Array.isArray(message.ids) && message.ids.includes(me())) poke();
   });
   const offPresence = presence.onChange(poke);
+  // And once a heartbeat, for a message that never came (a tab that was frozen, a channel that lost one): the files are the
+  // truth, so a tab that reads its own again is never more than a second behind. It only tells the screens if it changed.
+  const offTick = presence.onTick(poke);
   lastSignature = signatureOf(view());
 
   // ---- Limits ----
@@ -437,6 +440,7 @@ export function createSocial({ store, presence, identity, now, random, onBlocked
     dispose() {
       offDirty();
       offPresence();
+      offTick();
       subscribers.clear();
     },
   };
