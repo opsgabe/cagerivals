@@ -466,7 +466,7 @@ export function createLobby(parent, {
       if (shapeTimer) {
         cancelShape();
         const shape = body.get();
-        saveShape('online', shape);
+        saveShape('main', shape);
         choice.shape = shape ?? undefined;
       }
       pendingFighter = choice;
@@ -498,7 +498,7 @@ export function createLobby(parent, {
     cancelShape();
     if (!body || locked() || !self()) return;
     const shape = body.get();
-    saveShape('online', shape);
+    saveShape('main', shape);
     const choice = { ...(myFighter() ?? {}), shape: shape ?? undefined };
     pendingFighter = choice;
     emit('fighterChange', choice);
