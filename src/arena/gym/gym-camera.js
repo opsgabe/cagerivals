@@ -31,6 +31,13 @@ export const NEAR = Object.freeze({ head: 0.056, feet: 0.268 });
 export const HERO_SHARE = Object.freeze({ min: 0.72, max: 0.8 });
 /** On a screen at least this wide the hero stands this share of the width right of the middle, so the rail does not crowd him (D65). The same 4vw is `--cr-hero-shift` in src/ui/gym.css. */
 export const HERO_SHIFT = Object.freeze({ share: 0.04, minWidth: 1100 });
+/**
+ * In his guard the hero leans: his lead hand and shoulder reach out on the left of the picture, so the box round him (head to
+ * toes, hands to the back foot) is centred this share of his height (px) left of his own axis. On a screen too narrow for the
+ * right shift above, the picture is slid right by that much so the fighter, as seen, is centred and not his axis. Measured on
+ * the page, the mean over the bounce idle at 844x390 and 390x844: 0.03 to 0.05; 0.04 is used (D73).
+ */
+export const HERO_LEAN = 0.04;
 /** Pixels of air kept between the hero and the bar, and the hero and the stack, when the pose is pulled back to fit between them. */
 export const BAND_AIR = 8;
 /** The slow side-to-side drift: plus or minus this many degrees of yaw, one cycle in this many seconds. */
@@ -151,7 +158,7 @@ export function heroBand(rect, heroPx) {
  */
 export function fitOffset(pose, width, height, rect, fighterHeight = REFERENCE_HEIGHT) {
   const { head, feet } = heroSpan(pose, height, fighterHeight);
-  const x = (rect.left + rect.right) / 2 - width / 2;
+  const x = (rect.left + rect.right) / 2 - width / 2 + (pose.full ? heroLean(width, feet - head) : 0);
   if (pose.full) {
     const band = heroBand(rect, feet - head);
     return { x, y: (band.top + band.bottom) / 2 - (head + feet) / 2 };
@@ -211,6 +218,11 @@ export function fitPose(pose, height, rect, share = 0.92, span = 0) {
  */
 export function heroFraction(pose) {
   return ((REFERENCE_HEIGHT * GUARD_FACTOR) / (2 * pose.distance * TAN)) * (1 + (NEAR.head + NEAR.feet) / pose.distance);
+}
+
+/** How many pixels the picture is slid right so the hero as seen, not his axis, is centred: `heroPx` of his height times HERO_LEAN on a screen narrower than HERO_SHIFT.minWidth, where he is not shifted right (D73). */
+export function heroLean(width, heroPx) {
+  return width < HERO_SHIFT.minWidth ? Math.round(HERO_LEAN * heroPx * 10) / 10 : 0;
 }
 
 /** How many pixels the hero is moved right of the middle of a screen `width` wide (0 below HERO_SHIFT.minWidth). */

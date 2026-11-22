@@ -340,8 +340,13 @@ describe('the stage for Customize: poses, the committed look and previews', () =
         assert.ok(hero.bottom <= height - stack + 1, `his toes at ${hero.bottom} are above the stack (${height - stack})`);
         assert.ok(hero.worldTop > 1.5 && hero.worldTop < 1.62, `his head is ${hero.worldTop} m high in guard (GUARD_FACTOR is measured on this)`);
       }
-      const offset = width >= 1100 ? Math.round(width * 0.04) : 0;
-      assert.equal(Math.abs(stage.camera.view?.offsetX ?? 0), offset, 'right of the middle by 4 percent of the width on a wide screen, centred below 1100');
+      // Right of the middle by 4 percent of the width on a wide screen; below 1100 the picture is slid by the lean of his guard (D73).
+      const offset = width >= 1100 ? Math.round(width * 0.04) : Math.abs(stage.camera.view?.offsetX ?? 0);
+      assert.equal(Math.abs(stage.camera.view?.offsetX ?? 0), offset);
+      if (width < 1100) assert.ok(offset > 0 && offset < 0.05 * width, `the lean is ${offset} px`);
+      // The box round him, as seen, is centred within 2 percent of the width of the middle, averaged over the idle (Lobby v2 repair, D73).
+      const middle = seen.reduce((sum, hero) => sum + (hero.left + hero.right) / 2, 0) / seen.length;
+      assert.ok(Math.abs(middle - width / 2) <= 0.02 * width, `he is centred at ${middle.toFixed(1)} of ${width}`);
       stage.leave();
       await wait(400);
     });

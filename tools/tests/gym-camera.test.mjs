@@ -252,6 +252,25 @@ describe('the hero stands right of the middle on a wide screen (D65)', () => {
   });
 });
 
+describe('the hero leans, so a screen with no right shift slides the picture by it (D73)', () => {
+  test('HERO_LEAN of his height below 1100 px, nothing from 1100 px up, where the 4 percent shift is', () => {
+    assert.equal(cam.HERO_LEAN, 0.04);
+    assert.equal(cam.heroLean(1100, 800), 0);
+    assert.equal(cam.heroLean(1920, 800), 0);
+    assert.equal(cam.heroLean(1099, 800), 32);
+    assert.equal(cam.heroLean(844, 300), 12);
+    assert.equal(cam.heroLean(390, 400), 16);
+  });
+
+  test('fitOffset adds it on a full-body pose below 1100 px, and not for a close-up (which shows part of him)', () => {
+    const rect = cam.freeRect(844, 390, { bar: 44 });
+    const { head, feet } = cam.heroSpan(cam.POSES.gym, 390);
+    assert.equal(cam.fitOffset(cam.POSES.gym, 844, 390, rect).x, cam.heroLean(844, feet - head));
+    assert.equal(cam.fitOffset(cam.POSES.skin, 844, 390, rect).x, 0);
+    assert.equal(cam.fitOffset(cam.POSES.gym, 1366, 768, cam.freeRect(1366, 768, {})).x, 0);
+  });
+});
+
 describe('fit: the rest of the full-body poses and the close-ups', () => {
   for (const size of SIZES) {
     for (const name of ['career', 'shop', 'body']) {
@@ -277,8 +296,8 @@ describe('fit: the rest of the full-body poses and the close-ups', () => {
   test('a free rectangle that is not the whole screen moves the fighter into it, sideways too', () => {
     const rect = cam.freeRect(1000, 800, { top: 50, bottom: 50, left: 0, right: 400 });
     const offset = cam.fitOffset(cam.POSES.gym, 1000, 800, rect);
-    assert.equal(offset.x, -200);
     const seen = cam.heroSpan(cam.POSES.gym, 800);
+    assert.equal(offset.x, -200 + cam.heroLean(1000, seen.feet - seen.head), 'the middle of the free width, plus the lean of his guard below 1100 px');
     assert.ok(Math.abs((seen.head + seen.feet) / 2 + offset.y - 400) < 1e-9, 'centred between the bars');
   });
 
