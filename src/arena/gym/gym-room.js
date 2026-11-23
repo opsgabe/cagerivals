@@ -25,6 +25,14 @@ export const GYM_LIGHTING = Object.freeze({
 export const ROOF = Object.freeze({ floorY: -0.08, parapetZ: -9, parapetTop: 0.7, size: 44 });
 /** The platforms: the hero's, and the smaller one under each party member (largest radius in metres; the stage makes them smaller when the free width is narrow, D85). */
 export const PLATFORM = Object.freeze({ hero: 0.66, pair: 0.54 });
+/** Where the neon sign hangs on the parapet, in metres right of the middle: in view on a wide window, beyond its edge on a tall one. */
+export const SIGN_X = Object.freeze({ wide: 1.8, tall: 3.6 });
+/**
+ * The empty pedestal beside the hero when a party has a free slot (Lobby v2, D95): metres from the middle, metres behind the hero's
+ * line (negative z is away from the camera), and its radius. It is dimmer than a lit platform (nobody stands on it), smaller and
+ * further back, so it reads as a slot and not as a second hero; the page lays the "+ Invite" tag over it.
+ */
+export const GHOST = Object.freeze({ x: 0.8, z: -1.1, radius: 0.32, tagHeight: 0.1, glow: 0.3 });
 
 const COLOR = {
   concrete: '#293050', parapet: '#141830', metal: '#1a1f3c', trim: '#a8232b', rimLight: '#6fe8ff',
@@ -241,6 +249,20 @@ export function createGymRoom({ tier, shadows = false }) {
   const topGeometry = own('geometries', new THREE.CircleGeometry(1, lite ? 32 : 64));
   const glowGeometry = own('geometries', new THREE.PlaneGeometry(1, 1));
   const platforms = [];
+  // The empty pedestal's materials: the same maps and shaders as the lit platform (so no new program), dimmer. Made the first time a
+  // platform asks for them, so a room that never shows an empty slot owns nothing more.
+  let dimMaterials = null;
+  const dim = () => {
+    dimMaterials ??= {
+      top: standard({
+        map: rimMap, emissiveMap: rimMap, emissive: 0xffffff, emissiveIntensity: RIM_GLOW * GHOST.glow, roughness: 0.45, metalness: 0.3,
+      }),
+      plinth: standard({
+        color: COLOR.metal, emissive: 0x0b4a5e, emissiveIntensity: (high ? 0.5 : 0.9) * GHOST.glow, roughness: 0.5, metalness: 0.6,
+      }),
+    };
+    return dimMaterials;
+  };
 
   // ---- Ring corner, smaller, at the right: an apron with a post at its near corner and ropes along two sides ----
   const ring = new THREE.Group();
@@ -299,11 +321,11 @@ export function createGymRoom({ tier, shadows = false }) {
   mesh(own('geometries', new THREE.CylinderGeometry(0.11, 0.17, 0.1, 12)), capMat, 0, bagY + 0.62, 0, bagPivot);
   mesh(own('geometries', new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12)), capMat, 0, bagY - 0.6, 0, bagPivot);
 
-  // ---- A neon sign on the face of the parapet, right of the middle ----
+  // ---- A neon sign on the face of the parapet, right of the middle (1.8 m, so the friends column of a 1366 px screen and up does not cover it, D99) ----
   const neonMaterial = own('materials', new THREE.MeshStandardMaterial({
     color: '#000000', emissive: '#ffffff', emissiveMap: tex(neonTexture('FIGHT NIGHT')), emissiveIntensity: NEON, roughness: 1,
   }));
-  mesh(own('geometries', new THREE.PlaneGeometry(2.2, 0.55)), neonMaterial, 2.5, floorY + parapetHeight * 0.55, ROOF.parapetZ + 0.205);
+  const sign = mesh(own('geometries', new THREE.PlaneGeometry(2.2, 0.55)), neonMaterial, SIGN_X.wide, floorY + parapetHeight * 0.55, ROOF.parapetZ + 0.205);
 
   // ---- Lights: a fixed number per tier ----
   const hemi = new THREE.HemisphereLight(0x8aa4ff, 0x1c1d38, 0.4); // moonlit sky over a dark roof
@@ -351,24 +373,30 @@ export function createGymRoom({ tier, shadows = false }) {
   return {
     group,
     lights,
-    /** A lit round platform at (x, z): the hero's, or a smaller one for a party member. A group: move it by `position.x`, size it by `scale` (x and z). */
-    addPlatform(x = 0, z = 0, radius = PLATFORM.hero) {
+    /**
+     * A lit round platform at (x, z): the hero's, or a smaller one for a party member. A group: move it by `position.x`, size it by `scale` (x and z).
+     * With `dim` it is the empty pedestal of a free party slot: the same shape, less light, and no glow on the roof round it.
+     */
+    addPlatform(x = 0, z = 0, radius = PLATFORM.hero, { dim: empty = false } = {}) {
       const platform = new THREE.Group();
-      platform.name = 'gym-platform';
+      platform.name = empty ? 'gym-platform-empty' : 'gym-platform';
       platform.position.set(x, 0, z);
       platform.scale.set(radius, 1, radius);
-      const plinth = new THREE.Mesh(plinthGeometry, plinthMaterial);
+      const plinth = new THREE.Mesh(plinthGeometry, empty ? dim().plinth : plinthMaterial);
       plinth.position.y = floorY / 2;
       plinth.receiveShadow = true;
-      const top = new THREE.Mesh(topGeometry, topMaterial);
+      const top = new THREE.Mesh(topGeometry, empty ? dim().top : topMaterial);
       top.rotation.x = -Math.PI / 2;
       top.position.y = 0;
       top.receiveShadow = true;
-      const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-      glow.rotation.x = -Math.PI / 2;
-      glow.position.y = floorY + 0.006;
-      glow.scale.set(3.6, 3.6, 1);
-      platform.add(plinth, top, glow);
+      platform.add(plinth, top);
+      if (!empty) {
+        const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+        glow.rotation.x = -Math.PI / 2;
+        glow.position.y = floorY + 0.006;
+        glow.scale.set(3.6, 3.6, 1);
+        platform.add(glow);
+      }
       group.add(platform);
       platforms.push(platform);
       return platform;
@@ -394,6 +422,10 @@ export function createGymRoom({ tier, shadows = false }) {
       const at = blobs.indexOf(blob);
       if (at !== -1) blobs.splice(at, 1);
       group.remove(blob);
+    },
+    /** The window's shape: the neon sign stands right of the middle on a wide window and out of sight on a tall one, where it would be cut in half by the edge (D99). */
+    setView(aspect) {
+      sign.position.x = aspect < 1 ? SIGN_X.tall : SIGN_X.wide;
     },
     setShadows,
     get shadows() { return shadowsOn; },

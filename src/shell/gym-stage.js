@@ -2,7 +2,7 @@
 // scene, the camera, the room and the fighter, the veil that hides the arena behind it while it loads, and the hooks
 // the render loop calls. It knows nothing about the gym's DOM panel: src/shell/gym-shell.js connects the two.
 //
-//   const stage = createGymStage({ renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout, onFighter, onActive });
+//   const stage = createGymStage({ renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout, tags, slots, onTags, onFighter, onActive });
 //   stage.enter();                     // the gym panel was shown: build the scene, load the fighter behind the veil
 //   stage.frame(dt);                   // each drawn frame while stage.active
 //   stage.leave();                     // the gym panel was hidden: dip, put the arena back, free the GPU resources
@@ -12,11 +12,15 @@
 //   stage.setPartner(look);            // a party's partner stands beside the player on the Gym and Social poses; null sends him away
 //   stage.playPartner('thump');        // the partner's emote
 //
+// Where the party stands is the stage's to say and the page's to draw (Lobby v2, D95): with `tags()` 'float' the stage shows an
+// empty pedestal beside the hero while `slots()` says the party has a free slot and there is room for it, and after every frame it
+// reports through `onTags` where, in pixels, the hero's pedestal, his partner's and the empty one are (see reportTags).
+//
 // `active` is true from the moment the scene is built, its shaders are compiled and the first fighter is in it, until the
 // dip that ends it is over. Until then the page keeps drawing the arena, so no frame compiles a gym shader.
 
 import * as THREE from 'three';
-import { createGymRoom, GYM_LIGHTING, PLATFORM } from '../arena/gym/gym-room.js';
+import { createGymRoom, GHOST, GYM_LIGHTING, PLATFORM } from '../arena/gym/gym-room.js';
 import { createGymBackdrop, LAYERS } from '../arena/gym/gym-backdrop.js';
 import { createGymFighter } from '../arena/gym/gym-fighter.js';
 import {
@@ -35,6 +39,7 @@ const PARTNER_X = 0.9;
 const PARTNER_TURN = (15 * Math.PI) / 180;
 const PLATFORM_MIN = 0.4; // the smallest platform under one fighter, in metres: smaller than his feet would look like a plate
 const PLATFORM_MIN_PAIR = 0.35; // and under each of two
+const SWAY_PX = 30; // how far the drift of the camera (six degrees of yaw) moves the empty pedestal across the picture, at most
 const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, added to the space between the two
 
 /**
@@ -42,7 +47,7 @@ const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, add
  */
 
 export function createGymStage({
-  renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout = () => ({}), onFighter = () => {}, onActive = () => {},
+  renderer, arenaScene, postFx, tier, roster, veilParent, getLook, layout = () => ({}), tags = () => 'dock', slots = () => false, onTags = () => {}, onFighter = () => {}, onActive = () => {},
 }) {
   const canvas = renderer.domElement;
   const camera = new THREE.PerspectiveCamera(GYM_FOV, 1, 0.1, LAYERS.dome + 20); // the sky dome is the farthest thing
@@ -60,7 +65,7 @@ export function createGymStage({
   veilParent.append(veil);
 
   let phase = 'off'; // off | loading | on | leaving
-  let current = null; // { scene, room, backdrop, fighter, blob, platform, partner, partnerBlob, partnerPlatform }
+  let current = null; // { scene, room, backdrop, fighter, blob, platform, ghost, partner, partnerBlob, partnerPlatform }
   let seconds = 0;
   let leaveTimer = 0;
   let slowTimer = 0;
@@ -76,6 +81,8 @@ export function createGymStage({
   let partnerLook = null; // the partner's look, already checked; null when there is no party or the look is not allowed
   let reportedPartner = false; // the line with two fighters in it has been written for this partner
   let platformR = PLATFORM.hero; // the radius of the platforms now, in metres: the biggest that keeps all of them clear of the panels (place)
+  let floating = false; // the page lays the party's tags over the picture (tags() said 'float' at the last layout)
+  let slotsOn = false; // and the party has a slot to show (slots())
   let apart = 0; // 0 when the player stands in the middle, 1 when the two stand side by side: a move that takes MOVE_SECONDS
 
   const setFighterState = (state) => {
@@ -128,9 +135,11 @@ export function createGymStage({
     const blob = room.addBlob(0, 0);
     const platform = room.addPlatform(0, 0, PLATFORM.hero);
     current = {
-      scene, room, backdrop, fighter: null, blob, platform, partner: null, partnerBlob: null, partnerPlatform: null,
+      scene, room, backdrop, fighter: null, blob, platform, ghost: null, partner: null, partnerBlob: null, partnerPlatform: null,
     };
-    backdrop.setView(canvasSize[1] ? canvasSize[0] / canvasSize[1] : 16 / 9);
+    const aspect = canvasSize[1] ? canvasSize[0] / canvasSize[1] : 16 / 9;
+    backdrop.setView(aspect);
+    room.setView(aspect);
     apart = 0;
     startFighter();
     syncPartner();
@@ -305,6 +314,9 @@ export function createGymStage({
     const height = canvas.clientHeight || window.innerHeight;
     canvasSize = [width, height];
     current?.backdrop.setView(width / height);
+    current?.room.setView(width / height);
+    floating = tags() === 'float';
+    slotsOn = floating && slots() === true;
     const inset = layout() ?? {};
     // With no panel at a side the hero stands a little right of the middle on a wide screen, so the rail does not crowd him (D65).
     const free = inset.left > 0 || inset.right > 0;
@@ -411,6 +423,50 @@ export function createGymStage({
     return {
       top: round(box.top), bottom: round(box.bottom), left: round(box.left), right: round(box.right),
     };
+  }
+
+  // ---- Where the party's slots are, for the page ----
+  // The empty pedestal is shown only where the page lays tags over the picture, the party has a slot to fill, no partner stands in
+  // the picture, the pose shows the whole fighter and the pedestal fits: whole in the free width, clear of the hero's own. Made the
+  // first time it is wanted. The report is the pixels, from the middle of the window, of each pedestal's middle (`hero`, `partner`),
+  // and of the empty pedestal's tag (`ghost`: dx across and y down from the top, where the tag's foot stands, a hand over the roof), with the
+  // free width (`free`, in pixels from the left edge) so the page can find a place for the tag when there is no pedestal to put it over.
+  const spot = new THREE.Vector3();
+  const projectX = (x, y, z) => {
+    const [width, height] = canvasSize;
+    spot.set(x, y, z).project(camera);
+    return { x: (spot.x + 1) * 0.5 * width, y: (1 - spot.y) * 0.5 * height };
+  };
+  function reportTags(now) {
+    if (!current) return;
+    const [width, height] = canvasSize;
+    if (!floating || !height) {
+      if (current.ghost) current.ghost.visible = false;
+      onTags({ float: false });
+      return;
+    }
+    const free = shownRect(now);
+    const hero = projectX(current.platform.position.x, 0, current.platform.position.z);
+    const partner = current.partner && apart > 0 ? projectX(current.partnerPlatform.position.x, 0, 0) : null;
+    let ghost = null;
+    const wanted = slotsOn && PARTY_POSES.includes(wantedPose) && !current.partner?.built;
+    if (wanted && !current.ghost) current.ghost = current.room.addPlatform(GHOST.x, GHOST.z, GHOST.radius, { dim: true });
+    if (current.ghost) {
+      current.ghost.visible = wanted;
+      if (wanted) {
+        const box = platformBox(current.ghost);
+        // The camera sways six degrees either way, which moves the pedestal sideways by a hand's breadth: allowed for, so it is never in and out.
+        const fits = box !== null && box.left - SWAY_PX >= free.left + 12 && box.right + SWAY_PX <= free.right - 12;
+        current.ghost.visible = fits;
+        if (fits) {
+          const at = projectX(GHOST.x, GHOST.tagHeight, GHOST.z);
+          ghost = { dx: at.x - width / 2, y: at.y };
+        }
+      }
+    }
+    onTags({
+      float: true, hero: hero.x - width / 2, partner: partner ? partner.x - width / 2 : null, ghost, wanted, free: { left: free.left, right: free.right }, width,
+    });
   }
 
   // One line of scene statistics in the console, in the form the arena writes: what a frame of the gym costs (6.5). It
@@ -532,6 +588,7 @@ export function createGymStage({
       postFx.setScene(current.scene);
       postFx.setCamera(camera);
       place(seconds);
+      reportTags(seconds);
       if (canvasSize[0] !== (canvas.clientWidth || canvasSize[0]) || canvasSize[1] !== (canvas.clientHeight || canvasSize[1])) relayout();
       if (++framesDrawn === 2) report();
       // Once for each partner, the cost of a frame with two fighters in the picture (spec 6.5).
@@ -626,7 +683,8 @@ export function createGymStage({
           : null,
         apart: Math.round(apart * 1000) / 1000,
         hero: heroBox(),
-        platform: current ? { radius: Math.round(platformR * 1000) / 1000, box: platformBox(current.platform), partner: platformBox(current.partnerPlatform) } : null,
+        platform: current ? { radius: Math.round(platformR * 1000) / 1000, box: platformBox(current.platform), partner: platformBox(current.partnerPlatform), ghost: platformBox(current.ghost) } : null,
+        tags: { floating, slots: slotsOn },
         playerX: Math.round((current?.fighter.group.position.x ?? 0) * 1000) / 1000,
       };
     },

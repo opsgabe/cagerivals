@@ -10,7 +10,9 @@ import { installNodeEnv } from '../strike-harness/node-env.mjs';
 
 installNodeEnv();
 const THREE = await import('three');
-const { GYM_LIGHTING, PLATFORM, ROOF, createGymRoom } = await import('../../src/arena/gym/gym-room.js');
+const {
+  GHOST, GYM_LIGHTING, PLATFORM, ROOF, SIGN_X, createGymRoom,
+} = await import('../../src/arena/gym/gym-room.js');
 
 const TIERS = { high: { label: 'high' }, medium: { label: 'medium' }, lite: { label: 'lite' } };
 const lightsIn = (room) => { const found = []; room.group.traverse((o) => { if (o.isLight) found.push(o); }); return found; };
@@ -108,6 +110,53 @@ describe('the platforms', () => {
     assert.equal(room.platformCount, 0);
     const again = room.addPlatform(0.9);
     assert.equal(again.children[0].geometry, geometry, 'the geometry is still the room\'s');
+    room.dispose();
+  });
+});
+
+describe('the empty pedestal and the sign (Lobby v2 V3, D95 and D99)', () => {
+  test('an empty pedestal is a plinth and a top in dimmer materials, with no glow on the roof, and the room owns two materials more only once one is asked for', () => {
+    const room = createGymRoom({ tier: TIERS.medium });
+    const before = room.owned;
+    const lit = room.addPlatform(0, 0);
+    assert.deepEqual(room.owned, before, 'a lit platform allocates nothing');
+    const empty = room.addPlatform(GHOST.x, GHOST.z, GHOST.radius, { dim: true });
+    assert.equal(room.owned.materials, before.materials + 2, 'the two dim materials, made on first use');
+    assert.deepEqual([room.owned.geometries, room.owned.textures], [before.geometries, before.textures], 'the same geometry and texture');
+    assert.equal(empty.name, 'gym-platform-empty');
+    assert.equal(empty.children.length, 2);
+    assert.equal(lit.children.length, 3);
+    lit.children.slice(0, 2).forEach((child, i) => {
+      assert.equal(empty.children[i].geometry, child.geometry);
+      assert.ok(empty.children[i].material.emissiveIntensity <= child.material.emissiveIntensity * 0.31, 'about a third of the glow');
+      assert.equal(empty.children[i].material.emissiveMap, child.material.emissiveMap, 'the same maps, so the same shader program');
+    });
+    room.addPlatform(GHOST.x, GHOST.z, GHOST.radius, { dim: true });
+    assert.equal(room.owned.materials, before.materials + 2, 'and not again');
+    room.dispose();
+  });
+
+  test('it stands to the hero\'s right and behind him, smaller than his platform, and its tag floats a hand over the roof', () => {
+    assert.ok(GHOST.x > 0.6 && GHOST.x < 1.2, 'beside him');
+    assert.ok(GHOST.z < -0.5, 'behind his line, so it is a slot and not a second hero');
+    assert.ok(GHOST.radius < PLATFORM.pair && GHOST.radius > 0.25);
+    assert.ok(GHOST.tagHeight > 0 && GHOST.tagHeight < 0.3);
+  });
+
+  test('the neon sign stands right of the middle on a wide window and beyond a tall window\'s edge, so half of it is never cut by it', () => {
+    const room = createGymRoom({ tier: TIERS.lite });
+    const sign = room.group.children.find((child) => child.geometry?.parameters?.width === 2.2 && child.geometry?.parameters?.height === 0.55);
+    assert.ok(sign, 'the sign is in the room');
+    assert.equal(sign.position.x, SIGN_X.wide);
+    room.setView(16 / 9);
+    assert.equal(sign.position.x, 1.8);
+    room.setView(390 / 844);
+    assert.equal(sign.position.x, 3.6);
+    // A 390 x 844 view at the parapet's 13.1 m sees 1.62 m either side of the middle: the sign's near edge is past it.
+    const visible = 13.1 * Math.tan((15 * Math.PI) / 180) * (390 / 844);
+    assert.ok(sign.position.x - 1.1 > visible, `${sign.position.x - 1.1} against ${visible}`);
+    room.setView(1);
+    assert.equal(sign.position.x, SIGN_X.wide, 'a square window is a wide one');
     room.dispose();
   });
 });

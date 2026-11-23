@@ -34,7 +34,7 @@ async function until(check, what, ms = 60000) {
 }
 
 // A renderer that records what the stage asks of it and draws nothing.
-function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768]) {
+function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366, 768], extra = {}) {
   const listeners = {};
   const canvas = {
     clientWidth: width, clientHeight: height, style: {},
@@ -71,6 +71,7 @@ function stand(layout = () => ({ top: 48, bottom: 70 }), [width, height] = [1366
     layout: () => layout(),
     onFighter: (state) => calls.fighter.push(state),
     onActive: (on) => calls.active.push(on),
+    ...extra,
   });
   return {
     stage, renderer, postFx, arenaScene, calls, veilParent, listeners, setLook: (next) => { look = next; },
@@ -358,4 +359,138 @@ describe('the platforms of a pair are whole and clear of the panels (D85)', () =
       await wait(400);
     });
   }
+});
+
+// The empty pedestal of a free party slot, and what the stage tells the page about its pedestals (Lobby v2 step V3, D95).
+describe('the empty pedestal and the tags', () => {
+  const floating = (layout, size) => {
+    const reports = [];
+    const state = { slots: true, pose: 'float' };
+    const t = stand(layout, size, {
+      tags: () => state.pose,
+      slots: () => state.slots,
+      onTags: (tags) => reports.push(tags),
+    });
+    return { ...t, reports, state, last: () => reports.at(-1) };
+  };
+
+  test('on a phone (dock) the stage keeps no pedestal and says so: the page docks the slots', { timeout: 120000 }, async () => {
+    const t = floating();
+    t.state.pose = 'dock';
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    settle(t.stage, 0.3);
+    assert.deepEqual(t.last(), { float: false });
+    assert.equal(t.stage.debug().platform.ghost, null);
+    assert.equal(t.stage.debug().backdrop.platforms, 1, 'only the hero\'s own');
+    assert.deepEqual(t.stage.debug().tags, { floating: false, slots: false });
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('floating with a free slot: an empty pedestal stands behind him and to his right, dimmer than his, inside the free width', { timeout: 120000 }, async () => {
+    const t = floating();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    settle(t.stage, 0.3);
+    const d = t.stage.debug();
+    assert.equal(d.backdrop.platforms, 2, 'his and the empty one');
+    assert.ok(d.platform.ghost, 'the empty pedestal is in the picture');
+    assert.ok(d.platform.ghost.left > d.platform.box.left + 100, 'to his right');
+    assert.ok(d.platform.ghost.right <= 1366 - 12, 'whole in the window');
+    assert.ok(d.platform.ghost.bottom < d.platform.box.bottom, 'behind him, so higher in the picture');
+    const empty = t.stage.scene.getObjectByName('gym-platform-empty');
+    const lit = t.stage.scene.getObjectByName('gym-platform');
+    assert.ok(empty && lit);
+    const emissive = (group) => group.children.filter((m) => m.material?.emissiveIntensity !== undefined).map((m) => m.material.emissiveIntensity);
+    // The plinth and the top, each at a third of the lit one's glow: nobody stands on it.
+    emissive(empty).forEach((level, i) => assert.ok(level <= emissive(lit)[i] * 0.31, `dimmer: ${level} against ${emissive(lit)[i]}`));
+    assert.equal(empty.children.length, 2, 'a plinth and a top, no glow on the roof');
+    assert.equal(t.stage.debug().lights, 4, 'no light for it: the tier\'s lights are fixed');
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('it reports where the pedestals are: his middle, the tag over the empty one, in pixels from the middle of the window', { timeout: 120000 }, async () => {
+    const t = floating();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    settle(t.stage, 0.3);
+    const tags = t.last();
+    assert.equal(tags.float, true);
+    assert.equal(tags.wanted, true);
+    assert.equal(tags.partner, null);
+    // The free rectangle of this stand-in layout is 108 to 1366 wide (the shift of D65): his middle is 54 right of the middle.
+    assert.ok(Math.abs(tags.hero - 54) < 10, `hero ${tags.hero}`);
+    assert.ok(tags.ghost.dx > tags.hero + 150 && tags.ghost.dx < 1366 / 2, `ghost ${tags.ghost.dx}`);
+    assert.ok(tags.ghost.y > 100 && tags.ghost.y < 768, `ghost y ${tags.ghost.y}`);
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('with no slot to show there is no pedestal, and on the other poses (Customize, Shop) there is none either', { timeout: 120000 }, async () => {
+    const t = floating();
+    t.state.slots = false;
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    t.stage.relayout();
+    settle(t.stage, 0.3);
+    assert.equal(t.stage.debug().platform.ghost, null);
+    assert.equal(t.last().wanted, false);
+    t.state.slots = true;
+    t.stage.relayout();
+    settle(t.stage, 0.3);
+    assert.ok(t.stage.debug().platform.ghost, 'the slot came back');
+    t.stage.pose('body');
+    settle(t.stage, 1);
+    assert.equal(t.stage.debug().platform.ghost, null, 'a pose that is not the Gym or Social one shows none');
+    assert.equal(t.last().wanted, false);
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('with no room beside him the pedestal is not drawn and the page is told there is a slot with no pedestal (no-ghost)', { timeout: 120000 }, async () => {
+    const t = floating(() => ({ top: 48, bottom: 70, left: 420, right: 400 }));
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    settle(t.stage, 0.3);
+    assert.equal(t.stage.debug().platform.ghost, null);
+    assert.equal(t.last().ghost, null);
+    assert.equal(t.last().wanted, true);
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('a partner takes the pedestal\'s place: the empty one goes, and both numbers are reported, his to the left of hers', { timeout: 180000 }, async () => {
+    const t = floating();
+    t.stage.setPartner(BLUE);
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    await until(() => t.stage.debug().partner?.built, 'the partner to be built', 90000);
+    settle(t.stage, 1.5);
+    const tags = t.last();
+    assert.equal(tags.wanted, false, 'a slot that is filled wants no pedestal');
+    assert.equal(tags.ghost, null);
+    assert.ok(tags.hero < -100 && tags.partner > 100, `${tags.hero} and ${tags.partner}`);
+    assert.ok(Math.abs(tags.hero + tags.partner - 2 * 54) < 40, 'the two stand either side of the middle of the free width');
+    assert.equal(t.stage.debug().platform.ghost, null);
+    t.stage.setPartner(null);
+    settle(t.stage, 1.5);
+    assert.ok(t.last().ghost, 'and when he leaves the empty pedestal is back');
+    t.stage.leave();
+    await wait(300);
+  });
+
+  test('the empty pedestal is freed with the gym', { timeout: 120000 }, async () => {
+    const t = floating();
+    t.stage.enter();
+    await until(() => t.stage.active, 'active');
+    settle(t.stage, 0.3);
+    const ghost = t.stage.scene.getObjectByName('gym-platform-empty');
+    assert.ok(ghost);
+    t.stage.leave();
+    await wait(400);
+    assert.equal(t.stage.scene, null);
+    assert.equal(t.stage.debug().backdrop, null);
+  });
 });
