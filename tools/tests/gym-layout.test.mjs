@@ -330,22 +330,36 @@ describe('a Quick Match search where there is the least room (D115)', () => {
     return gym.slice(from, gym.indexOf('\n}\n', from));
   };
 
-  test('Larger text on a phone held sideways: FIGHT\'s label and the row\'s words are smaller, so SEARCHING and "Searching 0:05" stay in their boxes', () => {
+  test('bigger text on a phone held sideways: FIGHT\'s label and the row\'s words are smaller while it searches, so SEARCHING and "Searching 0:05" stay in their boxes', () => {
     const rules = block('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {');
-    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym\.is-searching \.cr-gym-fight \{\s*font-size: calc\(var\(--cr-step-2\) \* 0\.84\);\s*letter-spacing: 0\.06em;/);
-    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-search-words \{\s*display: flex;\s*flex-direction: column;/);
-    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-reserved \.cr-gym-cancel \{[^}]*font-size: calc\(var\(--cr-gym-fs-s\) \* 0\.8\);/);
-  });
-
-  test('and the panel is pulled down over the three mode rows (padding, 3 x 44 px, 2 x 2 px, the 4 px gap), above the card\'s row, wide enough for the honesty line', () => {
-    const rules = block('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {');
-    const panel = /:root\[data-text-size="larger"\] \.cr-gym-quick \{([^}]*)\}/.exec(rules)?.[1] ?? '';
-    assert.match(panel, /position: relative;/);
-    assert.match(panel, /z-index: 1;/);
-    assert.match(panel, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px \+ 2px\)\);/);
-    assert.match(panel, /width: min\(330px, 39vw\);/);
+    assert.match(rules, /:root\[data-text-size="large"\] \{\s*--cr-quick-small: 0\.9;/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \{\s*--cr-quick-small: 0\.8;/);
+    assert.match(rules, /\.cr-gym\.is-searching \.cr-gym-fight \{\s*letter-spacing: 0\.06em;/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym\.is-searching \.cr-gym-fight \{\s*font-size: calc\(var\(--cr-step-2\) \* 0\.84\);/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-search-words \{\s*display: flex;\s*flex-direction: column;[^}]*font-size: calc\(var\(--cr-gym-fs-s\) \* var\(--cr-quick-small\)\);/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-reserved \.cr-gym-cancel \{[^}]*font-size: calc\(var\(--cr-gym-fs-s\) \* var\(--cr-quick-small\)\);/);
     // The quiet line of the reserved row is two lines of the smaller type there, not one cut short.
     assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-idle-words > \.cr-gym-idle-short \{[^}]*white-space: normal;/);
+  });
+
+  test('and the panel is pulled down over the mode strip (Large, and Larger on a window wider than 900) or over the three rows of the list (Larger at 900 or less), above the card\'s row', () => {
+    const strip = block('@media (max-height: 500px) and (orientation: landscape) {\n  :root[data-text-size="large"] .cr-gym-quick');
+    const stripRule = /:root\[data-text-size="larger"\] \.cr-gym-quick \{([^}]*)\}/.exec(strip)?.[1] ?? '';
+    assert.match(stripRule, /position: relative;/);
+    assert.match(stripRule, /z-index: 1;/);
+    assert.match(stripRule, /width: min\(330px, 39vw\);/);
+    assert.match(stripRule, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 44px \+ 4px \+ 5px\)\);/);
+    const rows = block('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {');
+    assert.match(rows, /:root\[data-text-size="larger"\] \.cr-gym-quick \{\s*margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px \+ 2px\)\);/);
+    // The rows' block comes after the strip's, so at 900 or less the list wins at Larger text.
+    assert.ok(gym.indexOf('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {') > gym.indexOf('@media (max-height: 500px) and (orientation: landscape) {\n  :root[data-text-size="large"] .cr-gym-quick'));
+    // The strip is 44 px (the number the margin counts) and the list's rows are 44 px with 2 px between.
+    assert.match(gym, /\.cr-gym-mode \{[^}]*min-height: 44px;/);
+  });
+
+  test('on a laptop\'s height at bigger text Spotlight gives its place to a search, so the panel has the room for the honesty line', () => {
+    const rules = block('@media (min-width: 901px) and (max-height: 820px) {');
+    assert.match(rules, /:root\[data-text-size="large"\] \.cr-gym\.is-searching \.cr-gym-spot,\s*:root\[data-text-size="larger"\] \.cr-gym\.is-searching \.cr-gym-spot \{\s*display: none !important;/);
   });
 
   test('a phone held upright: the panel does not stand over the fighter, it is pulled down over the mode strip, and the hint for a second tab is not drawn', () => {
