@@ -519,9 +519,9 @@ describe('the platform is part of the fit (D85)', () => {
     assert.equal(cam.blendPoses(cam.POSES.gym, cam.POSES.social, 0.3).platform, 1);
   });
 
-  test('gym.js keeps its own vertical air (16 px over the stack, 10 at the window\'s edge, 24 over a sheet) and the sides stay FOOTING\'s (24 and 12)', () => {
+  test('gym.js keeps its own vertical air (12 px over the stack, 8 at the window\'s edge, 24 over a sheet) and the sides stay FOOTING\'s (24 and 12)', () => {
     const source = readFileSync(new URL('../../src/ui/gym.js', import.meta.url), 'utf8');
-    assert.match(source, /FOOT_AIR = \{ panel: 16, edge: 10, sheet: 24 \}/);
+    assert.match(source, /FOOT_AIR = \{ panel: 12, edge: 8, sheet: 24 \}/);
     assert.equal(cam.FOOTING.panel, 24, 'the sides');
     assert.equal(cam.FOOTING.edge, 12);
   });
@@ -532,9 +532,9 @@ describe('the platform is part of the fit (D85)', () => {
 describe('headroom: sky between the bar and his hair, and the hero stays 72 percent or more', () => {
   // The Gym tab as the real page lays it out, with the headroom gym.js asks for (3.2 percent of the height).
   const REAL = [
-    { name: '1920x1080', width: 1920, height: 1080, inset: { bar: 64.8, stack: 70, air: 16, left: 2 * 77 } },
-    { name: '1366x768', width: 1366, height: 768, inset: { bar: 46.1, stack: 52.4, air: 16, left: 2 * 55 } },
-    { name: '844x390', width: 844, height: 390, inset: { bar: 44, stack: 0, air: 10, left: 252, right: 264 } },
+    { name: '1920x1080', width: 1920, height: 1080, inset: { bar: 64.8, stack: 70, air: 12, left: 2 * 77 } },
+    { name: '1366x768', width: 1366, height: 768, inset: { bar: 46.1, stack: 52.4, air: 12, left: 2 * 55 } },
+    { name: '844x390', width: 844, height: 390, inset: { bar: 44, stack: 0, air: 8, left: 252, right: 264 } },
   ];
   const withHead = (size) => ({ ...size.inset, head: Math.round(0.032 * size.height) });
 
@@ -554,7 +554,8 @@ describe('headroom: sky between the bar and his hair, and the hero stays 72 perc
       const got = seen({ ...size, inset: withHead(size) });
       const clear = got.head - size.inset.bar;
       assert.ok(clear >= 0.03 * size.height, `${clear.toFixed(1)} px of sky, ${(0.03 * size.height).toFixed(1)} wanted`);
-      assert.ok(got.fraction >= cam.HERO_SHARE.min && got.fraction <= cam.HERO_SHARE.max, `hero is ${(got.fraction * 100).toFixed(1)} percent`);
+      // The model says 73 or more because the real page reads up to 1.1 point under it (the bounce of his guard, the measure of the head): 72 is the floor there.
+      assert.ok(got.fraction >= 0.73 && got.fraction <= cam.HERO_SHARE.max, `hero is ${(got.fraction * 100).toFixed(1)} percent`);
       const floor = size.height - (size.inset.stack ?? 0);
       assert.ok(got.bottom <= floor - size.inset.air + 0.5, `the platform ends at ${got.bottom.toFixed(1)}, over ${floor - size.inset.air}`);
     });

@@ -40,6 +40,8 @@ export const HERO_SHIFT = Object.freeze({ share: 0.04, minWidth: 1100 });
 export const HERO_LEAN = 0.04;
 /** Pixels of air kept between the hero and the bar, and the hero and the stack, when the pose is pulled back to fit between them. */
 export const BAND_AIR = 8;
+/** What is kept over a lone hero's platform and under his head besides the headroom (`rect.head`): the model of his head is within about 5 px of the real one, so 5 px in all (2.5 each side once centred). Two fighters keep BAND_AIR times 2.25. */
+export const SOLO_AIR = 5;
 /**
  * The platform the hero stands on, as the fit sees it (Lobby v2 repair, D85). The whole of it must show, front rim and skirt
  * included: `panel` pixels clear of any panel (the name and party stack, the rail, the sheet) and `edge` pixels of the window's
@@ -259,7 +261,7 @@ export function fitPose(pose, height, rect, share = 0.92, span = 0, radius = 0, 
   const air = radius > 0 ? rect.air ?? 0 : 0; // clear of the stack below the platform's front, when there is a platform
   // What is kept between his head and the bar, over his platform's front and the air: the model of his head is within about 5 px
   // of the real one alone and about 8 px when he is turned toward a partner, so a little more than BAND_AIR, and more for two.
-  const margin = radius > 0 ? BAND_AIR * (span > 0 ? 2.25 : 1.25) : BAND_AIR;
+  const margin = radius > 0 ? (span > 0 ? BAND_AIR * 2.25 : SOLO_AIR) : BAND_AIR;
   const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.head ?? 0) - (rect.stack ?? 0) - air - margin);
   let distance = pose.distance;
   if (radius > 0) {

@@ -93,11 +93,11 @@ function roomStage(room) {
 
 // Pixels between a party of two on a narrow screen and the rail on one side, the friends card on the other.
 const PAIR_GAP = 8;
-// How far the hero's platform is kept from what lies under it: 16 px from the name and party stack (it was 24 until the headroom below
-// took its share of the room, and the hero may not shrink under 72 percent of the view, D101), 10 px from the window's own edge (a
+// How far the hero's platform is kept from what lies under it: 12 px from the name and party stack (it was 24 until the headroom below
+// took its share of the room, and the hero may not shrink under 72 percent of the view, D101), 8 px from the window's own edge (a
 // phone held sideways has the stack in a column beside him, nothing under him), 24 px over a sheet. These are heights only: how far the platform keeps from
 // a panel at its sides is FOOTING in src/arena/gym/gym-camera.js (24 and 12 px), which they no longer repeat.
-const FOOT_AIR = { panel: 16, edge: 10, sheet: 24 };
+const FOOT_AIR = { panel: 12, edge: 8, sheet: 24 };
 // How much sky is kept between the top bar and the top of his hair, as a share of the window's height (3.2 percent: 35 px at 1080, 25 at
 // 768, 12 at 390; the reference lobby has air over the hero, and 3 percent is the least that reads as standing in a scene, D101).
 const HEAD_AIR = 0.032;
