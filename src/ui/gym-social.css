@@ -177,6 +177,59 @@
   max-height: calc(100% - var(--cr-soc-top) - var(--cr-soc-bottom));
 }
 
+/* With nobody to show (no friends, requests or party invites) the column is a small tile, not the second heaviest thing on the screen
+   (Quick Match repair, D117): the title and where it is on one row, the add field, one short line. The sentences that explain the field
+   ("3 to 16 letters...") stay for a screen reader, which reads them as the field's description, and the second sentence of the empty
+   line waits for a friend to be wanted. The backing is the same 0.88 as every box over the picture (rule 3), so what lightens it is that
+   there is less of it. It grows downward when a friend, a request or an invite arrives. */
+.cr-soc-gym.is-persistent .cr-soc-panel.is-bare {
+  gap: var(--cr-space-1);
+  padding: var(--cr-space-2) var(--cr-space-3);
+}
+
+.cr-soc-gym.is-persistent .cr-soc-panel.is-bare .cr-soc-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cr-space-2);
+  min-height: 0;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-panel.is-bare .cr-soc-where {
+  flex: 1 1 auto;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare {
+  gap: var(--cr-space-1);
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-lines {
+  min-height: 0;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-friends .cr-soc-heading,
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-skeleton,
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-empty-more {
+  display: none;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-section {
+  margin-bottom: 0;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-empty {
+  margin: 0;
+}
+
 .cr-soc-head {
   flex: none;
   display: grid;

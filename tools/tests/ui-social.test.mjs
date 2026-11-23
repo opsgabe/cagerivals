@@ -9,6 +9,7 @@ import {
   after, before, beforeEach, describe, mock, test,
 } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   fire, installFakeDom, restoreDom,
@@ -785,6 +786,53 @@ describe('the friends column', () => {
     assert.equal(visible(social.handle), true);
     assert.equal(social.gymPanel.classList.contains('is-persistent'), false);
     assert.equal(social.insets(), null);
+  });
+
+  test('with nobody to show the column draws itself small, and with anything in the list it does not (D116)', () => {
+    const { persistent } = column(true);
+    const { social } = built({ open: false, persistent });
+    social.setTab('gym');
+    const small = () => social.gymPanel.classList.contains('is-bare') || one(social.gymPanel, 'cr-soc-panel').classList.contains('is-bare');
+    assert.equal(small(), false, 'before the first snapshot it keeps the size of the loading rows, it does not jump');
+    social.setSocial(snapshot());
+    assert.equal(small(), true, 'no friends, no requests, no invites');
+    assert.equal(social.views.panel.element.classList.contains('is-bare'), true);
+    assert.equal(social.views.tab.element.classList.contains('is-bare'), false, 'the Social tab is never small');
+    social.setSocial(snapshot({ friends: [friend('mara', 'online')] }));
+    assert.equal(small(), false, 'a friend');
+    social.setSocial(snapshot());
+    assert.equal(small(), true);
+    social.setSocial(snapshot({ incoming: [request('q-1', 'Tess')] }));
+    assert.equal(small(), false, 'a friend request');
+    social.setSocial(snapshot());
+    social.setParty({ party: null, incoming: [{ id: 'iv-1', partyId: 'p', person: { id: 'x', displayName: 'Rook' }, expiresAt: 1 }] });
+    assert.equal(small(), false, 'a party invite');
+    social.setParty({ party: null, incoming: [] });
+    assert.equal(small(), true, 'gone again');
+  });
+
+  test('the small column still says everything to a screen reader: the field keeps its description and the empty line is the same words', () => {
+    const { persistent } = column(true);
+    const { social } = built({ open: false, persistent });
+    social.setTab('gym');
+    social.setSocial(snapshot());
+    const view = social.views.panel.element;
+    const input = one(view, 'cr-soc-input');
+    const hint = one(view, 'cr-soc-hint');
+    assert.match(input.getAttribute('aria-describedby'), new RegExp(hint.id));
+    assert.match(hint.textContent, /^3 to 16 letters, numbers, spaces, - or _\./);
+    const empty = one(view, 'cr-soc-empty-friends');
+    assert.equal(one(empty, 'cr-soc-empty-lead').textContent, 'No friends yet.');
+    assert.equal(`${one(empty, 'cr-soc-empty-lead').textContent}${one(empty, 'cr-soc-empty-more').textContent}`, empty.textContent);
+  });
+
+  test('the style sheet draws the small column as a tile: one row for the title, the hint and the second sentence not drawn, and only for the column', () => {
+    const css = readFileSync(new URL('../../src/ui/gym-social.css', import.meta.url), 'utf8');
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-panel\.is-bare \.cr-soc-head \{\s*display: flex;/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel\.is-bare \.cr-soc-hint \{\s*position: absolute;[^}]*clip: rect\(0 0 0 0\);/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel\.is-bare \.cr-soc-empty-more \{\s*display: none;/);
+    // Nothing of it applies to the drawer a player opens, or to the Social tab: every selector of it starts with the column.
+    for (const rule of css.match(/[^{}]*is-bare[^{}]*\{/g)) assert.match(rule.trim(), /^(\/\*[\s\S]*?\*\/\s*)?\.cr-soc-gym\.is-persistent /, rule.trim().slice(0, 80));
   });
 
   test('it is the Gym tab\'s panel only: the Social tab has its own and any other tab has none', () => {

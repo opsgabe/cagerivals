@@ -311,7 +311,11 @@ function createFriendsView({
   const friendsSection = section('cr-soc-friends', 'Friends');
   const sent = section('cr-soc-sent', 'Sent');
   const blocked = section('cr-soc-blocked', 'Blocked');
+  // The first sentence and the rest in two runs of one paragraph (its text is the same): a column with nobody in it says only the first (D117).
   const empty = el('p', 'cr-soc-empty cr-soc-empty-friends');
+  const emptyLead = el('span', 'cr-soc-empty-lead');
+  const emptyMore = el('span', 'cr-soc-empty-more');
+  empty.append(emptyLead, emptyMore);
   const emptyRequests = el('p', 'cr-soc-empty cr-soc-empty-requests', EMPTY_REQUESTS);
   const skeleton = el('div', 'cr-soc-skeleton');
   skeleton.setAttribute('aria-hidden', 'true');
@@ -329,6 +333,7 @@ function createFriendsView({
   let partyState = null; // { party, incoming } from the service
   let self = { id: '', displayName: '' };
   let busy = false;
+  let bare = false;
   const dropped = new Set(); // rows the service said are gone, until the next snapshot says otherwise
   let revision = -1;
   const rows = new Map(); // key -> { node, ... }
@@ -622,7 +627,14 @@ function createFriendsView({
     renderRequests();
     const none = social !== null && friends.length === 0;
     setHidden(empty, !none);
-    setText(empty, mode === 'local' ? EMPTY_FRIENDS_LOCAL : EMPTY_FRIENDS);
+    const emptyText = mode === 'local' ? EMPTY_FRIENDS_LOCAL : EMPTY_FRIENDS;
+    const cut = emptyText.indexOf('. ') + 1;
+    setText(emptyLead, emptyText.slice(0, cut));
+    setText(emptyMore, emptyText.slice(cut));
+    // Nobody to show: no friends, no requests, no party invites (and not waiting on the first answer, which has its own size). The column
+    // draws itself small then, a title, the add field and one line (D117); the Social tab never does.
+    bare = !wide && social !== null && friends.length === 0 && incoming.length === 0 && (partyState?.incoming ?? []).length === 0;
+    root.classList.toggle('is-bare', bare);
     setAttr(friendsSection.list, 'aria-busy', social === null ? 'true' : null);
     // A control that was focused and is gone (a request just answered, a friend removed) hands focus to the add field,
     // so a keyboard player is never left on the page behind.
@@ -682,6 +694,8 @@ function createFriendsView({
     },
     onAdd: (cb) => channels.add.add(cb),
     get friendCount() { return (social?.friends ?? []).length; },
+    /** True while the list has nothing to show (no friends, requests or invites) and the panel draws itself small. */
+    get bare() { return bare; },
   };
 }
 
@@ -772,6 +786,11 @@ export function createGymSocial(parent, {
     handle.setAttribute('aria-label', `Friends${lines.ready ? `, ${lines.status}${lines.requests ? `, ${lines.requests}` : ''}` : ''}. Open the friends list.`);
   }
 
+  // The panel is small while there is nothing in its list; the style sheet reads the class (and only for the column).
+  function paintBare() {
+    panel.classList.toggle('is-bare', panelView.bare);
+  }
+
   // Whether the panel is drawn: when the player opened it, or always while the screen is big enough to keep it as a column.
   const column = () => persistent() === true;
   const shown = () => open || column();
@@ -827,9 +846,11 @@ export function createGymSocial(parent, {
       social = state;
       for (const view of views) view.set({ social: state });
       paintHandle();
+      paintBare();
     },
     setParty(state) {
       for (const view of views) view.set({ party: state });
+      paintBare();
     },
     setSelf(self) {
       for (const view of views) view.set({ self });
