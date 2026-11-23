@@ -342,7 +342,7 @@ describe('a Quick Match search where there is the least room (D115)', () => {
     const panel = /:root\[data-text-size="larger"\] \.cr-gym-quick \{([^}]*)\}/.exec(rules)?.[1] ?? '';
     assert.match(panel, /position: relative;/);
     assert.match(panel, /z-index: 1;/);
-    assert.match(panel, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px\)\);/);
+    assert.match(panel, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px \+ 2px\)\);/);
     assert.match(panel, /width: min\(330px, 39vw\);/);
     // The quiet line of the reserved row is two lines of the smaller type there, not one cut short.
     assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-idle-words > \.cr-gym-idle-short \{[^}]*white-space: normal;/);
