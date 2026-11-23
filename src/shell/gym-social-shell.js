@@ -177,17 +177,15 @@ export function createSocialShell({
 
   // The friends panel: open or closed is remembered, and a link can open it (`?friends=open`), which is not remembered.
   const startOpen = params.get('friends') === 'open' || loadGymState().friendsOpen;
-  const openChanged = (open) => {
-    gym.element.classList.toggle('is-friends-open', open);
-    stage.relayout();
-  };
-  if (startOpen) {
-    view.open({ focus: false });
-    gym.element.classList.add('is-friends-open');
-  }
+  // What is drawn (the player's choice, or the column a big screen keeps open) is what the layout follows (Lobby v2, D97).
+  if (startOpen) view.open({ focus: false });
+  gym.element.classList.toggle('is-friends-open', view.isOpen);
   view.onOpenChange((open) => {
     if (params.get('friends') !== 'open' || !open) saveGymState({ friendsOpen: open });
-    openChanged(open);
+  });
+  view.onShownChange((shown) => {
+    gym.element.classList.toggle('is-friends-open', shown);
+    stage.relayout();
   });
 
   // ---- The service's states ----

@@ -124,11 +124,13 @@ function stubDialog(box) {
   };
 }
 
-function built({ mode = 'local', narrow = false, open = true } = {}) {
+function built({
+  mode = 'local', narrow = false, open = true, persistent = () => false,
+} = {}) {
   const a = actions();
   const dialogs = [];
   const social = createGymSocial(parent, {
-    mode, actions: a.api, narrow: () => narrow, dialog: stubDialog(dialogs),
+    mode, actions: a.api, narrow: () => narrow, persistent, dialog: stubDialog(dialogs),
   });
   parent.append(social.gymPanel, social.tabPanel);
   social.setSelf({ id: 'kai', displayName: 'Kai' });
@@ -756,6 +758,83 @@ describe('the drawer', () => {
     assert.equal(social.isOpen, false, 'a locked handle does not open');
     social.setBusy(false);
     assert.equal(one(social.views.panel.element, 'cr-soc-accept').getAttribute('aria-disabled'), null);
+  });
+});
+
+// Lobby v2 step V3 (D97): from 1366 px wide the Gym tab keeps the panel open as a column; below that it is a drawer.
+describe('the friends column', () => {
+  const column = (on = true) => {
+    const state = { on };
+    return { state, persistent: () => state.on };
+  };
+
+  test('where the screen is big enough the panel is drawn without being opened: no handle, no Close button, the room it takes is reported', () => {
+    const { state, persistent } = column(true);
+    const { social } = built({ open: false, persistent });
+    social.setTab('gym');
+    social.setSocial(snapshot());
+    assert.equal(social.isOpen, true, 'shown');
+    assert.equal(social.isColumn, true);
+    assert.equal(visible(social.handle), false, 'the handle is not drawn');
+    assert.equal(visible(one(social.gymPanel, 'cr-soc-panel')), true);
+    assert.equal(social.gymPanel.classList.contains('is-persistent'), true, 'the style sheet drops the Close button on it');
+    assert.ok(social.insets(), 'the picture is centred in what is left');
+    state.on = false;
+    social.setTab('gym');
+    assert.equal(social.isOpen, false, 'a smaller window is the drawer again: nothing was opened');
+    assert.equal(visible(social.handle), true);
+    assert.equal(social.gymPanel.classList.contains('is-persistent'), false);
+    assert.equal(social.insets(), null);
+  });
+
+  test('it is the Gym tab\'s panel only: the Social tab has its own and any other tab has none', () => {
+    const { persistent } = column(true);
+    const { social } = built({ open: false, persistent });
+    social.setTab('social');
+    assert.deepEqual([visible(social.gymPanel), visible(social.tabPanel)], [false, true]);
+    social.setTab('customize');
+    assert.deepEqual([visible(social.gymPanel), visible(social.tabPanel)], [false, false]);
+    assert.equal(social.insets(), null, 'a hidden panel takes no room');
+  });
+
+  test('Escape does not close a column, even on a narrow-width query, and the player\'s own open choice is kept for when it is a drawer', () => {
+    const { state, persistent } = column(true);
+    const { social } = built({ narrow: true, open: false, persistent });
+    social.setTab('gym');
+    social.open({ focus: false });
+    assert.equal(social.dismissDrawer(), false, 'a column stays');
+    assert.equal(social.isOpen, true);
+    state.on = false;
+    assert.equal(social.dismissDrawer(), true, 'the drawer the player opened closes');
+  });
+
+  test('a window that grows into the column\'s size, or out of it, tells the page what is drawn now, and what the player chose is not touched', () => {
+    const real = globalThis.matchMedia;
+    const listeners = [];
+    globalThis.matchMedia = () => ({ matches: false, addEventListener: (type, fn) => { if (type === 'change') listeners.push(fn); } });
+    try {
+      const { state, persistent } = column(false);
+      const { social } = built({ open: false, persistent });
+      social.setTab('gym');
+      const drawn = [];
+      const chosen = [];
+      social.onShownChange((value) => drawn.push(value));
+      social.onOpenChange((value) => chosen.push(value));
+      assert.equal(listeners.length, 1, 'one listener on the query');
+      state.on = true;
+      listeners[0]();
+      assert.deepEqual(drawn, [true]);
+      assert.equal(visible(one(social.gymPanel, 'cr-soc-panel')), true);
+      state.on = false;
+      listeners[0]();
+      assert.deepEqual(drawn, [true, false]);
+      assert.equal(visible(social.handle), true);
+      assert.deepEqual(chosen, [], 'growing the window is not the player opening it: nothing is remembered');
+      social.open({ focus: false });
+      assert.deepEqual([drawn.at(-1), chosen.at(-1)], [true, true], 'the player\'s own open says both');
+    } finally {
+      if (real) globalThis.matchMedia = real; else delete globalThis.matchMedia;
+    }
   });
 });
 

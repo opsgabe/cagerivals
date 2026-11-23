@@ -28,6 +28,9 @@ import {
 } from './social-model.js';
 
 let count = 0;
+// From this size on the Gym tab keeps the friends panel open as a column at the right (Lobby v2, D97). The same query is in
+// gym-social.css, where the invites and the Close button follow it.
+export const PERSISTENT_QUERY = '(min-width: 1366px) and (min-height: 600px) and (orientation: landscape)';
 const NOTE_MS = 6000; // how long "Request sent to Mara Vale." stays under the field
 
 // Puts `nodes` in `parent` in order, touching the DOM only when the list really changed: moving a focused button out of
@@ -691,9 +694,10 @@ function createFriendsView({
  */
 export function createGymSocial(parent, {
   mode = 'local', actions, narrow = () => globalThis.matchMedia?.('(max-width: 1099px)').matches === true, dialog = createDialog,
+  persistent = () => globalThis.matchMedia?.(PERSISTENT_QUERY).matches === true,
 }) {
   const uid = `cr-soc-${++count}`;
-  const channels = { open: channel() };
+  const channels = { open: channel(), shown: channel() };
   const dialogs = createSafetyDialogs(parent, { mode, actions, dialog });
   const ask = { block: dialogs.block, report: dialogs.report };
 
@@ -768,14 +772,20 @@ export function createGymSocial(parent, {
     handle.setAttribute('aria-label', `Friends${lines.ready ? `, ${lines.status}${lines.requests ? `, ${lines.requests}` : ''}` : ''}. Open the friends list.`);
   }
 
+  // Whether the panel is drawn: when the player opened it, or always while the screen is big enough to keep it as a column.
+  const column = () => persistent() === true;
+  const shown = () => open || column();
+
   function paint() {
     const onGym = tab === 'gym';
+    const on = shown();
     gymPanel.hidden = !onGym;
     tabPanel.hidden = tab !== 'social';
-    setHidden(handle, open);
-    setHidden(panel, !open);
-    handle.setAttribute('aria-expanded', String(open));
-    gymPanel.classList.toggle('is-open', open && onGym);
+    setHidden(handle, on);
+    setHidden(panel, !on);
+    handle.setAttribute('aria-expanded', String(on));
+    gymPanel.classList.toggle('is-open', on && onGym);
+    gymPanel.classList.toggle('is-persistent', column());
   }
 
   function setOpen(next, { focus = true } = {}) {
@@ -784,6 +794,7 @@ export function createGymSocial(parent, {
     open = now;
     paint();
     channels.open.emit(open);
+    channels.shown.emit(shown());
     if (!focus) return;
     if (open) panel.focus({ preventScroll: true });
     else handle.focus({ preventScroll: true });
@@ -791,6 +802,14 @@ export function createGymSocial(parent, {
 
   handle.addEventListener('click', () => { if (!busy) setOpen(true); });
   closeButton.addEventListener('click', () => setOpen(false));
+
+  // A window that grows into (or out of) the column's size changes what is drawn; the page's layout is told like any open or close.
+  const query = globalThis.matchMedia?.(PERSISTENT_QUERY);
+  const onQuery = () => {
+    paint();
+    channels.shown.emit(shown());
+  };
+  query?.addEventListener?.('change', onQuery);
 
   paintHandle();
   paint();
@@ -826,7 +845,10 @@ export function createGymSocial(parent, {
       setAttr(handle, 'aria-disabled', busy ? 'true' : null);
     },
 
-    get isOpen() { return open; },
+    /** True while the panel is drawn on the Gym tab: opened by the player, or kept open as a column on a big screen. */
+    get isOpen() { return shown(); },
+    /** True while the screen is big enough that the panel is a column the player cannot close. */
+    get isColumn() { return column(); },
     get tab() { return tab; },
     /** Opens the panel on the Gym tab and puts focus in it (focus: false leaves it where it is: a link opened it). */
     open: (options) => setOpen(true, options),
@@ -846,14 +868,14 @@ export function createGymSocial(parent, {
       return panelView.closeMenus() || tabView.closeMenus();
     },
     dismissDrawer() {
-      if (!open || tab !== 'gym' || gymPanel.hidden || !narrow()) return false;
+      if (!open || column() || tab !== 'gym' || gymPanel.hidden || !narrow()) return false;
       setOpen(false);
       return true;
     },
 
     /** The room this panel leaves for the fighter: { right } while the Gym tab's panel is open. */
     insets() {
-      if (!open || panel.hidden || gymPanel.hidden) return null;
+      if (!shown() || panel.hidden || gymPanel.hidden) return null;
       const box = panel.getBoundingClientRect();
       const width = globalThis.innerWidth;
       if (box.left <= 1 && box.right >= width - 1) return { right: 0, bottom: Math.max(0, globalThis.innerHeight - box.top) };
@@ -866,7 +888,10 @@ export function createGymSocial(parent, {
       if (box.left <= 1 && box.right >= width - 1) return { right: 0, bottom: Math.max(0, globalThis.innerHeight - box.top) };
       return { right: Math.max(0, width - box.left), bottom: 0 };
     },
+    /** cb(open) when the player opens or closes the panel: the choice that is remembered. */
     onOpenChange: (cb) => channels.open.add(cb),
+    /** cb(shown) whenever what is drawn changes: the player's choice, or the window growing into or out of the column's size. */
+    onShownChange: (cb) => channels.shown.add(cb),
     /** For tests: what is in each view. */
     get views() { return { panel: panelView, tab: tabView }; },
   };
