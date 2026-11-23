@@ -108,6 +108,15 @@ focus: none
             </span>
             <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
           </div>
+          <div class="cr-gym-idle" hidden>
+            <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+            <span class="cr-gym-idle-words">
+              <span class="cr-gym-idle-long" aria-hidden="true"></span>
+              <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+              <span class="cr-gym-idle-short" aria-hidden="true"></span>
+              <span class="cr-visually-hidden"></span>
+            </span>
+          </div>
         </div>
         <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
         <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -226,6 +235,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
             </span>
             <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
           </div>
+          <div class="cr-gym-idle" hidden>
+            <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+            <span class="cr-gym-idle-words">
+              <span class="cr-gym-idle-long" aria-hidden="true"></span>
+              <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+              <span class="cr-gym-idle-short" aria-hidden="true"></span>
+              <span class="cr-visually-hidden"></span>
+            </span>
+          </div>
         </div>
         <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
         <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -343,6 +361,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
               <span class="cr-gym-search-time" aria-hidden="true"></span>
             </span>
             <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+          </div>
+          <div class="cr-gym-idle" hidden>
+            <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+            <span class="cr-gym-idle-words">
+              <span class="cr-gym-idle-long" aria-hidden="true"></span>
+              <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+              <span class="cr-gym-idle-short" aria-hidden="true"></span>
+              <span class="cr-visually-hidden"></span>
+            </span>
           </div>
         </div>
         <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
@@ -623,6 +650,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
     </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
+    </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
   <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -668,6 +704,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <span class="cr-gym-search-time" aria-hidden="true"></span>
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+    </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
     </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
@@ -715,6 +760,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
     </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
+    </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
   <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -760,6 +814,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <span class="cr-gym-search-time" aria-hidden="true"></span>
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+    </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
     </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
@@ -807,6 +870,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
     </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
+    </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
   <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -853,6 +925,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
     </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
+    </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
   <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -888,6 +969,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <span class="cr-gym-search-time" aria-hidden="true"></span>
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+    </div>
+    <div class="cr-gym-idle">
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true">"A room of your own"</span>
+        <span class="cr-gym-idle-desc" aria-hidden="true">"Make one or join with a code"</span>
+        <span class="cr-gym-idle-short" aria-hidden="true">"Make or join a room"</span>
+        <span class="cr-visually-hidden">"A room of your own: make one or join with a code."</span>
+      </span>
     </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Private Room: make or join a room"</p>
@@ -934,6 +1024,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <span class="cr-gym-search-time" aria-hidden="true"></span>
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+    </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true">"A room of your own"</span>
+        <span class="cr-gym-idle-desc" aria-hidden="true">"Make one or join with a code"</span>
+        <span class="cr-gym-idle-short" aria-hidden="true">"Make or join a room"</span>
+        <span class="cr-visually-hidden">"A room of your own: make one or join with a code."</span>
+      </span>
     </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"In room ABC234"</p>
@@ -1050,6 +1149,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
             </span>
             <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
           </div>
+          <div class="cr-gym-idle" hidden>
+            <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+            <span class="cr-gym-idle-words">
+              <span class="cr-gym-idle-long" aria-hidden="true"></span>
+              <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+              <span class="cr-gym-idle-short" aria-hidden="true"></span>
+              <span class="cr-visually-hidden"></span>
+            </span>
+          </div>
         </div>
         <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
         <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Loading..."</button>
@@ -1089,6 +1197,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
     </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
+    </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
   <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Loading..."</button>
@@ -1124,6 +1241,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <span class="cr-gym-search-time" aria-hidden="true"></span>
       </span>
       <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+    </div>
+    <div class="cr-gym-idle" hidden>
+      <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+      <span class="cr-gym-idle-words">
+        <span class="cr-gym-idle-long" aria-hidden="true"></span>
+        <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+        <span class="cr-gym-idle-short" aria-hidden="true"></span>
+        <span class="cr-visually-hidden"></span>
+      </span>
     </div>
   </div>
   <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
@@ -1240,6 +1366,15 @@ focus: button.cr-btn.cr-gym-retry
             </span>
             <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
           </div>
+          <div class="cr-gym-idle" hidden>
+            <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+            <span class="cr-gym-idle-words">
+              <span class="cr-gym-idle-long" aria-hidden="true"></span>
+              <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+              <span class="cr-gym-idle-short" aria-hidden="true"></span>
+              <span class="cr-visually-hidden"></span>
+            </span>
+          </div>
         </div>
         <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
         <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -1303,6 +1438,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
       </div>
+      <div class="cr-gym-idle" hidden>
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true"></span>
+          <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+          <span class="cr-gym-idle-short" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </span>
+      </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
     <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" type="button">"FIGHT"</button>
@@ -1363,6 +1507,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
           <span class="cr-gym-search-time" aria-hidden="true"></span>
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+      </div>
+      <div class="cr-gym-idle" hidden>
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true"></span>
+          <span class="cr-gym-idle-desc" aria-hidden="true"></span>
+          <span class="cr-gym-idle-short" aria-hidden="true"></span>
+          <span class="cr-visually-hidden"></span>
+        </span>
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Practice: you vs CPU"</p>
@@ -1517,6 +1670,15 @@ focus: button.cr-btn.cr-gym-cancel
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
       </div>
+      <div class="cr-gym-idle" hidden>
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true">"If nobody answers"</span>
+          <span class="cr-gym-idle-desc" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-gym-idle-short" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-visually-hidden">"If nobody answers, the CPU steps in after 8 seconds."</span>
+        </span>
+      </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
     <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Searching"</button>
@@ -1585,6 +1747,15 @@ focus: button.cr-btn.cr-gym-cancel
           <span class="cr-gym-search-time" aria-hidden="true"></span>
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+      </div>
+      <div class="cr-gym-idle" hidden>
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true">"If nobody answers"</span>
+          <span class="cr-gym-idle-desc" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-gym-idle-short" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-visually-hidden">"If nobody answers, the CPU steps in after 8 seconds."</span>
+        </span>
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
@@ -1655,6 +1826,15 @@ focus: button.cr-btn.cr-gym-cancel
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" hidden type="button">"Cancel"</button>
       </div>
+      <div class="cr-gym-idle" hidden>
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true">"If nobody answers"</span>
+          <span class="cr-gym-idle-desc" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-gym-idle-short" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-visually-hidden">"If nobody answers, the CPU steps in after 8 seconds."</span>
+        </span>
+      </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
     <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Loading..."</button>
@@ -1723,6 +1903,15 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
           <span class="cr-gym-search-time" aria-hidden="true"></span>
         </span>
         <button class="cr-btn cr-gym-cancel" aria-label="Cancel search" type="button">"Cancel"</button>
+      </div>
+      <div class="cr-gym-idle">
+        <span class="cr-gym-idle-dot" aria-hidden="true"></span>
+        <span class="cr-gym-idle-words">
+          <span class="cr-gym-idle-long" aria-hidden="true">"If nobody answers"</span>
+          <span class="cr-gym-idle-desc" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-gym-idle-short" aria-hidden="true">"CPU steps in after 8 s"</span>
+          <span class="cr-visually-hidden">"If nobody answers, the CPU steps in after 8 seconds."</span>
+        </span>
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>

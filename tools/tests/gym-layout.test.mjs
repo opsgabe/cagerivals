@@ -344,6 +344,8 @@ describe('a Quick Match search where there is the least room (D115)', () => {
     assert.match(panel, /z-index: 1;/);
     assert.match(panel, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px\)\);/);
     assert.match(panel, /width: min\(330px, 39vw\);/);
+    // The quiet line of the reserved row is two lines of the smaller type there, not one cut short.
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-idle-words > \.cr-gym-idle-short \{[^}]*white-space: normal;/);
   });
 
   test('a phone held upright: the panel does not stand over the fighter, it is pulled down over the mode strip, and the hint for a second tab is not drawn', () => {
@@ -353,6 +355,8 @@ describe('a Quick Match search where there is the least room (D115)', () => {
     assert.match(panel, /z-index: 1;/);
     assert.match(panel, /margin: 0 var\(--cr-space-2\) calc\(-1 \* \(var\(--cr-space-2\) \* 2 \+ 44px \+ 2px\)\);/);
     assert.match(rules, /\.cr-gym-quick > \.cr-gym-quick-hint \{\s*display: none;/);
+    // At Large and Larger text the panel is the title and the honesty line only: the fighter is smaller and the platform lower.
+    assert.match(rules, /:root\[data-text-size="large"\] \.cr-gym-quick > \.cr-gym-quick-line,\s*:root\[data-text-size="larger"\] \.cr-gym-quick > \.cr-gym-quick-line \{\s*display: none;/);
     // Pulled down by the strip's 44 px: the segmented control's height is the number the margin counts.
     assert.match(gym, /\.cr-gym-mode \{[^}]*min-height: 44px;/);
   });

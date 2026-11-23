@@ -33,6 +33,7 @@
 import { button, channel, el, setAttr, setHidden, setText } from './kit.js';
 import { attachRoving } from './focus-nav.js';
 import { createGymTopbar } from './gym-topbar.js';
+import { QUICK_MATCH_FALLBACK_SECONDS } from '../services/config.js';
 
 // The modes the card offers, in order. Quick Match is there only when the service has it (gymFeatures.quickMatch): absent beats
 // a row that does nothing (D96). `desc` is the one line under each name on a screen with the room for it.
@@ -66,6 +67,22 @@ export function gymFeatures(service) {
 
 const FIGHT_LABEL = 'FIGHT';
 const BUSY_LABEL = 'Loading...'; // always this short, so FIGHT keeps its size while a fight loads
+// The quiet line on the card's reserved row when a mode has nothing else to put there (D116): what FIGHT will do, true and short; `said` is the sentence a screen reader hears, once. Practice has
+// Match options there and a room has its chip, so only the two modes that start something with another person say it.
+const IDLE_ROW = {
+  quick: {
+    long: 'If nobody answers',
+    desc: `CPU steps in after ${QUICK_MATCH_FALLBACK_SECONDS} s`,
+    short: `CPU steps in after ${QUICK_MATCH_FALLBACK_SECONDS} s`,
+    said: `If nobody answers, the CPU steps in after ${QUICK_MATCH_FALLBACK_SECONDS} seconds.`,
+  },
+  private: {
+    long: 'A room of your own',
+    desc: 'Make one or join with a code',
+    short: 'Make or join a room',
+    said: 'A room of your own: make one or join with a code.',
+  },
+};
 // While a Quick Match search or pairing is under way FIGHT says so. The block keeps its size, the words do not always fit it: at Larger text on a
 // phone held sideways SEARCHING is wider than the block, so gym.css sets that label a size smaller there (D115).
 const QUICK_LABELS = { searching: 'Searching', found: 'Starting', sparring: 'Loading...' };
@@ -202,7 +219,8 @@ export function createGym(parent, { quickMatch = false } = {}) {
     return { mode, node };
   });
 
-  // One row that is always there: the room chip while in a room, else Match options in Practice, else empty.
+  // One row that is always there: the room chip while in a room, else Match options in Practice, else what Quick Match will do (a Private
+  // Room with no room made is the one mode that leaves it empty).
   const reserved = el('div', 'cr-gym-reserved');
   const roomChip = button('cr-gym-room', '');
   roomChip.hidden = true;
@@ -218,7 +236,22 @@ export function createGym(parent, { quickMatch = false } = {}) {
   const cancelButton = button('cr-btn cr-gym-cancel', 'Cancel');
   cancelButton.setAttribute('aria-label', 'Cancel search');
   searchRow.append(searchWords, cancelButton);
-  reserved.append(roomChip, matchButton, searchRow);
+  // In Quick Match, idle, the row says in a quiet line what the search will do, so the card has no blank band above FIGHT (D116). The words
+  // are the one fact that is always true of it: nobody answering means the CPU. Three lengths, like a mode's name: the full words, the
+  // words for a compact card, and what a screen reader hears (the drawn ones are not read, so the sentence is said once).
+  const idleRow = el('div', 'cr-gym-idle');
+  const idleDot = el('span', 'cr-gym-idle-dot');
+  idleDot.setAttribute('aria-hidden', 'true');
+  const idleWords = el('span', 'cr-gym-idle-words');
+  const idleLong = el('span', 'cr-gym-idle-long');
+  const idleDesc = el('span', 'cr-gym-idle-desc');
+  const idleShort = el('span', 'cr-gym-idle-short');
+  const idleSaid = el('span', 'cr-visually-hidden');
+  for (const part of [idleLong, idleDesc, idleShort]) part.setAttribute('aria-hidden', 'true');
+  idleWords.append(idleLong, idleDesc, idleShort, idleSaid);
+  idleRow.append(idleDot, idleWords);
+  idleRow.hidden = true;
+  reserved.append(roomChip, matchButton, searchRow, idleRow);
 
   const fightLine = el('p', 'cr-gym-fightline');
   fightLine.id = `${uid}-fightline`;
@@ -311,6 +344,14 @@ export function createGym(parent, { quickMatch = false } = {}) {
     setHidden(roomChip, !inRoom || searching);
     setHidden(matchButton, inRoom || mode !== 'practice' || searching);
     setHidden(searchRow, !searching);
+    const idle = IDLE_ROW[mode];
+    setHidden(idleRow, inRoom || !idle || searching);
+    if (idle && !inRoom) {
+      setText(idleLong, idle.long);
+      setText(idleDesc, idle.desc);
+      setText(idleShort, idle.short);
+      setText(idleSaid, idle.said);
+    }
   }
 
   function chooseMode(id) {

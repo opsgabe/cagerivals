@@ -1151,6 +1151,73 @@ p.cr-gym-wallet {
   border-radius: 0 var(--cr-radius) var(--cr-radius) 0;
 }
 
+/* The reserved row when a mode has nothing else to put there (D116): a quiet line on a dim outline, two lines tall where a mode row has two
+   (the name and the line under it), one on the compact card. It is the height of a mode row, so the card keeps its height, and it is not
+   a control: no hover, no focus, no gold. */
+.cr-gym-idle {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-gym-gap);
+  width: 100%;
+  height: 100%;
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: rgba(var(--cr-surface-rgb), 0.5);
+  color: var(--cr-dim);
+}
+
+.cr-gym-idle[hidden] {
+  display: none;
+}
+
+/* A small filled dot where a mode has its ring: a status, not a choice. */
+.cr-gym-idle-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.cr-gym-idle-words {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cr-gym-idle-words > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-gym-idle-long {
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cr-gym-idle-desc,
+.cr-gym-idle-short {
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  line-height: 1.3;
+}
+
+.cr-gym-idle-words > .cr-gym-idle-short {
+  display: none;
+}
+
 /* What FIGHT will do. Where each mode has its own line (a tablet and up) this one is only said to a screen reader; a phone's
    compact card, with no room for the lines, draws it (below). */
 .cr-gym-fightline {
@@ -1341,6 +1408,23 @@ p.cr-gym-wallet {
     display: none;
   }
 
+  /* The quiet line of the reserved row is one line on the compact card (its row is 44 px), at the size of the segments' names. */
+  .cr-gym-idle-words > .cr-gym-idle-long,
+  .cr-gym-idle-words > .cr-gym-idle-desc {
+    display: none;
+  }
+
+  .cr-gym-idle-words > .cr-gym-idle-short {
+    display: block;
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    line-height: 1.2;
+  }
+
+  .cr-gym-idle {
+    padding-left: var(--cr-space-3);
+    padding-right: var(--cr-space-2);
+  }
+
   /* Three segments (Quick Match, Practice, Private) share a 220 px card on a phone held sideways: the short names at the small type size and
      a little padding keep each whole. */
   .cr-gym-mode-short {
@@ -1470,6 +1554,13 @@ p.cr-gym-wallet {
     font-size: calc(var(--cr-gym-fs-s) * 0.8);
   }
 
+  /* The quiet line of the reserved row has 44 px: two lines of the smaller type, not one cut short. */
+  :root[data-text-size="larger"] .cr-gym-idle-words > .cr-gym-idle-short {
+    font-size: calc(var(--cr-gym-fs-s) * 0.8);
+    line-height: 1.15;
+    white-space: normal;
+  }
+
   :root[data-text-size="larger"] .cr-gym-quick {
     position: relative;
     z-index: 1;
@@ -1522,6 +1613,13 @@ p.cr-gym-wallet {
   }
 
   .cr-gym-quick > .cr-gym-quick-hint {
+    display: none;
+  }
+
+  /* Bigger type makes the panel taller and the fighter smaller, so the platform comes down to meet it (at 1.4 the panel with its three
+     lines stood over the platform's rim): the title and the honesty line only, as on a phone held sideways. */
+  :root[data-text-size="large"] .cr-gym-quick > .cr-gym-quick-line,
+  :root[data-text-size="larger"] .cr-gym-quick > .cr-gym-quick-line {
     display: none;
   }
 }

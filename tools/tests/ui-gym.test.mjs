@@ -10,6 +10,7 @@ import {
   describeFocus, findByClass, fire, installFakeDom, restoreDom, serializeTree,
 } from './fake-dom.mjs';
 import { createSnapshots } from './snapshot.mjs';
+import { QUICK_MATCH_FALLBACK_SECONDS } from '../../src/services/config.js';
 
 let root;
 let createGym;
@@ -262,6 +263,49 @@ describe('gym, behaviour', () => {
     assert.equal(options.hidden, true);
     assert.equal(chip.hidden, false);
     assert.equal(chip.textContent, 'Room ABC234A B C 2 3 4 (return), lobby', 'the code shown, then spelled out for a screen reader, then the stage');
+  });
+
+  test('the reserved row is never a blank band: Quick Match and Private Room say what FIGHT does there, Practice has Match options, a room has its chip (D116)', () => {
+    const gym = createGym(parent, { quickMatch: true });
+    gym.show();
+    const idle = byClass('cr-gym-idle');
+    const said = () => idle.children.filter((n) => !n.classList?.contains('cr-gym-idle-dot'))[0].children;
+    const words = (name) => said().find((n) => n.classList?.contains(name)).textContent;
+    assert.equal(gym.mode, 'quick');
+    assert.equal(idle.hidden, false, 'Quick Match, idle: the quiet line');
+    assert.equal(words('cr-gym-idle-long'), 'If nobody answers');
+    assert.equal(words('cr-gym-idle-desc'), 'CPU steps in after 8 s');
+    assert.equal(words('cr-gym-idle-short'), 'CPU steps in after 8 s');
+    const heard = said().find((n) => n.classList?.contains('cr-visually-hidden')).textContent;
+    assert.equal(heard, 'If nobody answers, the CPU steps in after 8 seconds.', 'the sentence is said once, by the hidden run');
+    for (const name of ['cr-gym-idle-long', 'cr-gym-idle-desc', 'cr-gym-idle-short']) {
+      assert.equal(said().find((n) => n.classList?.contains(name)).getAttribute('aria-hidden'), 'true', `${name} is drawn, not read`);
+    }
+    assert.equal(byClass('cr-gym-options').hidden, true);
+    gym.setMode('practice');
+    assert.equal(idle.hidden, true, 'Practice: Match options has the row');
+    assert.equal(byClass('cr-gym-options').hidden, false);
+    gym.setMode('private');
+    assert.equal(idle.hidden, false, 'Private Room, no room: what FIGHT does');
+    assert.equal(words('cr-gym-idle-long'), 'A room of your own');
+    assert.equal(words('cr-gym-idle-short'), 'Make or join a room');
+    gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
+    assert.equal(idle.hidden, true, 'a room has its chip');
+    assert.equal(byClass('cr-gym-room').hidden, false);
+    gym.setRoomBadge(null);
+    gym.setMode('quick');
+    gym.setQuick({ status: 'searching', elapsed: '0:01', title: 'Looking', line: '', hint: '', honesty: '' });
+    assert.equal(idle.hidden, true, 'a search has the row');
+    gym.setQuick(null);
+    assert.equal(idle.hidden, false, 'and gives it back');
+  });
+
+  test('the quiet line is the same words as the fallback the shell enforces, and it is not a control', () => {
+    const gym = createGym(parent, { quickMatch: true });
+    gym.show();
+    const idle = byClass('cr-gym-idle');
+    assert.ok(idle.textContent.includes(`${QUICK_MATCH_FALLBACK_SECONDS} s`), 'the config number, not a copy of it');
+    assert.equal(allNodes().filter((n) => n.classList?.contains('cr-gym-idle') && (n.tagName === 'BUTTON' || n.getAttribute?.('tabindex') !== null)).length, 0);
   });
 
   test('Match options and the room chip send, and focus comes back to the one that was used', () => {

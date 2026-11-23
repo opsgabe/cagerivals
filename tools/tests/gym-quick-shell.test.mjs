@@ -58,7 +58,8 @@ test('FIGHT in Quick Match starts a search and the card says so, with the honest
   assert.equal(a.last().title, 'Looking for an opponent');
   assert.equal(a.last().honesty, HONESTY_LINE);
   assert.match(a.last().hint, /Open a second tab/);
-  assert.match(a.last().line, new RegExp(`${QUICK_MATCH_FALLBACK_SECONDS} seconds`));
+  assert.match(a.last().line, new RegExp(`${QUICK_MATCH_FALLBACK_SECONDS} s,`));
+  assert.match(a.last().line, /CPU steps in/);
   await env.advance(3000);
   a.tick();
   assert.equal(a.last().elapsed, '0:03');
