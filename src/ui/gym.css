@@ -1608,14 +1608,14 @@ p.cr-gym-wallet {
   }
 }
 
-/* The row's words at 1.2 and 1.4 on a big window: "Searching 0:05" beside Cancel is 167 px in 163, and 195 in 183. */
+/* The row's words at 1.2 and 1.4 on a big window: "Searching 0:05" beside Cancel is 167 px in 163, and 195 in 183 (1366) or 165 in 164 (1280). */
 @media (min-width: 901px) {
   :root[data-text-size="large"] .cr-gym-search-words {
     font-size: calc(var(--cr-gym-fs-m) * 0.92);
   }
 
   :root[data-text-size="larger"] .cr-gym-search-words {
-    font-size: calc(var(--cr-gym-fs-m) * 0.85);
+    font-size: calc(var(--cr-gym-fs-m) * 0.82);
   }
 }
 
