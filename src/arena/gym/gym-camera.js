@@ -132,13 +132,15 @@ export function projectY(pose, y, viewportHeight, fighterHeight = REFERENCE_HEIG
  * how much of each edge is taken for certain: a panel's side, a sheet across the foot of a phone held upright, a top bar
  * that must not be covered. `bar` and `stack` are taken only if there is room (Lobby v2, D63): the translucent top bar
  * and the name and party stack lie over the picture, so a hero tall enough to need the room is not made smaller for
- * them, and one that fits is kept clear of both. Both are 0 when a caller does not say.
+ * them, and one that fits is kept clear of both. Both are 0 when a caller does not say. `head` is more room kept clear under
+ * the bar, over his head (sky, not hair against the bar: the reference lobby has air above the hero); it is part of the bar's
+ * share, so it is given up with the bar, and 0 when a caller does not say (Lobby v2 repair).
  */
 export function freeRect(width, height, {
-  top = 0, bottom = 0, left = 0, right = 0, bar = 0, stack = 0, air = 0, reachLeft = left,
+  top = 0, bottom = 0, left = 0, right = 0, bar = 0, stack = 0, air = 0, reachLeft = left, head = 0,
 } = {}) {
   return {
-    left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom), bar, stack, air, reachLeft,
+    left, right: Math.max(left, width - right), top, bottom: Math.max(top, height - bottom), bar, stack, air, reachLeft, head,
   };
 }
 
@@ -151,7 +153,7 @@ export function freeRect(width, height, {
 export function heroBand(rect, heroPx, air = 0) {
   const bar = rect.bar ?? 0;
   const stack = (rect.stack ?? 0) + air;
-  const tries = [[rect.top + bar, rect.bottom - stack], [rect.top, rect.bottom - stack], [rect.top, rect.bottom]];
+  const tries = [[rect.top + bar + (rect.head ?? 0), rect.bottom - stack], [rect.top, rect.bottom - stack], [rect.top, rect.bottom]];
   for (const [top, bottom] of tries) if (bottom - top >= heroPx) return { top, bottom };
   return { top: tries[2][0], bottom: tries[2][1] };
 }
@@ -258,7 +260,7 @@ export function fitPose(pose, height, rect, share = 0.92, span = 0, radius = 0, 
   // What is kept between his head and the bar, over his platform's front and the air: the model of his head is within about 5 px
   // of the real one alone and about 8 px when he is turned toward a partner, so a little more than BAND_AIR, and more for two.
   const margin = radius > 0 ? BAND_AIR * (span > 0 ? 2.25 : 1.25) : BAND_AIR;
-  const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.stack ?? 0) - air - margin);
+  const between = Math.max(1, sure - (rect.bar ?? 0) - (rect.head ?? 0) - (rect.stack ?? 0) - air - margin);
   let distance = pose.distance;
   if (radius > 0) {
     // He and his platform: how tall they are together shrinks as the pose goes back, so the distance that fits is found by halving.

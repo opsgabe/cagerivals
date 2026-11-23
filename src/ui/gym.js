@@ -93,10 +93,14 @@ function roomStage(room) {
 
 // Pixels between a party of two on a narrow screen and the rail on one side, the friends card on the other.
 const PAIR_GAP = 8;
-// How far the hero's platform is kept from what lies over the picture: 24 px from a panel (the name and party stack, the rail, the
-// sheet), 12 px from the window's own edge (a phone held sideways has the stack in a column beside him, nothing under him).
-// The same numbers as FOOTING in src/arena/gym/gym-camera.js; a test pins them together.
-const FOOT_AIR = { panel: 24, edge: 12 };
+// How far the hero's platform is kept from what lies under it: 16 px from the name and party stack (it was 24 until the headroom below
+// took its share of the room, and the hero may not shrink under 72 percent of the view, D101), 10 px from the window's own edge (a
+// phone held sideways has the stack in a column beside him, nothing under him), 24 px over a sheet. These are heights only: how far the platform keeps from
+// a panel at its sides is FOOTING in src/arena/gym/gym-camera.js (24 and 12 px), which they no longer repeat.
+const FOOT_AIR = { panel: 16, edge: 10, sheet: 24 };
+// How much sky is kept between the top bar and the top of his hair, as a share of the window's height (3.2 percent: 35 px at 1080, 25 at
+// 768, 12 at 390; the reference lobby has air over the hero, and 3 percent is the least that reads as standing in a scene, D101).
+const HEAD_AIR = 0.032;
 
 /**
  * @param {HTMLElement} parent
@@ -606,7 +610,10 @@ export function createGym(parent, { quickMatch = false } = {}) {
       const below = Math.max(0, window.innerHeight - stackTop);
       const strip = stripMode();
       const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
-      out.air = strip === 'side' ? FOOT_AIR.edge : FOOT_AIR.panel;
+      out.air = strip === 'side' ? FOOT_AIR.edge : strip === 'sheet' ? FOOT_AIR.sheet : FOOT_AIR.panel;
+      // Sky over his head, between the bar and his hair (a sheet's top is a hard edge and takes none: the phone held upright is
+      // limited by its width, not by this).
+      if (strip !== 'sheet') out.head = Math.round(HEAD_AIR * window.innerHeight);
       // Under him, the rail is at the left and his platform must stay clear of it too, though he is centred on the screen (not in the
       // room right of the rail) below 1100 px wide.
       if (strip === 'below') out.reachLeft = Math.max(0, rail.getBoundingClientRect().right);
@@ -632,8 +639,10 @@ export function createGym(parent, { quickMatch = false } = {}) {
       if (taken.bottom > 0) {
         out.top = barBottom;
         out.bottom = taken.bottom;
+        out.air = FOOT_AIR.sheet;
         delete out.bar;
         delete out.stack;
+        delete out.head;
         delete out.reachLeft;
       }
       return out;

@@ -339,6 +339,7 @@ export function createGymStage({
       bottom: mix(rectFrom.bottom, rect.bottom),
       bar: mix(rectFrom.bar, rect.bar),
       stack: mix(rectFrom.stack, rect.stack),
+      head: mix(rectFrom.head ?? 0, rect.head ?? 0),
       air: mix(rectFrom.air, rect.air),
       reachLeft: mix(rectFrom.reachLeft, rect.reachLeft),
     };

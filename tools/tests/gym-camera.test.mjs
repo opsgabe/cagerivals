@@ -519,8 +519,48 @@ describe('the platform is part of the fit (D85)', () => {
     assert.equal(cam.blendPoses(cam.POSES.gym, cam.POSES.social, 0.3).platform, 1);
   });
 
-  test('gym.js keeps the same two distances: 24 px from a panel, 12 px from the window\'s edge', () => {
+  test('gym.js keeps its own vertical air (16 px over the stack, 10 at the window\'s edge, 24 over a sheet) and the sides stay FOOTING\'s (24 and 12)', () => {
     const source = readFileSync(new URL('../../src/ui/gym.js', import.meta.url), 'utf8');
-    assert.match(source, new RegExp(`FOOT_AIR = \\{ panel: ${cam.FOOTING.panel}, edge: ${cam.FOOTING.edge} \\}`));
+    assert.match(source, /FOOT_AIR = \{ panel: 16, edge: 10, sheet: 24 \}/);
+    assert.equal(cam.FOOTING.panel, 24, 'the sides');
+    assert.equal(cam.FOOTING.edge, 12);
+  });
+});
+
+// ---- Sky over his head (Lobby v2 repair, D101) ----
+
+describe('headroom: sky between the bar and his hair, and the hero stays 72 percent or more', () => {
+  // The Gym tab as the real page lays it out, with the headroom gym.js asks for (3.2 percent of the height).
+  const REAL = [
+    { name: '1920x1080', width: 1920, height: 1080, inset: { bar: 64.8, stack: 70, air: 16, left: 2 * 77 } },
+    { name: '1366x768', width: 1366, height: 768, inset: { bar: 46.1, stack: 52.4, air: 16, left: 2 * 55 } },
+    { name: '844x390', width: 844, height: 390, inset: { bar: 44, stack: 0, air: 10, left: 252, right: 264 } },
+  ];
+  const withHead = (size) => ({ ...size.inset, head: Math.round(0.032 * size.height) });
+
+  test('freeRect carries it, and a caller that says nothing has none', () => {
+    assert.equal(cam.freeRect(1000, 600, { bar: 50 }).head, 0);
+    assert.equal(cam.freeRect(1000, 600, { bar: 50, head: 20 }).head, 20);
+  });
+
+  test('a hero that fits is centred under the bar AND its sky: the band starts that much lower, and gives the sky up with the bar', () => {
+    const rect = cam.freeRect(1000, 600, { bar: 50, stack: 140, head: 20 });
+    assert.deepEqual(cam.heroBand(rect, 380), { top: 70, bottom: 460 }, 'fits: under the bar and the sky');
+    assert.deepEqual(cam.heroBand(rect, 400), { top: 0, bottom: 460 }, 'does not: the bar and its sky go together');
+  });
+
+  for (const size of REAL) {
+    test(`${size.name}: at least 3 percent of the height between the bar and the hair, the hero 72 to 80 percent, the platform whole above the stack`, () => {
+      const got = seen({ ...size, inset: withHead(size) });
+      const clear = got.head - size.inset.bar;
+      assert.ok(clear >= 0.03 * size.height, `${clear.toFixed(1)} px of sky, ${(0.03 * size.height).toFixed(1)} wanted`);
+      assert.ok(got.fraction >= cam.HERO_SHARE.min && got.fraction <= cam.HERO_SHARE.max, `hero is ${(got.fraction * 100).toFixed(1)} percent`);
+      const floor = size.height - (size.inset.stack ?? 0);
+      assert.ok(got.bottom <= floor - size.inset.air + 0.5, `the platform ends at ${got.bottom.toFixed(1)}, over ${floor - size.inset.air}`);
+    });
+  }
+
+  test('without the headroom the hair stood about 5 px under the bar: the defect this fixes', () => {
+    for (const size of REAL) assert.ok(seen({ ...size, inset: { ...size.inset, air: size.name === '844x390' ? 12 : 24 } }).head - size.inset.bar < 6, size.name);
   });
 });
