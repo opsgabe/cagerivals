@@ -413,7 +413,7 @@ describe('gym, behaviour', () => {
     gym.setError('The fight could not be loaded. '.repeat(20), { retry: true });
     const box = byClass('cr-gym-error');
     const left = byClass('cr-gym-left');
-    assert.deepEqual(left.children.map((c) => c.className), ['cr-gym-spot', 'cr-gym-error', 'cr-gym-rail']);
+    assert.deepEqual(left.children.map((c) => c.className), ['cr-gym-spot', 'cr-gym-error', 'cr-gym-quick', 'cr-gym-rail']);
     assert.ok(box.parentNode === left);
     // The real layout is checked in a browser (tools/preview, show=errorlong); here the rules that make it hold are pinned.
     const { readFileSync } = await import('node:fs');
@@ -758,7 +758,7 @@ describe('gym, what it must not say', () => {
     assert.equal(dead.length, 0, 'every button has a name');
   });
 
-  test('Quick Match and Ranked are absent, not disabled', () => {
+  test('Quick Match and Ranked are absent, not disabled, where the service has no matchmaking', () => {
     const gym = made();
     gym.show();
     assert.doesNotMatch(text(parent), /quick match|ranked/i);
@@ -914,6 +914,139 @@ describe('the mode card (D96)', () => {
     assert.equal(modeIds(), 'practice,private');
     gym.setMode('quick');
     assert.equal(gym.mode, 'practice', 'a mode the card does not offer is ignored');
+  });
+});
+
+describe('Quick Match under way (spec 8.9)', () => {
+  const searching = {
+    status: 'searching', elapsed: '0:05', title: 'Looking for an opponent', line: 'If nobody answers in 8 seconds you spar against the CPU.',
+    hint: 'Nobody else is searching. Open a second tab to test Quick Match.', honesty: 'Preview: no netcode yet.',
+  };
+  const quickGym = () => {
+    const gym = createGym(parent, { quickMatch: true });
+    gym.setIdentity(named);
+    gym.show();
+    return gym;
+  };
+  const fight = () => byClass('cr-gym-fight');
+  const rows = () => allNodes().filter((n) => n.dataset?.mode);
+
+  test('looks: searching, found, and the CPU fallback', () => {
+    const gym = quickGym();
+    gym.setQuick(searching);
+    look('quick match, searching', 'cr-gym-left');
+    gym.setQuick({ status: 'found', title: 'Match found: Rook', line: 'The fight starts in a moment.', hint: '', honesty: 'Preview: no netcode yet.' });
+    look('quick match, found', 'cr-gym-left');
+    gym.setQuick({ status: 'sparring', title: 'Sparring partner (CPU)', line: 'Nobody else is searching, so you spar against the CPU instead.', hint: '', honesty: '' });
+    look('quick match, the CPU fallback', 'cr-gym-left');
+    gym.setQuick(null);
+    look('quick match, ended', 'cr-gym-left');
+  });
+
+  test('the row says Searching with a clock that ticks without rewriting the words, and Cancel is the one live control', () => {
+    const gym = quickGym();
+    const cancel = [];
+    gym.onQuickCancel((button) => cancel.push(button));
+    gym.setQuick(searching);
+    assert.equal(byClass('cr-gym-search').hidden, false);
+    assert.equal(byClass('cr-gym-search-label').textContent, 'Searching');
+    assert.equal(byClass('cr-gym-search-time').textContent, ' 0:05');
+    const label = byClass('cr-gym-search-label').children[0];
+    gym.setQuick({ ...searching, elapsed: '0:06' });
+    assert.equal(byClass('cr-gym-search-time').textContent, ' 0:06');
+    assert.equal(byClass('cr-gym-search-label').children[0], label, 'the words are not rewritten');
+    assert.equal(byClass('cr-gym-search-time').getAttribute('aria-hidden'), 'true', 'the clock is not read out every second');
+    assert.equal(byClass('cr-gym-quick-title').getAttribute('role'), 'status', 'the state is said once, politely');
+    click(byClass('cr-gym-cancel'));
+    assert.equal(cancel.length, 1);
+    assert.equal(byClass('cr-gym-cancel').getAttribute('aria-label'), 'Cancel search');
+    assert.equal(byClass('cr-gym-cancel').getAttribute('aria-disabled'), null);
+  });
+
+  test('while it is under way FIGHT, the modes and the other rows are locked and nothing else moves: the same boxes, only hidden or shown', () => {
+    const gym = quickGym();
+    const sent = [];
+    gym.onFight((mode) => sent.push(mode));
+    const boxes = () => allNodes().filter((n) => n.tagName !== '#text').length;
+    const before = boxes();
+    gym.setQuick(searching);
+    assert.equal(boxes(), before, 'no box was added or removed, only written into');
+    assert.equal(fight().textContent, 'Searching');
+    assert.equal(fight().getAttribute('aria-disabled'), 'true');
+    assert.equal(fight().getAttribute('aria-busy'), 'true');
+    for (const row of rows()) assert.equal(row.getAttribute('aria-disabled'), 'true');
+    click(fight());
+    click(rows().find((n) => n.dataset.mode === 'practice'));
+    assert.deepEqual(sent, [], 'a press on FIGHT does nothing while searching');
+    assert.equal(gym.mode, 'quick', 'the mode did not change');
+    gym.setMode('practice');
+    assert.equal(gym.mode, 'quick');
+    assert.equal(byClass('cr-gym-options').hidden, true, 'Match options gives its row to the search');
+    gym.setQuick(null);
+    assert.equal(fight().textContent, 'FIGHT');
+    assert.equal(fight().getAttribute('aria-disabled'), null);
+    assert.equal(fight().getAttribute('aria-busy'), null);
+    assert.equal(byClass('cr-gym-search').hidden, true);
+    assert.equal(byClass('cr-gym-quick').hidden, true);
+    click(fight());
+    assert.deepEqual(sent, ['quick']);
+  });
+
+  test('the panel has a title and only the lines it was given, and the CPU fallback has no Cancel', () => {
+    const gym = quickGym();
+    gym.setQuick({ status: 'found', title: 'Match found: Rook', line: '', hint: '', honesty: 'Honest.' });
+    assert.equal(byClass('cr-gym-quick-title').textContent, 'Match found: Rook');
+    assert.equal(byClass('cr-gym-quick-line').hidden, true);
+    assert.equal(byClass('cr-gym-quick-hint').hidden, true);
+    assert.equal(byClass('cr-gym-quick-honesty').hidden, false);
+    assert.equal(byClass('cr-gym-search-label').textContent, 'Match found');
+    assert.equal(byClass('cr-gym-cancel').hidden, false);
+    gym.setQuick({ status: 'sparring', title: 'Sparring partner (CPU)', line: 'x', hint: '', honesty: '' });
+    assert.equal(byClass('cr-gym-search-label').textContent, 'Sparring partner (CPU)');
+    assert.equal(byClass('cr-gym-cancel').hidden, true, 'the fight is loading: nothing to cancel');
+    assert.equal(byClass('cr-gym-quick-honesty').hidden, true);
+  });
+
+  test('a word that is not a state ends it, and text from the service stays text', () => {
+    const gym = quickGym();
+    gym.setQuick({ ...searching, title: '<b>Rook</b>' });
+    assert.equal(byClass('cr-gym-quick-title').children.length, 1);
+    assert.equal(byClass('cr-gym-quick-title').children[0].tagName, '#text');
+    gym.setQuick({ status: 'bogus' });
+    assert.equal(gym.quickStatus, 'idle');
+    assert.equal(byClass('cr-gym-quick').hidden, true);
+  });
+
+  test('focus: Cancel takes it when a search starts from the gym, and FIGHT gets it back when it ends', () => {
+    const gym = quickGym();
+    fight().focus();
+    assert.equal(document.activeElement, fight());
+    gym.setQuick(searching);
+    assert.equal(document.activeElement, byClass('cr-gym-cancel'));
+    gym.setQuick({ ...searching, elapsed: '0:07' });
+    assert.equal(document.activeElement, byClass('cr-gym-cancel'), 'a tick does not move focus');
+    gym.setQuick(null);
+    assert.equal(document.activeElement, fight());
+  });
+
+  test('a fight that loads (busy) keeps its own label, and a busy gym does not lock Cancel', () => {
+    const gym = quickGym();
+    gym.setQuick({ status: 'found', title: 'Match found: Rook', line: '', hint: '', honesty: 'Honest.' });
+    gym.setBusy(true);
+    assert.equal(fight().textContent, 'Loading...');
+    assert.equal(byClass('cr-gym-cancel').getAttribute('aria-disabled'), null);
+    gym.setBusy(false);
+    assert.equal(fight().textContent, 'Starting');
+  });
+
+  test('the room chip gives way to the search, and comes back', () => {
+    const gym = quickGym();
+    gym.setRoomBadge({ code: 'ABC234', status: 'lobby', match: null });
+    assert.equal(byClass('cr-gym-room').hidden, false);
+    gym.setQuick(searching);
+    assert.equal(byClass('cr-gym-room').hidden, true);
+    gym.setQuick(null);
+    assert.equal(byClass('cr-gym-room').hidden, false);
   });
 });
 

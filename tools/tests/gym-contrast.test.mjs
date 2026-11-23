@@ -138,6 +138,17 @@ describe('what sits over the 3D view has a backing (rule 3 and 7)', () => {
     assert.match(errorRule, /background:\s*var\(--cr-surface\)/);
   });
 
+  test('the Quick Match panel is on a solid surface and every word in it passes there; the search row\'s gold is on the 0.9 backing and passes over pure white', () => {
+    const panel = /\.cr-gym-quick\s*\{[^}]*\}/.exec(gymCss)[0];
+    assert.match(panel, /background:\s*var\(--cr-surface\)/, 'a panel over the scene is solid, like the error box');
+    for (const [name, color] of [['text', TEXT], ['dim', DIM]]) assert.ok(ratio(color, SURFACE) >= 4.5, `${name} on the panel`);
+    // The row says Searching in gold on the card's own 0.9 backing of the surface colour, as the chosen mode does.
+    const row = /\.cr-gym-search\s*\{[^}]*\}/.exec(gymCss)[0];
+    assert.match(row, /background:\s*rgba\(var\(--cr-surface-rgb\),\s*0\.9\)/);
+    assert.ok(ratio(GOLD, over(SURFACE, 0.9, [255, 255, 255])) >= 4.5, 'gold over a white scene');
+    assert.match(/\.cr-gym-search-words\s*\{[^}]*\}/.exec(gymCss)[0], /color:\s*var\(--cr-gold\)/);
+  });
+
   test('the top bar is a scrim of the surface colour over the picture, at least 0.88, and its text passes over pure white (Lobby v2, D63)', () => {
     const barRule = /\.cr-gym-bar\s*\{[^}]*\}/.exec(gymCss)[0];
     assert.match(barRule, /background:\s*var\(--cr-gym-bar-backing\)/);

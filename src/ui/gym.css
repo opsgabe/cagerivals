@@ -1104,6 +1104,52 @@ p.cr-gym-wallet {
   font-variant-numeric: tabular-nums;
 }
 
+/* Quick Match under way: the reserved row says so, as tall as a mode row, with Cancel at its end (the one control a search never locks). */
+.cr-gym-search {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-gym-gap);
+  width: 100%;
+  height: 100%;
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: rgba(var(--cr-surface-rgb), 0.9);
+}
+
+.cr-gym-search[hidden] {
+  display: none;
+}
+
+.cr-gym-search-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cr-gold);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-gym-search-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-gym-reserved .cr-gym-cancel {
+  flex: none;
+  width: auto;
+  justify-content: center;
+  padding-left: calc(var(--cr-gym-gap) * 1.5);
+  padding-right: calc(var(--cr-gym-gap) * 1.5);
+  border-width: 0 0 0 1px;
+  border-radius: 0 var(--cr-radius) var(--cr-radius) 0;
+}
+
 /* What FIGHT will do. Where each mode has its own line (a tablet and up) this one is only said to a screen reader; a phone's
    compact card, with no room for the lines, draws it (below). */
 .cr-gym-fightline {
@@ -1179,6 +1225,58 @@ p.cr-gym-wallet {
   flex: none;
 }
 
+/* Quick Match under way: where it stands, what happens next and the honesty line, over the scene above the card, on a solid
+   surface (rule 4) with a gold edge. Like the failed-fight message it stands in the free middle of the column, so the card and
+   Spotlight do not move for it; it shrinks and scrolls inside what is left. */
+.cr-gym-quick {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  width: var(--cr-gym-card-w);
+  padding: var(--cr-gym-gap) calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: calc(var(--cr-radius) * 2);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+  pointer-events: auto;
+}
+
+.cr-gym-quick[hidden] {
+  display: none;
+}
+
+.cr-gym-quick > p {
+  margin: 0;
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cr-gym-quick > p + p {
+  margin-top: calc(var(--cr-gym-gap) * 0.5);
+}
+
+.cr-gym-quick > p[hidden] {
+  display: none;
+}
+
+.cr-gym-quick > .cr-gym-quick-title {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.cr-gym-quick > .cr-gym-quick-hint {
+  color: var(--cr-dim);
+}
+
 /* ---- Narrow and short screens: the compact card ---- */
 
 /* 844 x 390 and the like, and a window 900 wide or less: the mode list becomes a segmented control with the short names and no
@@ -1223,13 +1321,38 @@ p.cr-gym-wallet {
     display: none;
   }
 
+  /* Three segments (Quick Match, Practice, Private) share a 220 px card on a phone held sideways: the short names at the small type size and
+     a little padding keep each whole. */
   .cr-gym-mode-short {
     display: inline;
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    letter-spacing: 0.02em;
+  }
+
+  .cr-gym-mode {
+    padding-left: var(--cr-space-1);
+    padding-right: var(--cr-space-1);
   }
 
   .cr-gym-mode.is-on {
     background: var(--cr-gold);
     color: #111;
+  }
+
+  /* The row that says Searching has the card's width less Cancel: smaller type and a narrower Cancel keep "Searching 0:05" whole. */
+  .cr-gym-search {
+    padding-left: var(--cr-space-2);
+  }
+
+  .cr-gym-search-words {
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    letter-spacing: 0.02em;
+  }
+
+  .cr-gym-reserved .cr-gym-cancel {
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
   }
 
   .cr-gym-reserved {
@@ -1329,6 +1452,13 @@ p.cr-gym-wallet {
     align-self: flex-start;
     margin-left: var(--cr-space-2);
   }
+
+  /* The search panel runs the width of the phone, as the sheet does, so the honesty line is a few lines and not a column. */
+  .cr-gym-quick {
+    align-self: stretch;
+    width: auto;
+    margin: 0 var(--cr-space-2);
+  }
 }
 
 /* A phone held sideways has little height: a wider box lets the message and Try again share a row, so it needs fewer lines. */
@@ -1341,6 +1471,22 @@ p.cr-gym-wallet {
   .cr-gym-error-text {
     font-size: var(--cr-step--1);
     line-height: 1.3;
+  }
+
+  /* A phone held sideways has the room for the title and the honesty line only: the extra lines are in the card's own row. */
+  .cr-gym-quick {
+    width: min(max(var(--cr-gym-card-w), 300px), 42vw);
+    padding: var(--cr-space-1) var(--cr-space-3);
+  }
+
+  .cr-gym-quick > p {
+    font-size: var(--cr-step--1);
+    line-height: 1.3;
+  }
+
+  .cr-gym-quick > .cr-gym-quick-line,
+  .cr-gym-quick > .cr-gym-quick-hint {
+    display: none;
   }
 }
 

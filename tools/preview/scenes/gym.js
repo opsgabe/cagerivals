@@ -37,10 +37,12 @@
 //                                                  an empty list, a failed add and a failed row action, the first snapshot still
 //                                                  on its way, a party invite that came in, a party of two, the invite picker, the
 //                                                  report dialog, the block question
-//   &show=spotlight | spotlight-record | quickmatch
+//   &show=spotlight | spotlight-record | quickmatch | searching | found | sparring
 //                                                  the Spotlight card at the top left (a shop item, or the record as plain
 //                                                  text; the default shows the item), and the mode card with Quick Match
-//                                                  in it, as it will be once the service has one
+//                                                  in it; searching, found and sparring are the card and the panel above it
+//                                                  while a Quick Match search runs, a pairing is made, and the CPU fallback
+//                                                  starts (Cancel works: it ends the state)
 //   &tabs=1|5                                      how many tabs the bar has (default 1, as the real page; topbar,
 //                                                  profile-menu and text-large use 5); &tab=customize marks one selected
 //   &status=local | online | connecting | offline | error     the connection state (default local)
@@ -57,6 +59,7 @@ import { applyTextSize } from '../../../src/ui/kit.js';
 import { createNameDialog } from '../../../src/ui/name-dialog.js';
 import { showNoWebgl } from '../../../src/shell/gym-shell.js';
 import { GAME_VERSION } from '../../../src/services/config.js';
+import { HONESTY_LINE } from '../../../src/ui/lobby.js';
 import { fail, ok } from '../../../src/services/contract.js';
 import { createCustomize } from '../../../src/ui/gym-customize.js';
 import { createShop } from '../../../src/ui/gym-shop.js';
@@ -506,7 +509,7 @@ export async function build({ THREE }) {
   }
 
   let name = show === 'noname' ? '' : (params.get('name') ?? 'Kai');
-  const gym = createGym(ui, { gameVersion: GAME_VERSION, quickMatch: show === 'quickmatch' });
+  const gym = createGym(ui, { gameVersion: GAME_VERSION, quickMatch: ['quickmatch', 'searching', 'found', 'sparring'].includes(show) });
   const nameDialog = createNameDialog(ui, {
     async onSave(next) {
       await new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -576,6 +579,29 @@ export async function build({ THREE }) {
       document.querySelector('.cr-soc-panel .cr-soc-friend .cr-soc-invite')?.click();
       void service;
     }
+  }
+  if (['searching', 'found', 'sparring'].includes(show)) {
+    const states = {
+      searching: {
+        status: 'searching',
+        elapsed: '0:05',
+        title: 'Looking for an opponent',
+        line: 'If nobody answers in 8 seconds you spar against the CPU.',
+        hint: 'Nobody else is searching. Open a second tab to test Quick Match.',
+        honesty: HONESTY_LINE,
+      },
+      found: {
+        status: 'found', title: 'Match found: Rook', line: 'The fight starts in a moment.', hint: '', honesty: HONESTY_LINE,
+      },
+      sparring: {
+        status: 'sparring', title: 'Sparring partner (CPU)', line: 'Nobody else is searching, so you spar against the CPU instead.', hint: '', honesty: '',
+      },
+    };
+    gym.setQuick(states[show]);
+    gym.onQuickCancel(() => {
+      console.info('[preview] quick cancel');
+      gym.setQuick(null);
+    });
   }
   if (show === 'busy') gym.setBusy(true);
   if (show === 'error') gym.setError('The fight could not be loaded. Character_Male_45.fbx was not found (404).', { retry: true });

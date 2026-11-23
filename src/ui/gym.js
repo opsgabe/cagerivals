@@ -11,6 +11,8 @@
 //   gym.setWallet({ status: 'ready', balance: 1250 });   // Cage Cash in the top bar; a click opens the Shop tab
 //   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
 //   gym.onFight((mode, button) => ...);     // mode is 'practice', 'private' or (when the service has it) 'quick'
+//   gym.setQuick({ status: 'searching', elapsed: '0:05', title, line, hint, honesty });  // Quick Match under way: the row of the card
+//                                           // reads "Searching 0:05" with Cancel (onQuickCancel), a panel above the card says more; null ends it
 //   gym.setSpotlight({ kind: 'item', kicker, title, line, swatch, target: 'shop' });  // the card at the top left; null takes it away
 //   gym.onSpotlight((target, button) => ...);  // the card was pressed: target is the tab it leads to
 //   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize, Social and the friends panel)
@@ -64,6 +66,10 @@ export function gymFeatures(service) {
 
 const FIGHT_LABEL = 'FIGHT';
 const BUSY_LABEL = 'Loading...'; // always this short, so FIGHT keeps its size while a fight loads
+// While a Quick Match search or pairing is under way FIGHT says so, as short as the busy label so it keeps its size.
+const QUICK_LABELS = { searching: 'Searching', found: 'Starting', sparring: 'Loading...' };
+// The words on the card's reserved row while Quick Match is under way; the elapsed time follows 'Searching'.
+const QUICK_ROW = { searching: 'Searching', found: 'Match found', sparring: 'Sparring partner (CPU)' };
 // What the fighter's note line says while he is not ready.
 const NOTES = {
   loading: 'Getting your fighter ready.',
@@ -122,6 +128,7 @@ export function createGym(parent, { quickMatch = false } = {}) {
     busy: channel(),
     spotlight: channel(),
     record: channel(),
+    quickCancel: channel(),
   };
   const offered = MODES.filter((m) => m.id !== 'quick' || quickMatch === true);
   // Controls that are locked while a fight loads.
@@ -199,14 +206,36 @@ export function createGym(parent, { quickMatch = false } = {}) {
   const roomChip = button('cr-gym-room', '');
   roomChip.hidden = true;
   const matchButton = button('cr-btn-quiet cr-gym-options', 'Match options');
-  reserved.append(roomChip, matchButton);
+  // While Quick Match is under way the same row says so, with the one control that is never locked: Cancel.
+  const searchRow = el('div', 'cr-gym-search');
+  searchRow.hidden = true;
+  const searchWords = el('span', 'cr-gym-search-words');
+  const searchLabel = el('span', 'cr-gym-search-label');
+  const searchTime = el('span', 'cr-gym-search-time');
+  searchTime.setAttribute('aria-hidden', 'true'); // a clock that ticks every second is not read out
+  searchWords.append(searchLabel, searchTime);
+  const cancelButton = button('cr-btn cr-gym-cancel', 'Cancel');
+  cancelButton.setAttribute('aria-label', 'Cancel search');
+  searchRow.append(searchWords, cancelButton);
+  reserved.append(roomChip, matchButton, searchRow);
 
   const fightLine = el('p', 'cr-gym-fightline');
   fightLine.id = `${uid}-fightline`;
   const fightButton = button('cr-btn-primary cr-gym-fight', FIGHT_LABEL);
   fightButton.setAttribute('aria-describedby', fightLine.id);
   rail.append(modes, reserved, fightLine, fightButton);
-  left.append(errorBox, rail);
+
+  // What a Quick Match says above the card: where it stands, one line on what happens next, and the honesty line (spec 8.9). It
+  // stands in the free middle of the column like the failed-fight message, so nothing that is already there moves for it.
+  const quick = el('div', 'cr-gym-quick');
+  quick.hidden = true;
+  const quickTitle = el('p', 'cr-gym-quick-title');
+  quickTitle.setAttribute('role', 'status');
+  const quickLine = el('p', 'cr-gym-quick-line');
+  const quickHint = el('p', 'cr-gym-quick-hint');
+  const quickHonesty = el('p', 'cr-gym-quick-honesty');
+  quick.append(quickTitle, quickLine, quickHint, quickHonesty);
+  left.append(errorBox, quick, rail);
 
   // ---- Spotlight: one static card at the top left, a real thing from the catalog or the player's record ----
   // It is a button when it leads somewhere (the Shop, Career) and plain text when it does not, and it is not drawn at all while
@@ -237,6 +266,7 @@ export function createGym(parent, { quickMatch = false } = {}) {
   actions.push(fightButton, retryButton, matchButton, roomChip, ...modeButtons.map((m) => m.node));
 
   let busy = false;
+  let quickStatus = 'idle'; // idle | searching | found | sparring: Quick Match under way locks the card but for Cancel
   let mode = offered[0].id === 'quick' ? 'quick' : 'practice'; // Quick Match leads when the service has it, else Practice (D96)
   let room = null;
   let displayName = '';
@@ -269,13 +299,15 @@ export function createGym(parent, { quickMatch = false } = {}) {
     modesNav.refresh();
     const inRoom = Boolean(room);
     setText(fightLine, mode === 'private' && inRoom ? `In room ${room.code}` : FIGHT_LINES[mode]);
-    // The reserved row: the room chip beats Match options, which only Practice has.
-    setHidden(roomChip, !inRoom);
-    setHidden(matchButton, inRoom || mode !== 'practice');
+    // The reserved row: Quick Match under way beats the room chip, which beats Match options, which only Practice has.
+    const searching = quickStatus !== 'idle';
+    setHidden(roomChip, !inRoom || searching);
+    setHidden(matchButton, inRoom || mode !== 'practice' || searching);
+    setHidden(searchRow, !searching);
   }
 
   function chooseMode(id) {
-    if (busy || !offered.some((m) => m.id === id) || mode === id) return;
+    if (busy || quickStatus !== 'idle' || !offered.some((m) => m.id === id) || mode === id) return;
     mode = id;
     renderModes();
   }
@@ -291,6 +323,7 @@ export function createGym(parent, { quickMatch = false } = {}) {
   // ---- Buttons ----
 
   fightButton.addEventListener('click', guarded(() => {
+    if (quickStatus !== 'idle') return; // a search is under way: Cancel is the way out
     opener = mode === 'practice' ? null : fightButton;
     channels.fight.emit(mode, fightButton);
   }));
@@ -303,6 +336,10 @@ export function createGym(parent, { quickMatch = false } = {}) {
     opener = roomChip;
     channels.returnToRoom.emit(roomChip);
   }));
+  cancelButton.addEventListener('click', () => {
+    if (element.hidden || quickStatus === 'idle' || quickStatus === 'sparring') return;
+    channels.quickCancel.emit(cancelButton);
+  });
   noteRetry.addEventListener('click', () => channels.fighterRetry.emit(noteRetry));
   tauntButton.addEventListener('click', () => {
     if (fighterState !== 'ready' || busy || element.hidden) return;
@@ -359,15 +396,54 @@ export function createGym(parent, { quickMatch = false } = {}) {
     toggleHolding(tauntButton, fighterState === 'failed');
   }
 
+  // FIGHT and the mode rows while a fight loads or a Quick Match is under way: both lock them, and both keep FIGHT's size.
+  function renderLocks() {
+    const quickOn = quickStatus !== 'idle';
+    for (const action of actions) setAttr(action, 'aria-disabled', busy || (quickOn && action !== cancelButton) ? 'true' : null);
+    setText(fightButton, busy ? BUSY_LABEL : quickOn ? QUICK_LABELS[quickStatus] : FIGHT_LABEL);
+    setAttr(fightButton, 'aria-busy', busy || quickOn ? 'true' : null);
+    element.classList.toggle('is-searching', quickOn);
+  }
+
   function setBusy(isBusy) {
     busy = Boolean(isBusy);
     topbar.setBusy(busy);
     element.classList.toggle('is-busy', busy);
-    for (const action of actions) setAttr(action, 'aria-disabled', busy ? 'true' : null);
     setAttr(tauntButton, 'aria-disabled', busy || fighterState !== 'ready' ? 'true' : null);
     channels.busy.emit(busy);
-    setText(fightButton, busy ? BUSY_LABEL : FIGHT_LABEL);
-    setAttr(fightButton, 'aria-busy', busy ? 'true' : null);
+    renderLocks();
+  }
+
+  // Quick Match under way (see setQuick below): the row, the panel above the card, and what is locked.
+  function setQuick(next) {
+    const status = next && Object.hasOwn(QUICK_LABELS, next.status) ? next.status : 'idle';
+    const before = quickStatus;
+    quickStatus = status;
+    const on = status !== 'idle';
+    quick.hidden = !on;
+    if (!on) {
+      for (const node of [quickTitle, quickLine, quickHint, quickHonesty]) setText(node, '');
+      setText(searchLabel, '');
+      setText(searchTime, '');
+    } else {
+      // The row: "Searching" and its clock, or the plain words. The clock is its own node, so it can tick without rewriting the words.
+      setText(searchLabel, QUICK_ROW[status]);
+      setText(searchTime, status === 'searching' && next.elapsed ? ` ${next.elapsed}` : '');
+      setText(quickTitle, next.title ?? '');
+      for (const [node, key] of [[quickLine, 'line'], [quickHint, 'hint'], [quickHonesty, 'honesty']]) {
+        setText(node, next[key] ?? '');
+        node.hidden = !next[key];
+      }
+    }
+    setHidden(cancelButton, status === 'sparring');
+    renderModes();
+    renderLocks();
+    // Keyboard players: Cancel takes focus when the search starts (FIGHT is locked now), FIGHT takes it back when it ends.
+    if (before === 'idle' && on && !element.hidden && element.contains(document.activeElement) && status !== 'sparring') {
+      cancelButton.focus({ preventScroll: true });
+    } else if (before !== 'idle' && !on && !element.hidden && (element.contains(document.activeElement) ? cancelButton.contains(document.activeElement) : false)) {
+      fightButton.focus({ preventScroll: true });
+    }
   }
 
   renderModes();
@@ -376,6 +452,15 @@ export function createGym(parent, { quickMatch = false } = {}) {
 
   return {
     element,
+
+    // Quick Match under way: { status: 'searching'|'found'|'sparring', elapsed: '0:05', title, line, hint, honesty } or null. The row of
+    // the card reads "Searching 0:05" with Cancel, FIGHT and the mode rows are locked, and a panel above the card has the title and the
+    // lines (each hidden while empty). 'sparring' is the fight against the CPU that follows a search nobody answered.
+    setQuick,
+    get quickStatus() {
+      return quickStatus;
+    },
+    onQuickCancel: (cb) => channels.quickCancel.add(cb),
 
     // Shows the gym and puts focus on FIGHT, or on `target` when given, or on the button that took the player to the
     // panel they are coming back from. A call while already shown leaves focus where it is.
