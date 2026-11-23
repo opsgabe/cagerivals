@@ -85,7 +85,7 @@ export function createQuickShell({
       status: 'searching',
       elapsed: clock(now() - state.startedAt),
       title: 'Looking for an opponent',
-      line: `If nobody answers in ${QUICK_MATCH_FALLBACK_SECONDS} seconds you spar against the CPU.`,
+      line: `If nobody answers in ${QUICK_MATCH_FALLBACK_SECONDS} seconds, the CPU steps in.`,
       // A one-tab player cannot be paired: say how to try it (the local fake pairs tabs of one browser).
       hint: service.kind === 'local' && (last.searchers ?? 1) <= 1 ? 'Nobody else is searching. Open a second tab and search there to test Quick Match.' : '',
       honesty: HONESTY_LINE,

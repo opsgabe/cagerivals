@@ -320,3 +320,40 @@ describe('Spotlight and the card keep to the left column', () => {
     assert.match(gym, /\.cr-gym-spot-words > \.cr-gym-spot-line \{[^}]*text-transform: none;/);
   });
 });
+
+// Quick Match where there is the least room (V4 repair, D115). Two things were measured in a browser and are pinned here as rules of the
+// style sheet, which is the part a stand-in page can check; the numbers are in docs/UI-GYM-HUB.md.
+describe('a Quick Match search where there is the least room (D115)', () => {
+  const block = (start) => {
+    const from = gym.indexOf(start);
+    assert.ok(from >= 0, start);
+    return gym.slice(from, gym.indexOf('\n}\n', from));
+  };
+
+  test('Larger text on a phone held sideways: FIGHT\'s label and the row\'s words are smaller, so SEARCHING and "Searching 0:05" stay in their boxes', () => {
+    const rules = block('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {');
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym\.is-searching \.cr-gym-fight \{\s*font-size: calc\(var\(--cr-step-2\) \* 0\.84\);\s*letter-spacing: 0\.06em;/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-search-words \{\s*display: flex;\s*flex-direction: column;/);
+    assert.match(rules, /:root\[data-text-size="larger"\] \.cr-gym-reserved \.cr-gym-cancel \{[^}]*font-size: calc\(var\(--cr-gym-fs-s\) \* 0\.8\);/);
+  });
+
+  test('and the panel is pulled down over the three mode rows (padding, 3 x 44 px, 2 x 2 px, the 4 px gap), above the card\'s row, wide enough for the honesty line', () => {
+    const rules = block('@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {');
+    const panel = /:root\[data-text-size="larger"\] \.cr-gym-quick \{([^}]*)\}/.exec(rules)?.[1] ?? '';
+    assert.match(panel, /position: relative;/);
+    assert.match(panel, /z-index: 1;/);
+    assert.match(panel, /margin-bottom: calc\(-1 \* \(var\(--cr-space-2\) \+ 3 \* 44px \+ 2 \* 2px \+ 4px\)\);/);
+    assert.match(panel, /width: min\(330px, 39vw\);/);
+  });
+
+  test('a phone held upright: the panel does not stand over the fighter, it is pulled down over the mode strip, and the hint for a second tab is not drawn', () => {
+    const rules = block('@media (max-width: 560px) and (orientation: portrait) {');
+    const panel = /\.cr-gym-quick \{([^}]*)\}/.exec(rules)?.[1] ?? '';
+    assert.match(panel, /position: relative;/);
+    assert.match(panel, /z-index: 1;/);
+    assert.match(panel, /margin: 0 var\(--cr-space-2\) calc\(-1 \* \(var\(--cr-space-2\) \* 2 \+ 44px \+ 2px\)\);/);
+    assert.match(rules, /\.cr-gym-quick > \.cr-gym-quick-hint \{\s*display: none;/);
+    // Pulled down by the strip's 44 px: the segmented control's height is the number the margin counts.
+    assert.match(gym, /\.cr-gym-mode \{[^}]*min-height: 44px;/);
+  });
+});

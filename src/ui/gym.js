@@ -66,7 +66,8 @@ export function gymFeatures(service) {
 
 const FIGHT_LABEL = 'FIGHT';
 const BUSY_LABEL = 'Loading...'; // always this short, so FIGHT keeps its size while a fight loads
-// While a Quick Match search or pairing is under way FIGHT says so, as short as the busy label so it keeps its size.
+// While a Quick Match search or pairing is under way FIGHT says so. The block keeps its size, the words do not always fit it: at Larger text on a
+// phone held sideways SEARCHING is wider than the block, so gym.css sets that label a size smaller there (D115).
 const QUICK_LABELS = { searching: 'Searching', found: 'Starting', sparring: 'Loading...' };
 // The words on the card's reserved row while Quick Match is under way; the elapsed time follows 'Searching'.
 const QUICK_ROW = { searching: 'Searching', found: 'Match found', sparring: 'Sparring partner (CPU)' };
