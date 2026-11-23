@@ -1451,12 +1451,13 @@ p.cr-gym-wallet {
   background: var(--cr-gym-backing);
 }
 
-/* The friends column, at the right, where the page keeps it open. */
+/* The friends column, at the right, where the page keeps it open: a card as tall as the empty column is (a header, the add field and
+   a line; about 290 px at 1920 x 1080 and 300 at 1366 x 768), not a slab to the foot, since the real one is as tall as what it holds (D102). */
 .cr-boot-col {
   position: absolute;
   top: calc(var(--cr-gym-bar) + var(--cr-gym-gap));
   right: max(var(--cr-gym-gutter), env(safe-area-inset-right));
-  bottom: max(var(--cr-gym-gutter), env(safe-area-inset-bottom));
+  height: clamp(300px, calc(27 * var(--u)), 340px);
   display: none;
   width: var(--cr-gym-col-w);
   border: 1px solid var(--cr-line);

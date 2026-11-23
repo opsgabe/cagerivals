@@ -240,11 +240,17 @@ describe('where the party and the plate stand (D95)', () => {
     assert.ok(gym.includes(`@media ${PERSISTENT_QUERY.replace(' and (orientation: landscape)', '')}`) || gym.includes('@media (min-width: 1366px) and (min-height: 600px) and (orientation: landscape)'));
   });
 
-  test('the persistent column is a column in the picture\'s free width: from under the bar to the foot, a fifth of the width', () => {
+  test('the persistent column is a column in the picture\'s free width, a fifth of the width, as tall as what it holds (D102)', () => {
     const rule = /\.cr-soc-panel,\s*\.cr-soc-tabpanel \{([^}]*)\}/.exec(social)[1];
     assert.match(rule, /top: var\(--cr-soc-top\)/);
-    assert.match(rule, /bottom: var\(--cr-soc-bottom\)/);
+    assert.match(rule, /bottom: var\(--cr-soc-bottom\)/, 'the Social tab\'s panel and the drawer keep the full height');
     assert.match(social, /--cr-soc-w: var\(--cr-gym-col-w\);/);
+    // The column hangs from the same top but not to the foot: a player with no friends sees the night under a short card, and a long
+    // list stops at the gutter and scrolls inside.
+    const column = /\.cr-soc-gym\.is-persistent \.cr-soc-panel \{([^}]*)\}/.exec(social)?.[1] ?? '';
+    assert.match(column, /bottom: auto;/);
+    assert.match(column, /max-height: calc\(100% - var\(--cr-soc-top\) - var\(--cr-soc-bottom\)\);/);
+    assert.doesNotMatch(column, /(^|[\s;])(top|height):/, 'its top is the one the panel has, so a row that arrives moves nothing');
   });
 });
 

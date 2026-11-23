@@ -168,6 +168,15 @@
   display: none;
 }
 
+/* The column is as tall as what it holds (Lobby v2 repair, D102): a player with no friends sees a card of a header, the add field
+   and a line, with the night behind the rest of the right edge, not a black slab to the foot of the window. It hangs from the same
+   top, so a row that arrives grows it downward and moves nothing that is in it; a long list stops at the bottom gutter and scrolls
+   inside. The party's slot and the neon sign need that room, and so does the picture. */
+.cr-soc-gym.is-persistent .cr-soc-panel {
+  bottom: auto;
+  max-height: calc(100% - var(--cr-soc-top) - var(--cr-soc-bottom));
+}
+
 .cr-soc-head {
   flex: none;
   display: grid;
