@@ -117,7 +117,8 @@ export function createQuickShell({
         status: 'found',
         title: `Match found: ${state.opponent?.displayName ?? 'your opponent'}`,
         line: 'The fight starts in a moment.',
-        hint: '',
+        // The local fake pairs tabs of one browser: say so, which is also what fills the line the Searching panel used for its hint.
+        hint: service.kind === 'local' ? 'Your opponent is another tab of this browser.' : '',
         honesty: HONESTY_LINE,
       });
     } else if (state.status === 'failed') {

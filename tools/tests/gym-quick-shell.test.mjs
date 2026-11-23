@@ -118,6 +118,7 @@ test('two tabs that search are paired and neither falls back to the CPU: Match f
   assert.equal(b.last().title, 'Match found: Alpha One');
   assert.equal(a.last().honesty, HONESTY_LINE);
   assert.equal(b.last().honesty, HONESTY_LINE);
+  assert.equal(a.last().hint, 'Your opponent is another tab of this browser.', 'the local fake says what the opponent is');
   // Past the 8 seconds nothing is taken to the CPU: the match is on its way (a quick room starts itself once both looks are set,
   // which the page does as soon as the room appears).
   await a.tab.service.rooms.setFighter(RED);

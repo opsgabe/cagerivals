@@ -591,7 +591,7 @@ export async function build({ THREE }) {
         honesty: HONESTY_LINE,
       },
       found: {
-        status: 'found', title: 'Match found: Rook', line: 'The fight starts in a moment.', hint: '', honesty: HONESTY_LINE,
+        status: 'found', title: 'Match found: Rook', line: 'The fight starts in a moment.', hint: 'Your opponent is another tab of this browser.', honesty: HONESTY_LINE,
       },
       sparring: {
         status: 'sparring', title: 'Sparring partner (CPU)', line: 'Nobody else is searching, so you spar against the CPU instead.', hint: '', honesty: '',
