@@ -35,6 +35,12 @@ export const FRIENDS_MAX = 50;
 export const PARTY_SIZE = 2;
 export const PARTY_INVITE_TTL_SECONDS = 60;
 
+// Quick Match (Gym Hub, issue 11). A screen that has searched this long without a pairing starts a fight against a labelled
+// CPU sparring partner instead (the service only reports the time: `fallbackAt`); a search nobody ended fails with
+// NO_OPPONENT after QUICK_MATCH_GIVE_UP_SECONDS, so it can never wait for ever.
+export const QUICK_MATCH_FALLBACK_SECONDS = 8;
+export const QUICK_MATCH_GIVE_UP_SECONDS = 120;
+
 // Display names: what a player may call themselves.
 export const NAME_MIN = 3;
 export const NAME_MAX = 16;

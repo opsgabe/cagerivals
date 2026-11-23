@@ -114,6 +114,8 @@ import { checkShape } from '../shell/fight-contract.js';
  * @property {'lobby'|'match'|'closed'} status
  * @property {string} hostId
  * @property {string} gameVersion
+ * @property {'private'|'casual'} [mode]  'casual' is a room Quick Match made: it has no lobby, starts by itself once both fighters are
+ *   set, and is never offered to friends (absent means 'private')
  * @property {RoomRules} rules
  * @property {Member[]} members           at most ROOM_SIZE, red first
  * @property {Match|null} match           the current or latest match
@@ -229,6 +231,8 @@ export const ERRORS = {
   ITEM_NOT_FOUND: 'That item is not in the shop. Reload the page and try again.',
   ITEM_NOT_OWNED: 'You do not own that item yet. Buy it in the shop first.',
   ALREADY_OWNED: 'You already own that item. Equip it in Customize.',
+  // Quick Match (issue 11): the one new code.
+  NO_OPPONENT: 'Nobody else is looking for a match right now. Practice against the CPU, or try again in a moment.',
 };
 
 export const ok = (value) => ({ ok: true, value });
@@ -328,7 +332,7 @@ export function checkFighter(choice, rules, roster, other = null) {
 export { GAME_VERSION };
 
 // ============================================================================
-// Gym Hub additions (issue 11): social, party, wallet, inventory.
+// Gym Hub additions (issue 11): social, party, wallet, inventory, matchmaking.
 //
 // This block is typedefs only: no runtime code. The only other change in this
 // file is the new error codes at the end of ERRORS; nothing existing is edited.
@@ -351,11 +355,11 @@ export { GAME_VERSION };
  * `practiceGuest` is the flag that is already on GameService.capabilities;
  * a service that adds the rest puts them in the same object (the narrower
  * type on GameService.capabilities is updated once issue 21 has merged).
- * The local fake answers: practiceGuest true, quickMatch false, social
+ * The local fake answers: practiceGuest true, quickMatch true, social
  * 'local', party true, wallet true, inventory true.
  * @typedef {object} GameCapabilities
  * @property {boolean} practiceGuest
- * @property {boolean} [quickMatch]  matchmaking exists: the Quick Match mode is offered only when true
+ * @property {boolean} [quickMatch]  matchmaking exists (service.matchmaking): the Quick Match mode is offered only when true
  * @property {'none'|'local'|'online'} [social]  'local' means people on this device only; the panel says so
  * @property {boolean} [party]       service.party exists
  * @property {boolean} [wallet]      service.wallet exists: the wallet and the Shop tab appear
@@ -589,13 +593,46 @@ export { GAME_VERSION };
  */
 
 /**
- * The four optional namespaces, each present only when the matching capability is on.
+ * Where a Quick Match search stands. `revision` rules as for Room.
+ *   idle       nothing is being looked for (also what a cancel and a start of a match leave)
+ *   searching  in the queue; `startedAt` is when, `fallbackAt` when a screen should give up and offer the CPU,
+ *              `giveUpAt` when the service itself gives up (NO_OPPONENT)
+ *   found      paired with `opponent`: the room (mode 'casual') arrives through rooms.subscribe and starts by itself,
+ *              so a screen never calls rooms.join for a quick match
+ *   failed     the search ended without a match: `error` says why (NO_OPPONENT, OPPONENT_LEFT, ...). A screen starts the
+ *              CPU sparring partner at once and calls cancel() to clear it
+ * @typedef {object} MatchmakingState
+ * @property {number} revision
+ * @property {'idle'|'searching'|'found'|'failed'} status
+ * @property {number|null} startedAt     epoch ms the search began, while searching or found
+ * @property {number|null} fallbackAt    startedAt + QUICK_MATCH_FALLBACK_SECONDS
+ * @property {number|null} giveUpAt      startedAt + QUICK_MATCH_GIVE_UP_SECONDS
+ * @property {Person|null} opponent      who it paired with, while found
+ * @property {number|null} searchers     people in the queue now, this player included; null when the service cannot say
+ * @property {{ code: string, message: string }|null} error   set while failed
+ * @property {string|null} notice        one plain line about how the last search ended when the player did not end it
+ *   ("Search ended: you joined a party."); null otherwise
+ */
+
+/**
+ * @typedef {object} MatchmakingApi
+ * @property {() => MatchmakingState} current
+ * @property {(cb: (state: MatchmakingState) => void) => () => void} subscribe  as SocialApi.subscribe
+ * @property {(options?: { rules?: Partial<RoomRules> }) => Promise<Result>} find
+ *   Starts looking; value: MatchmakingState. Asking again while searching answers with the search that runs. Fails with
+ *   ALREADY_IN_ROOM, ALREADY_IN_PARTY (a party with a partner fights in a private room), INVALID_RULES, TIMEOUT.
+ * @property {() => Promise<Result>} cancel  Ends a search, a pairing that has not started and a failure. Safe to repeat.
+ */
+
+/**
+ * The optional namespaces, each present only when the matching capability is on.
  * @typedef {object} GymServiceParts
  * @property {GameCapabilities} capabilities
  * @property {SocialApi} [social]
  * @property {PartyApi} [party]
  * @property {WalletApi} [wallet]
  * @property {InventoryApi} [inventory]
+ * @property {MatchmakingApi} [matchmaking]
  */
 
 /**

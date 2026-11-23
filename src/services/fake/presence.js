@@ -1,11 +1,12 @@
 // Who is on this device right now, and the one small message bus the fake's friends and party share (spec 8.7). Every tab
 // of the browser opens the same BroadcastChannel and says "here" every HEARTBEAT_MS, with its person's name, what it is
-// doing (Online, In lobby, In match, Away) and whether it has an open party or an open room. A tab that has not been
+// doing (Online, In lobby, In match, Away), whether it has an open party or an open room and whether it is looking for a
+// Quick Match (`queue`: since when, and on which game version). A tab that has not been
 // heard for STALE_AFTER_MS is gone. Social and party calls ride the same channel: plain posts, and one request and reply
 // pair (`request` and `handle`) for the calls that need an answer from another tab.
 //
 //   const presence = createPresence({ channelFactory, now, random, setTimer, clearTimer, self, state });
-//   presence.find('mara');            // the freshest live tab of that person: { tabId, personId, displayName, presence, party, room } or null
+//   presence.find('mara');            // the freshest live tab of that person: { tabId, personId, displayName, presence, party, room, queue } or null
 //   presence.onChange(() => ...);     // someone arrived, left or changed what they are doing
 //   presence.handle('invite', (args, from) => ok());          // answer a request from another tab
 //   await presence.request(tabId, 'invite', { ... });         // Result, or TIMEOUT when the tab does not answer
@@ -40,7 +41,12 @@ function cleanHere(message) {
     } : null;
   const room = message.room && typeof message.room === 'object' && text(message.room.code, 12)
     ? { code: text(message.room.code, 12), open: message.room.open === true } : null;
-  return { tabId, personId, displayName: text(message.displayName, 32) || personId, presence: kind, party, room };
+  // A tab in the Quick Match queue says since when (its own clock, only ever compared with other tabs' on one device) and on
+  // which version: tabs on another version are never paired.
+  const q = message.queue;
+  const queue = q && typeof q === 'object' && Number.isFinite(q.since) && text(q.gameVersion, 24)
+    ? { since: q.since, gameVersion: text(q.gameVersion, 24) } : null;
+  return { tabId, personId, displayName: text(message.displayName, 32) || personId, presence: kind, party, room, queue };
 }
 
 /**
@@ -51,7 +57,7 @@ function cleanHere(message) {
  * @param {(fn: () => void, ms: number) => any} options.setTimer
  * @param {(id: any) => void} options.clearTimer
  * @param {() => { tabId: string, personId: string, displayName: string }} options.self  who this tab is
- * @param {() => { presence: string, party: object|null, room: object|null }} options.state  what this tab is doing
+ * @param {() => { presence: string, party: object|null, room: object|null, queue?: object|null }} options.state  what this tab is doing
  */
 export function createPresence({ channelFactory, now, random, setTimer, clearTimer, self, state }) {
   const peers = new Map(); // tabId -> { ...entry, heardAt }
@@ -77,7 +83,7 @@ export function createPresence({ channelFactory, now, random, setTimer, clearTim
   const live = () => [...peers.values()].filter((entry) => now() - entry.heardAt <= STALE_AFTER_MS);
 
   function signature() {
-    return JSON.stringify(live().map((e) => [e.tabId, e.personId, e.displayName, e.presence, e.party, e.room]).sort());
+    return JSON.stringify(live().map((e) => [e.tabId, e.personId, e.displayName, e.presence, e.party, e.room, e.queue]).sort());
   }
 
   function changed() {
@@ -113,6 +119,7 @@ export function createPresence({ channelFactory, now, random, setTimer, clearTim
       presence: mine.presence,
       party: mine.party ?? null,
       room: mine.room ?? null,
+      queue: mine.queue ?? null,
     });
   }
 

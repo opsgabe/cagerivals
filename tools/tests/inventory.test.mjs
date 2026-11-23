@@ -416,14 +416,16 @@ describe('purchase (spec 5.5, 8.4)', () => {
 });
 
 describe('through the game service', () => {
-  test('the fake service has an inventory and a wallet and says so in its capabilities, and has no Quick Match yet', () => {
+  test('the fake service has an inventory, a wallet and Quick Match and says so in its capabilities', () => {
     const service = createGameService({
       roster: ROSTER, storage: memoryStorage(), session: memoryStorage(), channelFactory: () => null, pageEvents: null,
     });
     assert.equal(typeof service.inventory.equip, 'function');
     assert.equal(service.capabilities.inventory, true);
     assert.equal(service.capabilities.practiceGuest, true);
-    assert.equal(service.capabilities.quickMatch, false);
+    assert.equal(service.capabilities.quickMatch, true);
+    assert.deepEqual(Object.keys(service.matchmaking).sort(), ['cancel', 'current', 'find', 'subscribe']);
+    assert.equal(service.matchmaking.current().status, 'idle');
     assert.equal(service.capabilities.wallet, true);
     assert.deepEqual(Object.keys(service.wallet).sort(), ['current', 'earn', 'history', 'subscribe'], 'the charge half is not handed to the page');
     assert.equal(service.wallet.current().balance, 0);
