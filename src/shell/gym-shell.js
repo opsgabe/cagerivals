@@ -80,7 +80,8 @@ export function createGymShell({
   const paintTags = createTagPainter(gym.element, {
     measure() {
       const plate = gym.element.querySelector('.cr-gym-caption-row')?.getBoundingClientRect().width;
-      const tag = gym.element.querySelector('.cr-party-slot2')?.getBoundingClientRect().width;
+      // The party under the hero, not the second copy of it in the Social tab's panel (which a style rule hides and which has no width).
+      const tag = gym.element.querySelector('.cr-party-gym .cr-party-slot2')?.getBoundingClientRect().width;
       const gap = Number.parseFloat(globalThis.getComputedStyle?.(gym.element).getPropertyValue('--cr-gym-gap')) || 8;
       return plate > 0 && tag > 0 ? { plate, tag, gap } : null;
     },
