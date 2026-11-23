@@ -177,32 +177,35 @@
   max-height: calc(100% - var(--cr-soc-top) - var(--cr-soc-bottom));
 }
 
-/* With nobody to show (no friends, requests or party invites) the column is a small tile, not the second heaviest thing on the screen
-   (Quick Match repair, D117): the title and where it is on one row, the add field, one short line. The sentences that explain the field
-   ("3 to 16 letters...") stay for a screen reader, which reads them as the field's description, and the second sentence of the empty
-   line waits for a friend to be wanted. The backing is the same 0.88 as every box over the picture (rule 3), so what lightens it is that
-   there is less of it. It grows downward when a friend, a request or an invite arrives. */
-.cr-soc-gym.is-persistent .cr-soc-panel.is-bare {
+/* The friends column is a small tile (Quick Match repair, D117): the title and where it is on one row, the add field, and under it only what
+   the list holds. With nobody to show (no friends, requests or party invites; the panel has `is-bare`) that is one short line, in the field's own message line, so the
+   column is not the second heaviest thing on the screen. The head, the padding, the field and what lies between them are the same in every state, so a
+   friend, a request or an invite that arrives from another tab only grows the column downward and moves nothing that is in it (spec 7.2; a
+   first build changed the head with the state and moved it 24 px, read on the real page). The sentences that explain the field ("3 to 16
+   letters...") stay for a screen reader, which reads them as the field's description; the message line has one line of room, so a note that
+   comes and goes by itself moves nothing, and an error of two lines grows it when the player's own add is answered. The backing is
+   the same 0.88 as every box over the picture (rule 3): what makes the tile lighter is that there is less of it. */
+.cr-soc-gym.is-persistent .cr-soc-panel {
   gap: var(--cr-space-1);
   padding: var(--cr-space-2) var(--cr-space-3);
 }
 
-.cr-soc-gym.is-persistent .cr-soc-panel.is-bare .cr-soc-head {
+.cr-soc-gym.is-persistent .cr-soc-panel .cr-soc-head {
   display: flex;
   align-items: baseline;
   gap: var(--cr-space-2);
   min-height: 0;
 }
 
-.cr-soc-gym.is-persistent .cr-soc-panel.is-bare .cr-soc-where {
+.cr-soc-gym.is-persistent .cr-soc-panel .cr-soc-where {
   flex: 1 1 auto;
 }
 
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare {
+.cr-soc-gym.is-persistent .cr-soc-view-panel {
   gap: var(--cr-space-1);
 }
 
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-hint {
+.cr-soc-gym.is-persistent .cr-soc-view-panel .cr-soc-hint {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -212,22 +215,39 @@
   white-space: nowrap;
 }
 
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-lines {
-  min-height: 0;
+/* One line is kept for the field's messages in every state, so a note that comes and goes by itself moves nothing under it. */
+.cr-soc-gym.is-persistent .cr-soc-view-panel .cr-soc-lines {
+  min-height: 1.3em;
 }
 
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-friends .cr-soc-heading,
+/* "No friends yet." is said in that line (the column only: the drawer and the tab have the paragraph under the field), and gives it up to a
+   message of the field's own. */
+.cr-soc-line-idle {
+  display: none;
+  color: var(--cr-dim);
+}
+
+.cr-soc-gym.is-persistent .cr-soc-line-idle {
+  display: block;
+}
+
+.cr-soc-gym.is-persistent .cr-soc-line-error:not(:empty) ~ .cr-soc-line-idle,
+.cr-soc-gym.is-persistent .cr-soc-line-note:not(:empty) ~ .cr-soc-line-idle {
+  display: none;
+}
+
+/* The panel's title says Friends: its list needs no second heading. */
+.cr-soc-gym.is-persistent .cr-soc-view-panel .cr-soc-friends .cr-soc-heading {
+  display: none;
+}
+
 .cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-skeleton,
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-empty-more {
+.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-empty-friends {
   display: none;
 }
 
 .cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-section {
   margin-bottom: 0;
-}
-
-.cr-soc-gym.is-persistent .cr-soc-view-panel.is-bare .cr-soc-empty {
-  margin: 0;
 }
 
 .cr-soc-head {

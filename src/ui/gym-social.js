@@ -227,8 +227,10 @@ function createFriendsView({
   const note = el('p', 'cr-soc-line cr-soc-line-note');
   note.setAttribute('role', 'status');
   input.setAttribute('aria-describedby', `${hint.id} ${problem.id}`);
+  // The column with nobody in it says so here, in the line the field's messages use, until one of them has something to say (D117).
+  const idleLine = el('p', 'cr-soc-line cr-soc-line-idle');
   const lines = el('div', 'cr-soc-lines');
-  lines.append(problem, note);
+  lines.append(problem, note, idleLine);
   form.append(fieldLabel, input, addButton);
   // Typed letters belong to the name, not to the page's shortcut keys. Escape still goes on, so the page can close the panel.
   input.addEventListener('keydown', (event) => {
@@ -635,6 +637,7 @@ function createFriendsView({
     // draws itself small then, a title, the add field and one line (D117); the Social tab never does.
     bare = !wide && social !== null && friends.length === 0 && incoming.length === 0 && (partyState?.incoming ?? []).length === 0;
     root.classList.toggle('is-bare', bare);
+    setText(idleLine, bare ? emptyText.slice(0, cut) : '');
     setAttr(friendsSection.list, 'aria-busy', social === null ? 'true' : null);
     // A control that was focused and is gone (a request just answered, a friend removed) hands focus to the add field,
     // so a keyboard player is never left on the page behind.

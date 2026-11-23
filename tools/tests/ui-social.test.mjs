@@ -826,13 +826,34 @@ describe('the friends column', () => {
     assert.equal(`${one(empty, 'cr-soc-empty-lead').textContent}${one(empty, 'cr-soc-empty-more').textContent}`, empty.textContent);
   });
 
-  test('the style sheet draws the small column as a tile: one row for the title, the hint and the second sentence not drawn, and only for the column', () => {
+  test('with nobody to show the field\'s message line says "No friends yet." and gives it up to a message of the field\'s own', () => {
+    const { persistent } = column(true);
+    const { social } = built({ open: false, persistent });
+    social.setTab('gym');
+    const view = social.views.panel.element;
+    const idle = () => one(view, 'cr-soc-line-idle').textContent;
+    assert.equal(idle(), '', 'not before the first snapshot');
+    social.setSocial(snapshot());
+    assert.equal(idle(), 'No friends yet.');
+    assert.equal(one(social.views.tab.element, 'cr-soc-line-idle').textContent, '', 'the Social tab keeps its paragraph and says nothing here');
+    social.setSocial(snapshot({ friends: [friend('mara', 'online')] }));
+    assert.equal(idle(), '', 'a friend: the line is empty again');
+  });
+
+  test('the style sheet draws the column as a tile in every state, so a friend arriving only grows it downward, and only for the column (D117)', () => {
     const css = readFileSync(new URL('../../src/ui/gym-social.css', import.meta.url), 'utf8');
-    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-panel\.is-bare \.cr-soc-head \{\s*display: flex;/);
-    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel\.is-bare \.cr-soc-hint \{\s*position: absolute;[^}]*clip: rect\(0 0 0 0\);/);
-    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel\.is-bare \.cr-soc-empty-more \{\s*display: none;/);
+    // The same head, padding, hint and message line whether or not there is a friend: nothing above the list changes with the data.
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-panel \.cr-soc-head \{\s*display: flex;/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-panel \{\s*gap: var\(--cr-space-1\);\s*padding: var\(--cr-space-2\) var\(--cr-space-3\);/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel \.cr-soc-hint \{\s*position: absolute;[^}]*clip: rect\(0 0 0 0\);/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-view-panel \.cr-soc-lines \{\s*min-height: 1\.3em;/);
+    // Only what the empty list says is by state.
+    assert.match(css, /\.cr-soc-view-panel\.is-bare \.cr-soc-empty-friends \{\s*display: none;/);
+    assert.match(css, /\.cr-soc-gym\.is-persistent \.cr-soc-line-error:not\(:empty\) ~ \.cr-soc-line-idle,\s*\.cr-soc-gym\.is-persistent \.cr-soc-line-note:not\(:empty\) ~ \.cr-soc-line-idle \{\s*display: none;/);
     // Nothing of it applies to the drawer a player opens, or to the Social tab: every selector of it starts with the column.
-    for (const rule of css.match(/[^{}]*is-bare[^{}]*\{/g)) assert.match(rule.trim(), /^(\/\*[\s\S]*?\*\/\s*)?\.cr-soc-gym\.is-persistent /, rule.trim().slice(0, 80));
+    for (const rule of css.match(/[^{}]*(?:is-bare|\.cr-soc-view-panel \.cr-soc-(?:hint|lines)|\.cr-soc-panel \.cr-soc-head)[^{}]*\{/g)) {
+      assert.match(rule.trim(), /^(\/\*[\s\S]*?\*\/\s*)?\.cr-soc-gym\.is-persistent /, rule.trim().slice(0, 80));
+    }
   });
 
   test('it is the Gym tab\'s panel only: the Social tab has its own and any other tab has none', () => {
