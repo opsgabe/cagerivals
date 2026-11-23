@@ -673,6 +673,41 @@
   border-color: var(--cr-line-strong);
 }
 
+/* Slot 1, where it is drawn as a slot (a phone, and the Social tab's row): an avatar and the word YOU, in a slot as tall as the
+   name plate beside it with the same gold edge, so it reads as the first of the party's two places and not as an empty field
+   (Lobby v2 repair, D104). The avatar is a head and shoulders drawn in CSS, a shape and not only a colour. Ready, once a partner is
+   there, is a button of its own and keeps its own look. */
+.cr-party-you:not(.cr-party-ready) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--cr-space-2);
+  border-left: 3px solid var(--cr-gold);
+}
+
+.cr-party-you:not(.cr-party-ready)::before {
+  content: "";
+  flex: none;
+  width: 1.9em;
+  height: 1.9em;
+  border: 2px solid var(--cr-gold);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 34%, var(--cr-gold) 0 17%, transparent 19%),
+    radial-gradient(ellipse at 50% 108%, var(--cr-gold) 0 46%, transparent 48%);
+}
+
+.cr-party-you:not(.cr-party-ready) .cr-party-state:empty {
+  display: none;
+}
+
+.cr-party-you:not(.cr-party-ready) .cr-party-name {
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .cr-party-invited,
 .cr-party-member {
   gap: 2px;

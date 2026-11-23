@@ -264,6 +264,16 @@ describe('where the party and the plate stand (D95)', () => {
     assert.match(chevron, /rotate\(45deg\)/);
   });
 
+  test('slot 1 where it is drawn as a slot is an avatar and the word YOU in a slot as tall as the plate, with the plate\'s gold edge (D104)', () => {
+    const slot = /\.cr-party-you:not\(\.cr-party-ready\) \{([^}]*)\}/.exec(social)?.[1] ?? '';
+    assert.match(slot, /flex-direction: row;/);
+    assert.match(slot, /border-left: 3px solid var\(--cr-gold\);/);
+    assert.match(social, /\.cr-party-you:not\(\.cr-party-ready\)::before \{[^}]*border-radius: 50%;/);
+    assert.match(social, /\.cr-party-you:not\(\.cr-party-ready\) \.cr-party-name \{[^}]*text-transform: uppercase;/);
+    // The slot is the plate's height wherever both are drawn (the docked rule sets the plate's row to the slot's height).
+    assert.match(social, /\.cr-gym-caption-row \{[^}]*min-height: var\(--cr-soc-slot-h\);/);
+  });
+
   test('on a phone the profile chip drops the record and shows the name with at least 8 letters (D104)', () => {
     const phone = /@media \(max-width: 900px\) \{([\s\S]*?)\n\}\n/.exec(gym.slice(gym.indexOf('844 x 390 and the like: with a tab strip')))?.[1] ?? '';
     assert.match(phone, /\.cr-gym \.cr-gym-profile \.cr-gym-chip \.cr-gym-profile-record\[hidden\] \{\s*display: none !important;/);
