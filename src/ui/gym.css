@@ -583,8 +583,16 @@ p.cr-gym-wallet {
     padding-right: 6px;
   }
 
+  /* The record goes first: it is in the chip's name for a screen reader and in Career, and the name (who you are) is shown with at
+     least 8 letters, the whole of "Fighter 2681" where there is room (Lobby v2 repair, D104). Its box goes with it at this width, in
+     every state, so nothing moves when it would have arrived. */
+  .cr-gym .cr-gym-profile .cr-gym-chip .cr-gym-profile-record,
+  .cr-gym .cr-gym-profile .cr-gym-chip .cr-gym-profile-record[hidden] {
+    display: none !important;
+  }
+
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 6ch;
+    width: 12ch;
   }
 
   .cr-gym.has-tabs .cr-gym-status {
@@ -645,18 +653,18 @@ p.cr-gym-wallet {
     padding-right: var(--cr-space-2);
   }
 
-  /* The cluster holds the wallet, the chip, Settings and the connection word in one row of 374 px, so the name gives up
-     room (5 letters; the full name is under the fighter) and the wallet shows its short word and a figure of 6. */
+  /* The cluster holds the wallet, the chip, Settings and the connection word in one row of 374 px, so the name is 9 letters (the
+     record is not drawn, above; the full name is under the fighter) and the wallet shows its short word and a figure of 6. */
   .cr-gym-profile-name,
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 5ch;
+    width: 9ch;
     font-size: var(--cr-step-0);
   }
 
-  /* Larger text takes a little more of it (4 letters). */
+  /* Larger text takes a little more of it (8 letters, the least a name is shown with). */
   :root[data-text-size="larger"] .cr-gym-profile-name,
   :root[data-text-size="larger"] .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 4ch;
+    width: 8ch;
   }
 
   .cr-gym-profile-record {

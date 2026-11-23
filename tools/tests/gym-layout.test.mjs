@@ -263,6 +263,16 @@ describe('where the party and the plate stand (D95)', () => {
     assert.match(chevron, /border-right: 2px solid currentColor;/);
     assert.match(chevron, /rotate\(45deg\)/);
   });
+
+  test('on a phone the profile chip drops the record and shows the name with at least 8 letters (D104)', () => {
+    const phone = /@media \(max-width: 900px\) \{([\s\S]*?)\n\}\n/.exec(gym.slice(gym.indexOf('844 x 390 and the like: with a tab strip')))?.[1] ?? '';
+    assert.match(phone, /\.cr-gym \.cr-gym-profile \.cr-gym-chip \.cr-gym-profile-record\[hidden\] \{\s*display: none !important;/);
+    assert.match(phone, /\.cr-gym\.has-tabs \.cr-gym-profile-name \{\s*width: 12ch;/);
+    const upright = /@media \(max-width: 480px\) \{[\s\S]*?\.cr-gym-profile-name,\s*\.cr-gym\.has-tabs \.cr-gym-profile-name \{\s*width: (\d+)ch;/.exec(gym);
+    assert.ok(upright && Number(upright[1]) >= 8, 'a phone held upright');
+    const larger = /:root\[data-text-size="larger"\] \.cr-gym-profile-name,\s*:root\[data-text-size="larger"\] \.cr-gym\.has-tabs \.cr-gym-profile-name \{\s*width: (\d+)ch;/.exec(gym);
+    assert.ok(larger && Number(larger[1]) >= 8, 'and at Larger text');
+  });
 });
 
 describe('Customize and Shop keep room beside the new card', () => {
