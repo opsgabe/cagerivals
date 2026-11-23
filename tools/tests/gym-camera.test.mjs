@@ -561,6 +561,15 @@ describe('headroom: sky between the bar and his hair, and the hero stays 72 perc
     });
   }
 
+  test('a phone held upright gives up less of the hero for it: 2 percent of the height of sky, 46 percent of the view (the sheet\'s room is his limit)', () => {
+    const size = { name: '390x844', width: 390, height: 844, inset: { top: 96, bottom: 274, air: 24, head: Math.round(0.022 * 844) } };
+    const got = seen(size);
+    assert.ok(got.head - 96 >= 0.02 * 844, `${(got.head - 96).toFixed(1)} px of sky`);
+    assert.ok(got.fraction >= 0.46, `hero is ${(got.fraction * 100).toFixed(1)} percent of the view`);
+    assert.ok(got.bottom <= 844 - 274 - 24 + 0.5, 'and his platform is whole over the sheet');
+    assert.ok(seen({ ...size, inset: { ...size.inset, head: 0 } }).head - 96 < 4, 'it stood 2 to 3 px under the bar without it');
+  });
+
   test('without the headroom the hair stood about 5 px under the bar: the defect this fixes', () => {
     for (const size of REAL) assert.ok(seen({ ...size, inset: { ...size.inset, air: size.name === '844x390' ? 12 : 24 } }).head - size.inset.bar < 6, size.name);
   });

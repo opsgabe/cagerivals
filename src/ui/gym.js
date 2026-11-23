@@ -98,9 +98,11 @@ const PAIR_GAP = 8;
 // phone held sideways has the stack in a column beside him, nothing under him), 24 px over a sheet. These are heights only: how far the platform keeps from
 // a panel at its sides is FOOTING in src/arena/gym/gym-camera.js (24 and 12 px), which they no longer repeat.
 const FOOT_AIR = { panel: 12, edge: 8, sheet: 24 };
-// How much sky is kept between the top bar and the top of his hair, as a share of the window's height (3.2 percent: 35 px at 1080, 25 at
-// 768, 12 at 390; the reference lobby has air over the hero, and 3 percent is the least that reads as standing in a scene, D101).
-const HEAD_AIR = 0.032;
+// How much sky is kept between the top bar and the top of his hair, as a share of the window's height: 3.2 percent (35 px at 1080, 25 at
+// 768, 12 at 390; the reference lobby has air over the hero, and 3 percent is the least that reads as standing in a scene, D101). A
+// phone held upright, where the hero is limited by the room between the bar and the sheet and is 48 percent of the view, gives up less
+// of him for it: 2.2 percent (19 px at 844).
+const HEAD_AIR = { share: 0.032, sheet: 0.022 };
 
 /**
  * @param {HTMLElement} parent
@@ -611,9 +613,8 @@ export function createGym(parent, { quickMatch = false } = {}) {
       const strip = stripMode();
       const out = strip === 'sheet' ? { top: barBottom, bottom: below } : { bar: barBottom, stack: strip === 'side' ? 0 : below };
       out.air = strip === 'side' ? FOOT_AIR.edge : strip === 'sheet' ? FOOT_AIR.sheet : FOOT_AIR.panel;
-      // Sky over his head, between the bar and his hair (a sheet's top is a hard edge and takes none: the phone held upright is
-      // limited by its width, not by this).
-      if (strip !== 'sheet') out.head = Math.round(HEAD_AIR * window.innerHeight);
+      // Sky over his head, between the bar and his hair.
+      out.head = Math.round((strip === 'sheet' ? HEAD_AIR.sheet : HEAD_AIR.share) * window.innerHeight);
       // Under him, the rail is at the left and his platform must stay clear of it too, though he is centred on the screen (not in the
       // room right of the rail) below 1100 px wide.
       if (strip === 'below') out.reachLeft = Math.max(0, rail.getBoundingClientRect().right);

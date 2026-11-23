@@ -623,7 +623,7 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
           bar: 100, stack: 0, air: 8, head: 16, left: 100, right: 900,
         }, 'the stack stands beside him: no room under him is kept, but the room between the rail and it is his, with 8 px of air at the window\'s edge');
         strip('sheet');
-        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24 }, 'the sheet is the floor of his room and the bar is above it, both for certain');
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24, head: 11 }, 'the sheet is the floor of his room and the bar is above it, both for certain, with a little sky under the bar');
         strip('nonsense');
         assert.deepEqual(gym.insets(), { bar: 100, stack: 500, air: 12, head: 16, reachLeft: 100 }, 'a word it does not know is the default');
         globalThis.getComputedStyle = () => { throw new Error('no styles here'); };
@@ -669,7 +669,7 @@ describe('gym, a tab\'s panel, the caption and the notice', () => {
       const real = globalThis.getComputedStyle;
       globalThis.getComputedStyle = () => ({ getPropertyValue: () => 'sheet' });
       try {
-        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24 });
+        assert.deepEqual(gym.insets(), { top: 100, bottom: 500, air: 24, head: 11 });
       } finally {
         if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
       }
