@@ -20,8 +20,9 @@
   --cr-gym-col-w: calc(clamp(300px, calc(34 * var(--u)), 480px) * var(--cr-gym-grow));
   --cr-gym-fight-h: clamp(52px, calc(8.6 * var(--u)), 108px);
   --cr-gym-row-h: clamp(44px, calc(6.2 * var(--u)), 84px);
-  /* How many modes the card lists (the boot skeleton does not know the service: Quick Match, when it is there, makes it 3). */
-  --cr-gym-rows: 2;
+  /* How many modes the card lists, for the boot skeleton, which does not know the service: the fake has Quick Match, so three (Quick Match,
+     Practice, Private); a service without it lists two and the skeleton is one row too tall for the moment before the page takes over. */
+  --cr-gym-rows: 3;
   --cr-gym-gutter: max(clamp(12px, calc(1.7 * var(--u)), 32px), env(safe-area-inset-left));
   --cr-gym-gap: clamp(8px, calc(1.1 * var(--u)), 20px);
   /* Where the left cards end: what lies right of them is the free middle (the picture's, and a panel's). */

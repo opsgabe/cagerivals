@@ -135,6 +135,7 @@ describe('nothing is coupled by hand any more (D92)', () => {
     assert.match(rail, /padding: var\(--cr-gym-gap\)/);
     assert.match(rail, /gap: var\(--cr-gym-gap\)/);
     assert.match(rule(gym, '.cr-boot-rail .cr-boot-block:nth-child(1)'), /var\(--cr-gym-rows\) \* var\(--cr-gym-row-h\)/);
+    assert.match(gym, /--cr-gym-rows: 3;/, 'the card lists Quick Match, Practice and Private, and so does the skeleton (D96)');
     assert.match(rule(gym, '.cr-boot-rail .cr-boot-block:last-child'), /height: var\(--cr-gym-fight-h\)/);
     assert.match(rule(gym, '.cr-gym-rail'), /width: var\(--cr-gym-card-w\)/);
     assert.match(rule(gym, '.cr-gym-rail'), /padding: var\(--cr-gym-gap\)/);

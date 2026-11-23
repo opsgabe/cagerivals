@@ -314,6 +314,28 @@ test('an opponent who leaves while the fight loads calls the match off: the Gym,
   env.disposeAll();
 });
 
+test('a quick room that closes under a page that is fighting sends it to the Gym, not the online hub', async () => {
+  const env = createEnv();
+  const { a, pa } = await casualMatch(env);
+  await a.service.rooms.leave(); // the room goes from under the controller (not through it)
+  await env.advance(300);
+  assert.deepEqual(pa.log.exits.at(-1), ['gym', 'You are no longer in that match.']);
+  assert.equal(pa.controller.active, false);
+  env.disposeAll();
+});
+
+test('the page that did not fail to load is told the match was called off, without a lobby to go back to', async () => {
+  const env = createEnv();
+  const { pa, pb } = await casualMatch(env);
+  pa.log.fights.at(-1).options.online.onFailed(new Error('model missing'));
+  await env.advance(800);
+  assert.equal(pb.log.exits.length, 1);
+  assert.equal(pb.log.exits[0][0], 'gym');
+  assert.doesNotMatch(pb.log.exits[0][1], /lobby/i, 'the room\'s note ends "Back to the lobby", which a quick room has none of');
+  assert.match(pb.log.exits[0][1], /called off/);
+  env.disposeAll();
+});
+
 test('a fight that cannot load on this page tells the room first and then leaves it, in the Gym', async () => {
   const env = createEnv();
   const { a, pa } = await casualMatch(env);

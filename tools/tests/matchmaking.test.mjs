@@ -145,6 +145,38 @@ test('two tabs that start in the same instant make exactly one room: the tie goe
   env.disposeAll();
 });
 
+test('three tabs that start in the same instant: the two eldest are paired and the youngest is left out', async () => {
+  const env = createEnv();
+  const tabs = [];
+  for (const [i, name] of ['Ana Bell', 'Ben Cole', 'Cy Dunn'].entries()) tabs.push(await player(env, `t${i}`, name));
+  await Promise.all(tabs.map((tab) => mm(tab).find()));
+  await env.advance(1500);
+  const byId = [...tabs].sort((x, y) => (x.service.identity.get().id < y.service.identity.get().id ? -1 : 1));
+  assert.equal(state(byId[0]).status, 'found');
+  assert.equal(state(byId[1]).status, 'found');
+  assert.equal(room(byId[0]).code, room(byId[1]).code);
+  assert.equal(state(byId[2]).status, 'searching', 'the youngest (the highest tab id on a tie) is the odd one out');
+  assert.equal(room(byId[2]), null);
+  assert.equal(openRooms(env).length, 1);
+  env.disposeAll();
+});
+
+test('two tabs of one person are never paired with each other', async () => {
+  const env = createEnv();
+  const a = await player(env, 'a', 'Alpha One');
+  const b = await player(env, 'b', 'Alpha One');
+  await mm(a).find();
+  await mm(b).find();
+  await env.advance(3000);
+  for (const tab of [a, b]) {
+    assert.equal(state(tab).status, 'searching');
+    assert.equal(state(tab).searchers, 1, 'the other tab of the same person is not a searcher to this one');
+    assert.equal(room(tab), null);
+  }
+  assert.deepEqual(openRooms(env), []);
+  env.disposeAll();
+});
+
 test('five tabs end in two pairs and one still searching, nobody in two rooms and no room left over', async () => {
   const env = createEnv();
   const tabs = [];
@@ -292,6 +324,9 @@ for (const blocker of ['the younger tab', 'the elder tab']) {
     const first = await player(env, 'first', 'Alpha One');
     const second = await player(env, 'second', 'Bravo Two');
     // `first` searches first, so it is the elder.
+    const made = [];
+    let held = null;
+    first.service.rooms.subscribe((next) => { if (next && !held) made.push(next.code); held = next; });
     await mm(first).find();
     await env.advance(200);
     const [who, whom] = blocker === 'the younger tab' ? [second, 'alpha one'] : [first, 'bravo two'];
@@ -303,6 +338,8 @@ for (const blocker of ['the younger tab', 'the elder tab']) {
       assert.equal(room(tab), null);
     }
     assert.deepEqual(openRooms(env), [], 'a refused offer leaves no room behind');
+    // A tab that refused is left alone for a while: the elder does not make a room every beat.
+    assert.ok(made.length <= 2, `rooms made for a refusing tab in 4 seconds: ${made.length}`);
     env.disposeAll();
   });
 }
@@ -387,6 +424,31 @@ test('a quick room is not offered to friends, shows In match, and is never the p
   assert.notEqual(friendA.joinable?.kind, 'room');
   assert.equal(a.service.party.current().party.roomCode, null, 'the party did not take the quick room');
   env.disposeAll();
+});
+
+test('a quick room that is waiting for its guest is not offered to friends either, and its host shows In match', async () => {
+  const env = createEnv();
+  const a = await player(env, 'a', 'Alpha One');
+  const b = await player(env, 'b', 'Bravo Two');
+  const c = await player(env, 'c', 'Charlie Three');
+  await befriend(env, a, c);
+  await mm(a).find(); // the elder
+  await env.advance(200);
+  await mm(b).find();
+  b.freeze(); // the offer made to it hangs for a while, with the room made and one fighter in it
+  await env.advance(1500);
+  assert.equal(room(a)?.mode, 'casual', 'the elder made its room and waits');
+  assert.equal(room(a).members.length, 1);
+  const friend = c.service.social.current().friends.find((f) => f.id === 'alpha one');
+  assert.equal(friend.presence, 'match', 'a room with no lobby is In match');
+  assert.equal(friend.joinable, null, 'a free seat in a quick room is not for a friend to take');
+  b.thaw();
+  env.disposeAll();
+});
+
+test('the limits are the ones the brief names: 8 seconds to the CPU, 120 to give up', () => {
+  assert.equal(QUICK_MATCH_FALLBACK_SECONDS, 8);
+  assert.equal(QUICK_MATCH_GIVE_UP_SECONDS, 120);
 });
 
 test('a search nobody ended gives up after QUICK_MATCH_GIVE_UP_SECONDS with NO_OPPONENT and the next search starts clean', async () => {

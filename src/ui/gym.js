@@ -405,7 +405,7 @@ export function createGym(parent, { quickMatch = false } = {}) {
   // FIGHT and the mode rows while a fight loads or a Quick Match is under way: both lock them, and both keep FIGHT's size.
   function renderLocks() {
     const quickOn = quickStatus !== 'idle';
-    for (const action of actions) setAttr(action, 'aria-disabled', busy || (quickOn && action !== cancelButton) ? 'true' : null);
+    for (const action of actions) setAttr(action, 'aria-disabled', busy || quickOn ? 'true' : null); // Cancel is not in `actions`: a search never locks it
     setText(fightButton, busy ? BUSY_LABEL : quickOn ? QUICK_LABELS[quickStatus] : FIGHT_LABEL);
     // A search has no spinner: the label changes width between Searching and Starting, and a spinner after it would move with it. The
     // clock on the card's row is what shows it is alive.
