@@ -4,10 +4,11 @@
 // page's own wiring (starting a fight, opening Settings) comes in as callbacks, so this file never reaches for them.
 //
 //   const gymShell = createGymShell({ ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
-//     onIdentity, go, fight, tour, settings, controls, retry });
+//     onIdentity, go, fight, sparring, tour, settings, controls, retry });
 //   const gym = gymShell.gym;   // gym.setStatus(...), gym.setRoomBadge(room), gym.setBusy(...), gym.show(), gym.hide()
 //   gymShell.lookChoice();      // the player's own fighter as a FighterChoice: what a fight, a room and the gym all wear
 //   gymShell.fightEnded({ matchId, mode, result, corner });  // a fight finished: pay it once (Cage Cash), whatever the page does next
+//   gymShell.quick;             // Quick Match (src/shell/gym-quick-shell.js), or null when the service has no matchmaking: start(), cancel()
 //
 // In the render loop: `if (gymShell.active) gymShell.frame(dt, now)` draws the gym's scene; otherwise the page draws
 // the arena as before.
@@ -24,6 +25,7 @@ import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
 import { createTagPainter } from './gym-tags.js';
 import { createSocialShell } from './gym-social-shell.js';
+import { createQuickShell } from './gym-quick-shell.js';
 import { TARGET_FPS } from '../quality.js';
 import { payFight } from './fight-pay.js';
 
@@ -42,11 +44,12 @@ const MIGRATED = 'Your fighter now uses the body you set for online rooms. Your 
 
 export function createGymShell({
   ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
-  onIdentity = () => {}, go, fight, tour, settings, controls, retry,
+  onIdentity = () => {}, go, fight, sparring = () => fight(), tour, settings, controls, retry,
 }) {
   const features = gymFeatures(service);
   // Quick Match is a row of the mode card only where the service has the flag and the namespace (D96); none has either yet.
-  const gym = createGym(ui, { quickMatch: features.quickMatch && Boolean(service.matchmaking) });
+  const hasQuick = features.quickMatch && Boolean(service.matchmaking);
+  const gym = createGym(ui, { quickMatch: hasQuick });
   const TABS = tabsFor(features);
   gym.setTabs(TABS);
   let socialShell = null; // made once the stage exists; the first look of the inventory is read before that
@@ -246,9 +249,14 @@ export function createGymShell({
   });
   gym.onTaunt(() => stage.taunt());
   gym.onFighterRetry(() => stage.retry());
+  // Quick Match looks for an opponent and falls back to a labelled CPU (gym-quick-shell.js); Escape ends a search. Created here, after the
+  // gym exists, so its visibility listener comes after the stage's.
+  const quick = hasQuick ? createQuickShell({ service, gym, sparring }) : null;
+  gym.onDismiss(() => quick?.escape() ?? false);
   // A room already open returns to its lobby; a party of two makes (or is told it may not make) its own room; else the hub.
   gym.onFight((mode) => {
-    if (mode === 'practice') fight();
+    if (mode === 'quick') quick?.start();
+    else if (mode === 'practice') fight();
     else if (!socialShell?.privateFight()) go('lobby');
   });
   gym.onTab((id) => go(id));
@@ -266,6 +274,8 @@ export function createGymShell({
     lookChoice,
     /** The social side (friends panel, Social tab, party), or null when the service has no friends; for tests. */
     social: socialShell,
+    /** Quick Match: `start()` looks for an opponent, `cancel()` ends the search; null when the service has no matchmaking. */
+    quick,
     /**
      * A fight finished: pays it once in Cage Cash (spec 5.3). The request id is the match id, so a result that is told
      * twice, or by two tabs, pays once; a no-contest pays nothing. The page does not wait for the answer. `corner` is the
