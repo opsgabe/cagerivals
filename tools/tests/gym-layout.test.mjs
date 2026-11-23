@@ -87,6 +87,22 @@ describe('one unit scales the gym', () => {
   });
 });
 
+describe('the bar at bigger type (D91)', () => {
+  test('the optional words of the bar wait for the room the bigger type needs: the thresholds of Large and Larger are one size above the old ones', () => {
+    const at = (head) => {
+      const i = gym.indexOf(head);
+      assert.ok(i >= 0, head);
+      return gym.slice(i, i + 160);
+    };
+    assert.match(at('@media (min-width: 2240px) {\n  :root[data-text-size="large"] .cr-gym-gear-label'), /2240px/);
+    assert.match(at('@media (min-width: 2800px) {\n  :root[data-text-size="larger"] .cr-gym-gear-label'), /2800px/);
+    assert.match(at('@media (min-width: 2240px) {\n  :root[data-text-size="large"] .cr-gym-wallet-figure'), /2240px/);
+    assert.match(at('@media (min-width: 2800px) {\n  :root[data-text-size="larger"] .cr-gym-wallet-figure'), /2800px/);
+    assert.match(at('@media (max-width: 1791px) {\n  :root[data-text-size="large"] .cr-gym-wordmark'), /display: none/);
+    assert.match(at('@media (max-width: 2047px) {\n  :root[data-text-size="larger"] .cr-gym-wordmark'), /display: none/);
+  });
+});
+
 describe('nothing is coupled by hand any more (D92)', () => {
   test('the old rail width is gone: no style sheet or script names --cr-gym-fight-w', () => {
     const files = ['src/ui', 'src/shell', 'src/arena/gym'].flatMap((dir) => readdirSync(new URL(`../../${dir}/`, import.meta.url)).map((name) => `${dir}/${name}`));

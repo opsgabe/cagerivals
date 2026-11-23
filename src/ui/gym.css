@@ -425,7 +425,9 @@ p.cr-gym-wallet {
 
 /* What shows where there is room. Each threshold is written for the three text sizes (the page says which on <html> as
    data-text-size), the normal one times 1, 1.2 and 1.4, so Larger text gives up the optional words (the Settings label,
-   the long status line, the wordmark) before it takes room from the tabs. */
+   the long status line, the wordmark) before it takes room from the tabs. Since the type grows with the screen (D90) Large and
+   Larger wait one size longer than that: 2240 and 2800 px for the Settings label and the wallet's words, 2800 and 3200 for the
+   status line, and the wordmark is shown from 1792 and 2048 px (measured at 1920 x 1080 at Large: the tabs had 350 px). */
 @media (min-width: 1600px) {
   :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-gear-label {
     position: static;
@@ -437,7 +439,7 @@ p.cr-gym-wallet {
   }
 }
 
-@media (min-width: 1920px) {
+@media (min-width: 2240px) {
   :root[data-text-size="large"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -448,7 +450,7 @@ p.cr-gym-wallet {
   }
 }
 
-@media (min-width: 2240px) {
+@media (min-width: 2800px) {
   :root[data-text-size="larger"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -474,7 +476,7 @@ p.cr-gym-wallet {
   }
 }
 
-@media (min-width: 1920px) {
+@media (min-width: 2240px) {
   :root[data-text-size="large"] .cr-gym-wallet-figure {
     width: 9ch;
   }
@@ -488,7 +490,7 @@ p.cr-gym-wallet {
   }
 }
 
-@media (min-width: 2240px) {
+@media (min-width: 2800px) {
   :root[data-text-size="larger"] .cr-gym-wallet-figure {
     width: 9ch;
   }
@@ -508,13 +510,13 @@ p.cr-gym-wallet {
   }
 }
 
-@media (min-width: 2400px) {
+@media (min-width: 2800px) {
   :root[data-text-size="large"] .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 2800px) {
+@media (min-width: 3200px) {
   :root[data-text-size="larger"] .cr-gym-status-text {
     display: inline;
   }
@@ -526,13 +528,13 @@ p.cr-gym-wallet {
   }
 }
 
-@media (max-width: 1535px) {
+@media (max-width: 1791px) {
   :root[data-text-size="large"] .cr-gym-wordmark {
     display: none;
   }
 }
 
-@media (max-width: 1791px) {
+@media (max-width: 2047px) {
   :root[data-text-size="larger"] .cr-gym-wordmark {
     display: none;
   }
