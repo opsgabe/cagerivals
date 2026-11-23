@@ -7,36 +7,34 @@
    A presence is a dot AND a word: the dot differs in shape as well as colour. */
 
 :root {
-  --cr-soc-w: 300px;
+  /* The friends panel is the gym's column (gym.css: about a fifth of the width). The Social tab's panel is wider and has the list's rows. */
+  --cr-soc-w: var(--cr-gym-col-w);
   --cr-soc-tab-w: 560px;
   --cr-soc-slot-w: 180px;
   --cr-soc-slot-h: 64px;
-  --cr-soc-handle-w: 144px;
-  --cr-soc-edge: max(var(--cr-space-4), env(safe-area-inset-right));
+  --cr-soc-handle-w: clamp(144px, calc(16 * var(--u)), 240px);
+  --cr-soc-edge: max(var(--cr-gym-gutter), env(safe-area-inset-right));
 }
 
 /* These follow the top bar's height, which is 96 px on a phone held upright (the strip has a row of its own); a custom
    property that names another is worked out where it is set, so they are set on the gym and not on the page. */
 .cr-gym {
-  --cr-soc-top: calc(var(--cr-gym-bar) + var(--cr-space-2));
-  --cr-soc-bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
-  /* Where the rail ends: the party stands to the right of it. */
-  --cr-soc-free-left: calc(var(--cr-gym-gutter) + var(--cr-gym-fight-w) + 16px + var(--cr-space-4));
+  --cr-soc-top: calc(var(--cr-gym-bar) + var(--cr-gym-gap));
+  --cr-soc-bottom: max(var(--cr-gym-gutter), env(safe-area-inset-bottom));
+  /* Where the mode card ends: a docked party stands to the right of it. */
+  --cr-soc-free-left: calc(var(--cr-gym-left) + var(--cr-space-4));
 }
 
 @media (min-width: 1700px) {
   :root {
-    --cr-soc-w: 320px;
     --cr-soc-tab-w: 640px;
     --cr-soc-slot-w: 200px;
     --cr-soc-slot-h: 72px;
-    --cr-soc-handle-w: 176px;
   }
 }
 
 @media (max-width: 900px) {
   :root {
-    --cr-soc-w: 300px;
     --cr-soc-tab-w: 400px;
     --cr-soc-slot-w: 120px;
     --cr-soc-slot-h: 44px;
@@ -45,6 +43,7 @@
 
   .cr-gym {
     --cr-soc-top: calc(var(--cr-gym-bar) + var(--cr-space-1));
+    --cr-soc-bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
   }
 
   :root[data-text-size="larger"] {
@@ -69,7 +68,7 @@
 
 .cr-soc-handle {
   position: absolute;
-  top: calc(var(--cr-gym-bar) + var(--cr-space-2));
+  top: var(--cr-soc-top);
   right: var(--cr-soc-edge);
   display: flex;
   flex-direction: column;
@@ -91,7 +90,7 @@
   align-items: center;
   justify-content: space-between;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-0);
+  font-size: var(--cr-gym-fs-m);
   font-stretch: condensed;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -112,22 +111,11 @@
   text-transform: none;
   overflow: hidden;
   color: var(--cr-dim);
-  font-size: var(--cr-step--1);
+  font-size: var(--cr-gym-fs-s);
   font-weight: 400;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* A 1700 px screen gets a presence card in proportion: one type step up. */
-@media (min-width: 1700px) {
-  .cr-soc-handle-title {
-    font-size: var(--cr-step-1);
-  }
-
-  .cr-soc-handle-line {
-    font-size: var(--cr-step-0);
-  }
 }
 
 .cr-soc-handle-skeleton {
@@ -172,6 +160,14 @@
   display: none !important;
 }
 
+/* The friends column: from 1366 px wide on a landscape screen at least 600 tall the Gym tab keeps the panel open at the right (a
+   column about a fifth of the width, the picture centred in what is left), the handle and the Close button are not drawn, and
+   the party's invites are listed in it. gym-social.js says the same in script (`persistent`), where the panel decides it is shown;
+   below that the panel is a drawer behind the handle, as before (Lobby v2, D97). */
+.cr-soc-gym.is-persistent .cr-soc-close {
+  display: none;
+}
+
 .cr-soc-head {
   flex: none;
   display: grid;
@@ -184,7 +180,7 @@
 .cr-soc-title {
   margin: 0;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-1);
+  font-size: var(--cr-gym-fs-l);
   font-stretch: condensed;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -563,27 +559,16 @@
   }
 }
 
-/* ---- The party: two slots under the fighter, in the free middle ---- */
+/* ---- The party: two slots, one on each pedestal (Lobby v2, D95) ----
+   Where the slots stand depends on the screen. From a tablet's size up (700 px wide, 501 px tall) they are tags the page lays over
+   the picture: the stage projects the hero's pedestal, his partner's and the empty one beside him, and the page puts each tag
+   at the place it says (the custom properties --cr-tag-hero-dx, --cr-tag-partner-dx, --cr-tag-ghost-dx and --cr-tag-ghost-y, in
+   pixels, set from src/shell/gym-social-shell.js; a move is a transform, so nothing shifts). On a phone there is no room beside
+   the hero: the slots are a row by the name plate (the "dock" rules, in the media block below). `--cr-gym-tags` tells the stage which. */
 
 .cr-party-gym {
-  position: absolute;
-  bottom: var(--cr-soc-bottom);
-  left: var(--cr-soc-free-left);
-  right: var(--cr-soc-edge);
   z-index: 2;
-  height: var(--cr-soc-slot-h);
-  display: flex;
-  justify-content: center;
   pointer-events: none;
-}
-
-/* A panel at the right takes its width from the free middle. */
-.cr-gym.is-friends-open .cr-party-gym {
-  right: calc(var(--cr-soc-w) + 2 * var(--cr-soc-edge));
-}
-
-.cr-gym[data-tab="social"] .cr-party-gym {
-  right: calc(var(--cr-soc-tab-w) + 2 * var(--cr-soc-edge));
 }
 
 .cr-gym:not([data-tab="gym"]):not([data-tab="social"]) .cr-party-gym {
@@ -867,21 +852,150 @@
   display: none !important;
 }
 
-/* The Gym tab and the Social tab raise the fighter's name above the party. */
-.cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
-.cr-gym.has-party[data-tab="social"] .cr-gym-caption {
-  bottom: calc(var(--cr-soc-bottom) + var(--cr-soc-slot-h) + var(--cr-space-2));
+/* ---- Floating tags: a tablet's size and up ---- */
+
+@media (min-width: 700px) and (min-height: 501px) {
+  .cr-gym {
+    --cr-gym-tags: float;
+    /* The slots are as wide and as tall as the plate's row, which stands in the same line under the pedestals. */
+    --cr-soc-slot-w: var(--cr-tag-w);
+    --cr-soc-slot-h: var(--cr-tag-h);
+    --cr-row-bottom: max(var(--cr-gym-gap), env(safe-area-inset-bottom));
+    /* Where a tag beside the plate begins: half the plate, a gap and half a tag from the plate's middle. */
+    --cr-beside: calc((var(--cr-plate-w) + var(--cr-tag-w)) / 2 + var(--cr-gym-gap));
+  }
+
+  /* The layer has no box of its own: every part of it is placed on the window. */
+  .cr-party-gym {
+    position: absolute;
+    inset: 0;
+  }
+
+  .cr-party-slots {
+    position: static;
+    display: block;
+  }
+
+  /* Slot 1 is you: the plate under the hero already says his name, so the slot is drawn only as the Ready button a partner makes it. */
+  .cr-party-you:not(.cr-party-ready) {
+    display: none;
+  }
+
+  .cr-party-ready {
+    position: absolute;
+    left: 50%;
+    bottom: var(--cr-row-bottom);
+    transform: translateX(calc(-50% + var(--cr-tag-hero-dx, 0) * 1px + var(--cr-beside)));
+  }
+
+  /* Slot 2 with a partner standing in the picture: a tag in the row under his pedestal, with the party menu on it. */
+  .cr-gym.has-partner .cr-party-slot2 {
+    position: absolute;
+    left: 50%;
+    bottom: var(--cr-row-bottom);
+    transform: translateX(calc(-50% + var(--cr-tag-partner-dx, 0) * 1px));
+  }
+
+  /* The party menu (the three dots) stands on the partner's tag, at its right end, so it takes no width beside it: the tag may stand
+     at the edge of the friends column. */
+  .cr-gym.has-partner .cr-party-more-box {
+    top: auto;
+    left: 50%;
+    bottom: calc(var(--cr-row-bottom) + var(--cr-tag-h) + var(--cr-space-1));
+    transform: translateX(calc(var(--cr-tag-partner-dx, 0) * 1px + var(--cr-tag-w) / 2 - 44px));
+  }
+
+  /* Slot 2 with nobody there: the invite tag floats over the empty pedestal beside the hero (the stage puts it at the pedestal's
+     middle, and says nothing until the pedestal is in the picture, so the tag waits above the window). */
+  .cr-gym:not(.has-partner) .cr-party-slot2 {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    transform: translate(calc(-50% + var(--cr-tag-ghost-dx, 0) * 1px), calc(var(--cr-tag-ghost-y, 0) * 1px - 100%));
+  }
+
+  .cr-gym:not(.has-partner) .cr-party-more-box {
+    display: none;
+  }
+
+  /* No room for a pedestal beside him (a narrow free width): the tag stands in the plate's row, at the side of the plate where the
+     free width has room for it (the page works that out: --cr-tag-slot2-dx), or is not shown where it has room at neither. */
+  .cr-gym.no-ghost:not(.has-partner) .cr-party-slot2 {
+    top: auto;
+    bottom: var(--cr-row-bottom);
+    transform: translateX(calc(-50% + var(--cr-tag-slot2-dx, 0) * 1px));
+  }
+
+  /* Hidden, not removed: its box is what the page measures the tag's width by. A hidden control is out of the Tab order too. */
+  .cr-gym.no-room:not(.has-partner) .cr-party-slot2 {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* What went wrong, over the row, in the middle of the window. */
+  .cr-party-above {
+    right: auto;
+    bottom: calc(var(--cr-row-bottom) + var(--cr-tag-h) + var(--cr-gym-gap));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  /* Room for the whole words, whatever a narrower rule further down says for a phone. */
+  .cr-gym .cr-party-gym .cr-party-long {
+    display: block;
+  }
+
+  .cr-gym .cr-party-gym .cr-party-short {
+    display: none;
+  }
 }
 
-/* The caption sits in the free middle too, so a panel at the right does not cover it. */
-.cr-gym.has-party.is-friends-open .cr-gym-caption {
-  left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-w) - 2 * var(--cr-soc-edge)) / 2);
-  width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-w) - 2 * var(--cr-soc-edge)));
+/* The friends column stands open at the right from 1366 px and up (gym-social.js): it lists the invites itself. */
+@media (min-width: 1366px) and (min-height: 600px) and (orientation: landscape) {
+  .cr-gym[data-tab="gym"] .cr-party-gym .cr-party-invites {
+    display: none;
+  }
 }
 
-.cr-gym.has-party[data-tab="social"] .cr-gym-caption {
-  left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)) / 2);
-  width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)));
+/* ---- Docked slots: a phone (under 700 px wide, or 500 px tall or less) ---- */
+
+@media (max-width: 699px), (max-height: 500px) {
+  .cr-party-gym {
+    position: absolute;
+    bottom: var(--cr-soc-bottom);
+    left: var(--cr-soc-free-left);
+    right: var(--cr-soc-edge);
+    height: var(--cr-soc-slot-h);
+    display: flex;
+    justify-content: center;
+  }
+
+  /* A panel at the right takes its width from the free middle. */
+  .cr-gym.is-friends-open .cr-party-gym {
+    right: calc(var(--cr-soc-w) + 2 * var(--cr-soc-edge));
+  }
+
+  .cr-gym[data-tab="social"] .cr-party-gym {
+    right: calc(var(--cr-soc-tab-w) + 2 * var(--cr-soc-edge));
+  }
+
+  /* The Gym tab and the Social tab raise the fighter's name above the party. */
+  .cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
+  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+    bottom: calc(var(--cr-soc-bottom) + var(--cr-soc-slot-h) + var(--cr-space-2));
+    transform: translateX(-50%);
+  }
+
+  /* The caption sits in the free middle too, so a panel at the right does not cover it. */
+  .cr-gym.has-party.is-friends-open .cr-gym-caption {
+    left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-w) - 2 * var(--cr-soc-edge)) / 2);
+    width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-w) - 2 * var(--cr-soc-edge)));
+  }
+
+  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+    left: calc((var(--cr-soc-free-left) + 100vw - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)) / 2);
+    width: min(320px, calc(100vw - var(--cr-soc-free-left) - var(--cr-soc-tab-w) - 2 * var(--cr-soc-edge)));
+  }
 }
 
 /* ---- The party as the first row of the Social panel: for a screen with no room under the fighter ---- */
@@ -1040,66 +1154,6 @@
   }
 }
 
-/* A phone held upright: the party stands above the full-width rail, and the panels are sheets. */
-@media (max-width: 560px) and (orientation: portrait) {
-  :root {
-    --cr-soc-edge: 0px;
-  }
-
-  .cr-gym {
-    --cr-soc-free-left: 0px;
-  }
-
-  .cr-gym.is-friends-open .cr-party-gym {
-    display: none;
-  }
-
-  .cr-party-gym {
-    bottom: calc(224px + env(safe-area-inset-bottom) + var(--cr-space-2));
-    left: 0;
-    right: 0;
-  }
-
-  .cr-gym.is-friends-open .cr-party-gym {
-    right: 0;
-  }
-
-  .cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
-  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
-    bottom: calc(224px + env(safe-area-inset-bottom) + var(--cr-soc-slot-h) + 2 * var(--cr-space-2));
-    left: 50%;
-    width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
-  }
-
-  .cr-soc-handle {
-    right: var(--cr-space-2);
-  }
-
-  .cr-party-gym .cr-party-invites {
-    top: calc(var(--cr-gym-bar) + var(--cr-space-2) + 72px + var(--cr-space-2));
-    right: var(--cr-space-2);
-    left: var(--cr-space-2);
-    justify-items: stretch;
-  }
-
-  .cr-soc-panel,
-  .cr-soc-tabpanel {
-    top: var(--cr-soc-top);
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: auto;
-    border-width: 1px 0 0;
-    border-radius: 0;
-  }
-
-  /* A sheet across the whole screen is solid: what is behind it (the rail, the fighter's name) must not show through. */
-  .cr-soc-panel,
-  .cr-soc-tabpanel {
-    background: var(--cr-surface);
-  }
-}
-
 /* ---- The block and report dialogs ---- */
 
 .cr-soc-reasons {
@@ -1171,18 +1225,7 @@
   min-width: 3.2ch;
 }
 
-/* ---- Lobby v2: the name and the party stand under the hero, who is right of the middle, or beside him ---- */
-
-/* On the Gym tab with the friends panel shut the hero stands --cr-hero-shift right of the middle (gym.css), and the name and
-   the party stand under him, not under the middle of the screen. A panel at the side keeps the rules above: the picture
-   is centred in what is left. The party row is centred on the hero by moving its right edge twice the shift towards the left edge. */
-.cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
-  left: calc(50% + var(--cr-hero-shift));
-}
-
-.cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
-  right: calc(var(--cr-soc-free-left) - 2 * var(--cr-hero-shift));
-}
+/* ---- A phone: the name and the party, docked ---- */
 
 /* A phone held sideways (844 x 390) has no room under a hero that fills three quarters of the height: the name and the
    party stand in a column at the right edge, beside his legs, and the stage is told so (--cr-gym-strip, read by gym.js)
@@ -1254,50 +1297,65 @@
   }
 }
 
-/* A wide screen (1280 px and up): the name plate and the two slots stand in one row under the hero's platform, as tall as each
-   other, centred on the hero. The stack is one row high, so the hero and the whole of his platform fit above it with 24 px
-   clear (D85). Below 1280 the rail would be in the way of a row this long, so the name stands above the slots as before. */
-@media (min-width: 1280px) {
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
-    --cr-strip-plate: 320px;
-    --cr-strip-w: calc(var(--cr-strip-plate) + var(--cr-space-2) + 2 * var(--cr-soc-slot-w) + var(--cr-space-2));
-    --cr-strip-left: calc(50% + var(--cr-hero-shift) - var(--cr-strip-w) / 2);
-    --cr-strip-bottom: max(var(--cr-space-3), env(safe-area-inset-bottom));
-  }
-
-  .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
-    bottom: var(--cr-strip-bottom);
-    left: var(--cr-strip-left);
-    width: var(--cr-strip-plate);
-    transform: none;
-  }
-
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption-row {
-    min-height: var(--cr-soc-slot-h);
-    padding-block: 0;
-  }
-
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-party-gym {
-    bottom: var(--cr-strip-bottom);
-    left: calc(var(--cr-strip-left) + var(--cr-strip-plate) + var(--cr-space-2));
-    right: auto;
-    width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));
-    justify-content: flex-start;
-  }
-}
-
-/* On a laptop screen the row is 52 px tall, not 64, and 8 px from the foot of the window: the hero and his platform want the height. */
-@media (min-width: 1280px) and (max-width: 1699px) {
-  .cr-gym[data-tab="gym"]:not(.is-friends-open) {
-    --cr-soc-slot-h: 52px;
-    --cr-strip-bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
-  }
-}
-
-/* A phone held upright: the rail is a sheet across the foot and the name and the party stand on it; the fighter is above all of it. */
+/* A phone held upright: the rail is a sheet across the foot and the name and the party stand on it; the fighter is above all of it.
+   The sheet is --cr-gym-sheet tall (gym.css), and bigger type makes it taller, so the rows above it follow that one number (D92). */
 @media (max-width: 560px) and (orientation: portrait) {
+  :root {
+    --cr-soc-edge: 0px;
+  }
+
   .cr-gym {
+    --cr-soc-free-left: 0px;
     --cr-gym-strip: sheet;
+  }
+
+  .cr-gym.is-friends-open .cr-party-gym {
+    display: none;
+  }
+
+  .cr-party-gym {
+    bottom: calc(var(--cr-gym-sheet) + env(safe-area-inset-bottom) + var(--cr-space-2));
+    left: 0;
+    right: 0;
+  }
+
+  .cr-gym.is-friends-open .cr-party-gym {
+    right: 0;
+  }
+
+  .cr-gym.has-party[data-tab="gym"] .cr-gym-caption,
+  .cr-gym.has-party[data-tab="social"] .cr-gym-caption {
+    bottom: calc(var(--cr-gym-sheet) + env(safe-area-inset-bottom) + var(--cr-soc-slot-h) + 2 * var(--cr-space-2));
+    left: 50%;
+    width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  }
+
+  .cr-soc-handle {
+    right: var(--cr-space-2);
+  }
+
+  .cr-party-gym .cr-party-invites {
+    top: calc(var(--cr-gym-bar) + var(--cr-space-2) + 72px + var(--cr-space-2));
+    right: var(--cr-space-2);
+    left: var(--cr-space-2);
+    justify-items: stretch;
+  }
+
+  .cr-soc-panel,
+  .cr-soc-tabpanel {
+    top: var(--cr-soc-top);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  /* A sheet across the whole screen is solid: what is behind it (the rail, the fighter's name) must not show through. */
+  .cr-soc-panel,
+  .cr-soc-tabpanel {
+    background: var(--cr-surface);
   }
 
   .cr-gym[data-tab="gym"]:not(.is-friends-open) .cr-gym-caption {
@@ -1317,28 +1375,17 @@
   }
 
   .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption {
-    bottom: calc(220px + env(safe-area-inset-bottom));
+    bottom: calc(var(--cr-gym-sheet) - 4px + env(safe-area-inset-bottom));
     left: var(--cr-space-2);
     width: calc(100vw - 3 * var(--cr-space-2) - var(--cr-soc-slot-w));
     transform: none;
   }
 
   .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
-    bottom: calc(220px + env(safe-area-inset-bottom));
+    bottom: calc(var(--cr-gym-sheet) - 4px + env(safe-area-inset-bottom));
     right: var(--cr-space-2);
     left: auto;
     width: var(--cr-soc-slot-w);
-  }
-
-  /* The rail is taller with bigger type, so the row keeps the same clear distance above it (11 px: the 15 px the old rows kept less 4). */
-  :root[data-text-size="large"] .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption,
-  :root[data-text-size="large"] .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
-    bottom: calc(228px + env(safe-area-inset-bottom));
-  }
-
-  :root[data-text-size="larger"] .cr-gym.has-party[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-gym-caption,
-  :root[data-text-size="larger"] .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-gym {
-    bottom: calc(236px + env(safe-area-inset-bottom));
   }
 
   .cr-gym[data-tab="gym"]:not(.is-friends-open):not(.has-partner) .cr-party-you:not(.cr-party-ready) {

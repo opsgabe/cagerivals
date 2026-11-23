@@ -407,13 +407,13 @@ describe('gym, behaviour', () => {
     assert.equal(retry.hidden, true);
   });
 
-  test('the failed-fight message stands in the column above the rail, and its CSS lets it shrink and scroll under the bar', async () => {
+  test('the failed-fight message stands in the left column between Spotlight and the card, and its CSS lets it shrink and scroll under the bar', async () => {
     const gym = made();
     gym.show();
     gym.setError('The fight could not be loaded. '.repeat(20), { retry: true });
     const box = byClass('cr-gym-error');
     const left = byClass('cr-gym-left');
-    assert.deepEqual(left.children.map((c) => c.className), ['cr-gym-error', 'cr-gym-rail']);
+    assert.deepEqual(left.children.map((c) => c.className), ['cr-gym-spot', 'cr-gym-error', 'cr-gym-rail']);
     assert.ok(box.parentNode === left);
     // The real layout is checked in a browser (tools/preview, show=errorlong); here the rules that make it hold are pinned.
     const { readFileSync } = await import('node:fs');
@@ -856,55 +856,226 @@ describe('gym, the social parts (step 4)', () => {
   });
 });
 
-// The name and the party stand clear under (or beside) the hero's platform, in one row where there is the width (Lobby v2 repair,
-// D85). The numbers come from the real page; this pins the style sheet's side of them, which no stand-in page can lay out.
-describe('the name and party stack under the platform (D85)', () => {
-  let css;
-  before(async () => {
-    const { readFileSync } = await import('node:fs');
-    css = readFileSync(new URL('../../src/ui/gym-social.css', import.meta.url), 'utf8');
+// Lobby v2 step V3 (D90 to D100): the mode card, the Spotlight card, the plate under the hero, where the party's tags stand.
+describe('the mode card (D96)', () => {
+  const modeIds = () => allNodes().filter((n) => n.dataset?.mode).map((n) => n.dataset.mode).join();
+
+  test('FIGHT is still called FIGHT, and is the big block in the card, after the modes', () => {
+    const gym = made();
+    gym.show();
+    const rail = byClass('cr-gym-rail');
+    assert.equal(rail.children.at(-1), byClass('cr-gym-fight'));
+    assert.equal(byClass('cr-gym-fight').textContent, 'FIGHT');
+    assert.equal(rail.children[0], byClass('cr-gym-modes'), 'the modes come first');
   });
-  // The body of the first rule or media block that starts with `head`.
-  const block = (head, after = '') => {
-    const at = css.indexOf(head, after ? css.indexOf(after) : 0);
-    assert.ok(at >= 0, `${head} is in the style sheet`);
-    let depth = 0;
-    for (let i = css.indexOf('{', at); i < css.length; i++) {
-      if (css[i] === '{') depth++;
-      if (css[i] === '}' && --depth === 0) return css.slice(at, i + 1);
+
+  test('each mode is its name and one line, and the button is named by both for a screen reader', () => {
+    const gym = made();
+    gym.show();
+    const rows = allNodes().filter((n) => n.dataset?.mode);
+    assert.deepEqual(rows.map((n) => n.getAttribute('aria-label')), ['Practice vs CPU. Spar against the CPU', 'Private Room. Fight a friend with a code']);
+    for (const row of rows) {
+      const lines = allNodes(row).filter((n) => n.classList?.contains('cr-gym-mode-desc'));
+      assert.equal(lines.length, 1, 'one line under the name');
+      assert.equal(lines[0].getAttribute('aria-hidden'), 'true', 'the label already says it, so it is not heard twice');
     }
-    return css.slice(at);
+  });
+
+  test('FIGHT is described by what it will do, in every mode, for a screen reader (the compact card draws it)', () => {
+    const gym = made();
+    gym.show();
+    const fight = byClass('cr-gym-fight');
+    const line = byClass('cr-gym-fightline');
+    assert.equal(fight.getAttribute('aria-describedby'), line.id);
+    assert.equal(line.textContent, 'Practice: you vs CPU');
+    gym.setMode('private');
+    assert.equal(line.textContent, 'Private Room: make or join a room');
+  });
+
+  test('Quick Match is a row only where the service has it, and then it leads and is the mode a cold start has', () => {
+    const gym = createGym(parent, { quickMatch: true });
+    gym.setIdentity(named);
+    gym.show();
+    assert.equal(modeIds(), 'quick,practice,private');
+    assert.equal(gym.mode, 'quick');
+    const sent = [];
+    gym.onFight((mode) => sent.push(mode));
+    click(byClass('cr-gym-fight'));
+    gym.setMode('practice');
+    click(byClass('cr-gym-fight'));
+    assert.deepEqual(sent, ['quick', 'practice']);
+    const row = allNodes().find((n) => n.dataset?.mode === 'quick');
+    assert.equal(row.getAttribute('aria-label'), 'Quick Match. Find an opponent now');
+  });
+
+  test('without the option Quick Match is no row at all, and setMode cannot choose it', () => {
+    const gym = made();
+    gym.show();
+    assert.equal(modeIds(), 'practice,private');
+    gym.setMode('quick');
+    assert.equal(gym.mode, 'practice', 'a mode the card does not offer is ignored');
+  });
+});
+
+describe('the Spotlight card (D94)', () => {
+  const item = {
+    kind: 'item', kicker: 'In the Shop', title: 'Gold gloves', line: '250 Cage Cash', swatch: '#d4a017', target: 'shop',
+  };
+  const links = () => allNodes().filter((n) => n.classList?.contains('cr-gym-spot-link'));
+
+  test('absent until there is something to say: the card is hidden and empty', () => {
+    const gym = made();
+    gym.show();
+    const spot = byClass('cr-gym-spot');
+    assert.equal(spot.hidden, true);
+    assert.equal(spot.children.length, 0);
+    assert.equal(gym.spotlight, null);
+    assert.equal(spot.parentNode, byClass('cr-gym-left'), 'it stands at the top of the left column');
+    assert.equal(byClass('cr-gym-left').children[0], spot);
+  });
+
+  test('a card with a target is one button named by its three lines, with the colour as a swatch that is not read', () => {
+    const gym = made();
+    gym.show();
+    gym.setSpotlight(item);
+    const spot = byClass('cr-gym-spot');
+    assert.equal(spot.hidden, false);
+    assert.equal(spot.dataset.kind, 'item');
+    assert.equal(links().length, 1);
+    assert.equal(links()[0].getAttribute('aria-label'), 'In the Shop. Gold gloves. 250 Cage Cash');
+    const swatch = allNodes(spot).find((n) => n.classList?.contains('cr-gym-spot-swatch'));
+    assert.equal(swatch.getAttribute('aria-hidden'), 'true');
+    assert.equal(swatch.style['--cr-swatch'], '#d4a017');
+    look('spotlight, a shop item', 'cr-gym-spot');
+  });
+
+  test('a press tells onSpotlight where the card leads, once, and only while the gym is shown and not busy', () => {
+    const gym = made();
+    gym.show();
+    gym.setSpotlight(item);
+    const sent = [];
+    gym.onSpotlight((target, button) => sent.push([target, button.dataset.target]));
+    click(links()[0]);
+    assert.deepEqual(sent, [['shop', 'shop']]);
+    gym.setBusy(true);
+    assert.equal(links()[0].getAttribute('aria-disabled'), 'true');
+    click(links()[0]);
+    assert.equal(sent.length, 1, 'busy: a fight is loading');
+    gym.setBusy(false);
+    gym.hide();
+    click(links()[0]);
+    assert.equal(sent.length, 1, 'hidden');
+  });
+
+  test('a card with no target is plain text: no button, nothing to press', () => {
+    const gym = made();
+    gym.show();
+    gym.setSpotlight({ kind: 'record', kicker: 'Your record', title: '4-1-0', line: '4 wins, 1 loss, 0 draws' });
+    assert.equal(links().length, 0);
+    assert.equal(byClass('cr-gym-spot').hidden, false);
+    assert.match(allNodes(byClass('cr-gym-spot')).filter((n) => n.tagName === '#text').map((n) => n.textContent).join(' '), /Your record.*4-1-0.*4 wins/);
+    look('spotlight, the record', 'cr-gym-spot');
+  });
+
+  test('null, a card with no title and junk take it away again, and the old button is no longer locked or listed', () => {
+    const gym = made();
+    gym.show();
+    gym.setSpotlight(item);
+    gym.setSpotlight(null);
+    assert.equal(byClass('cr-gym-spot').hidden, true);
+    assert.equal(byClass('cr-gym-spot').children.length, 0);
+    gym.setSpotlight(item);
+    gym.setSpotlight({ kicker: 'x', title: '', line: 'y' });
+    assert.equal(byClass('cr-gym-spot').hidden, true);
+    gym.setSpotlight('nonsense');
+    assert.equal(gym.spotlight, null);
+    gym.setSpotlight(item);
+    gym.setBusy(true);
+    gym.setSpotlight({ ...item, title: 'Gold shorts' });
+    assert.equal(links()[0].getAttribute('aria-disabled'), 'true', 'a card that comes while a fight loads is locked too');
+    assert.equal(links().length, 1, 'one card, one button');
+  });
+
+  test('every word of it is text, a colour must be a plain #rrggbb, and a swatch with nothing valid draws no style', () => {
+    const gym = made();
+    gym.show();
+    gym.setSpotlight({
+      ...item, title: '<img src=x onerror=1>', line: '<b>bold</b>', swatch: 'red; background: url(x)',
+    });
+    const spot = byClass('cr-gym-spot');
+    const swatch = allNodes(spot).find((n) => n.classList?.contains('cr-gym-spot-swatch'));
+    assert.equal(swatch.style['--cr-swatch'], undefined);
+    assert.equal(allNodes(spot).filter((n) => n.tagName === 'img' || n.tagName === 'b').length, 0);
+    assert.match(allNodes(spot).filter((n) => n.tagName === '#text').map((n) => n.textContent).join(' '), /<img src=x onerror=1>/);
+  });
+
+  test('the record is kept and announced, and a bad one is no record', () => {
+    const gym = made();
+    const seen = [];
+    gym.onRecord((record) => seen.push(record));
+    gym.setRecord('2-1-0');
+    gym.setRecord('nonsense');
+    gym.setRecord(' 3-1-1 ');
+    assert.deepEqual(seen, ['2-1-0', '', '3-1-1']);
+    assert.equal(gym.record, '3-1-1');
+  });
+});
+
+describe('where the party stands: float or dock (D95)', () => {
+  const withStyle = (word, fn) => {
+    const real = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = (node) => ({
+      getPropertyValue: (name) => (name === '--cr-gym-tags' ? ` ${word}` : ''),
+      display: node?.hiddenByStyle ? 'none' : 'block',
+    });
+    try {
+      fn();
+    } finally {
+      if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
+    }
   };
 
-  test('from 1280 px the name plate and the two slots are one row, as tall as each other, on the same line', () => {
-    const wide = block('@media (min-width: 1280px) {');
-    assert.match(wide, /--cr-strip-w: calc\(var\(--cr-strip-plate\) \+ var\(--cr-space-2\) \+ 2 \* var\(--cr-soc-slot-w\) \+ var\(--cr-space-2\)\)/, 'the row is the plate, a gap and the two slots');
-    assert.match(wide, /--cr-strip-left: calc\(50% \+ var\(--cr-hero-shift\) - var\(--cr-strip-w\) \/ 2\)/, 'centred on the hero, who stands right of the middle');
-    assert.match(wide, /\.cr-gym-caption \{[^}]*bottom: var\(--cr-strip-bottom\);[^}]*left: var\(--cr-strip-left\);/);
-    assert.match(wide, /\.cr-party-gym \{[^}]*bottom: var\(--cr-strip-bottom\);[^}]*left: calc\(var\(--cr-strip-left\) \+ var\(--cr-strip-plate\) \+ var\(--cr-space-2\)\);/, 'the slots start where the plate ends');
-    assert.match(wide, /\.cr-gym-caption-row \{[^}]*min-height: var\(--cr-soc-slot-h\);/, 'the plate is as tall as the slots');
-    assert.match(block('@media (min-width: 1280px) and (max-width: 1699px) {'), /--cr-soc-slot-h: 52px;/, 'a laptop row is 52 px, a 1700 px screen keeps its 72');
+  test('the style sheet says which: float on a tablet and up, dock on a phone, and a page that cannot say is dock', () => {
+    const gym = made();
+    gym.show();
+    withStyle('float', () => assert.equal(gym.tagMode(), 'float'));
+    withStyle('dock', () => assert.equal(gym.tagMode(), 'dock'));
+    withStyle('', () => assert.equal(gym.tagMode(), 'dock'));
+    const real = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = () => { throw new Error('no styles here'); };
+    try {
+      assert.equal(gym.tagMode(), 'dock');
+    } finally {
+      if (real) globalThis.getComputedStyle = real; else delete globalThis.getComputedStyle;
+    }
   });
 
-  test('the row is not made for the friends drawer or the other tabs: the rules are for the Gym tab with the drawer shut', () => {
-    const wide = block('@media (min-width: 1280px) {');
-    for (const rule of wide.match(/\.cr-gym[^{]*\{/g)) assert.match(rule, /\[data-tab="gym"\]:not\(\.is-friends-open\)/, rule);
+  test('floating tags add nothing to the stack under the hero: the plate alone is the stack', () => {
+    const real = globalThis.window;
+    globalThis.window = { innerHeight: 500, innerWidth: 1366 };
+    try {
+      const gym = made();
+      gym.show();
+      const find = gym.element.querySelector;
+      gym.element.querySelector = (selector) => (selector.includes('cr-party-gym') ? { getBoundingClientRect: () => ({ top: -40, height: 56, left: 0, width: 200 }) } : find.call(gym.element, selector));
+      withStyle('float', () => assert.equal(gym.insets().stack, 500, 'the slots stand in the plate\'s own row'));
+      withStyle('dock', () => assert.equal(gym.insets().stack, 540, 'docked, they are part of the stack'));
+    } finally {
+      if (real) globalThis.window = real; else delete globalThis.window;
+    }
   });
 
-  test('a phone held sideways: the column beside him is as wide as the two slots, so the room between the rail and it is what a platform needs', () => {
-    const side = block('@media (max-height: 500px) and (orientation: landscape) {', 'A phone held sideways (844 x 390) has no room under a hero');
-    const width = 'width: calc(2 * var(--cr-soc-slot-w) + var(--cr-space-2));';
-    const names = side.match(/\.cr-gym-caption \{[^}]*\}/g) ?? [];
-    assert.ok(names.some((rule) => rule.includes(width) && rule.includes('right: var(--cr-soc-edge)')), 'the name plate');
-    assert.ok((side.match(/\.cr-party-gym \{[^}]*\}/g) ?? []).some((rule) => rule.includes(width) && rule.includes('right: var(--cr-soc-edge)')), 'the slots');
-  });
-
-  test('a phone held upright, alone: the plate and the one slot that is not "You" are one row 220 px above the foot (the sheet is 209), and with a partner the old two rows stay', () => {
-    const upright = block('@media (max-width: 560px) and (orientation: portrait) {', 'A phone held upright: the rail is a sheet across the foot and the name and the party stand on it');
-    assert.match(upright, /:not\(\.has-partner\) \.cr-gym-caption \{[^}]*bottom: calc\(220px \+ env\(safe-area-inset-bottom\)\);/);
-    assert.match(upright, /:not\(\.has-partner\) \.cr-party-gym \{[^}]*bottom: calc\(220px \+ env\(safe-area-inset-bottom\)\);/);
-    assert.match(upright, /:not\(\.has-partner\) \.cr-party-you:not\(\.cr-party-ready\) \{\s*display: none;/, 'the static "You" is the plate\'s name; the ready button stays');
-    assert.match(upright, /data-text-size="large"\][^{]*\{\s*bottom: calc\(228px/, 'bigger type raises the row with the rail');
-    assert.match(upright, /data-text-size="larger"\][^{]*\{\s*bottom: calc\(236px/);
+  test('the party is shown when one is mounted and the style sheet draws it', () => {
+    const gym = made();
+    gym.show();
+    assert.equal(gym.partyShown, false, 'no party mounted');
+    const slots = document.createElement('div');
+    gym.mountParty(slots);
+    // The stand-in page finds no element by selector: the party layer is handed over by hand.
+    const find = gym.element.querySelector;
+    gym.element.querySelector = (selector) => (selector.includes('cr-party-gym') ? slots : find.call(gym.element, selector));
+    withStyle('float', () => assert.equal(gym.partyShown, true));
+    slots.hiddenByStyle = true;
+    withStyle('float', () => assert.equal(gym.partyShown, false, 'display: none on a tab that has its own'));
   });
 });

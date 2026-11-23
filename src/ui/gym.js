@@ -10,12 +10,19 @@
 //   gym.setStatus({ kind: 'local', text: 'Local test mode: online rooms work between tabs on this device' });
 //   gym.setWallet({ status: 'ready', balance: 1250 });   // Cage Cash in the top bar; a click opens the Shop tab
 //   gym.setTabs([{ id: 'gym', label: 'Gym' }]);   // the tabs that exist; the strip is drawn from two on
-//   gym.onFight((mode, button) => ...);     // mode is 'practice' or 'private'
+//   gym.onFight((mode, button) => ...);     // mode is 'practice', 'private' or (when the service has it) 'quick'
+//   gym.setSpotlight({ kind: 'item', kicker, title, line, swatch, target: 'shop' });  // the card at the top left; null takes it away
+//   gym.onSpotlight((target, button) => ...);  // the card was pressed: target is the tab it leads to
 //   gym.mount(panel.element, { active, insets });  // a tab's panel: shown while the tab is open (Customize, Social and the friends panel)
 //   gym.mountParty(party.element);          // the party under the fighter (Gym and Social tabs)
 //   gym.setCaption('Previewing: Gold shorts');    // what stands under the fighter instead of his name; '' puts the name back
 //   gym.setNotice('...');                   // one status line for a few seconds (a body kept from an older build)
 //   gym.show();                             // focus goes to FIGHT
+//
+// Lobby v2 laid this screen out again (D90 to D100): a mode card at the bottom left with FIGHT as the big block in it, the
+// Spotlight card at the top left, the bar over the picture, the fighter's name on a small plate under him. Where the party
+// stands is drawn by the stage, not here: the tags of the pedestals are positioned from what the stage projects
+// (src/ui/gym-party.js, src/ui/gym-social.css).
 //
 // Everything that can change after the first paint sits in a box that is already its full size, so nothing moves when
 // data arrives (spec 7.2). The root has pointer-events: none and only the bars and controls take them, so a click on
@@ -25,12 +32,16 @@ import { button, channel, el, setAttr, setHidden, setText } from './kit.js';
 import { attachRoving } from './focus-nav.js';
 import { createGymTopbar } from './gym-topbar.js';
 
+// The modes the card offers, in order. Quick Match is there only when the service has it (gymFeatures.quickMatch): absent beats
+// a row that does nothing (D96). `desc` is the one line under each name on a screen with the room for it.
 const MODES = [
-  { id: 'practice', label: 'Practice vs CPU', short: 'Practice' },
-  { id: 'private', label: 'Private Room', short: 'Private' },
+  { id: 'quick', label: 'Quick Match', short: 'Quick', desc: 'Find an opponent now' },
+  { id: 'practice', label: 'Practice vs CPU', short: 'Practice', desc: 'Spar against the CPU' },
+  { id: 'private', label: 'Private Room', short: 'Private', desc: 'Fight a friend with a code' },
 ];
-// What the line above FIGHT says it will do.
+// What FIGHT will do, said for a screen reader and for the compact card that has no room for the lines under each mode.
 const FIGHT_LINES = {
+  quick: 'Quick Match: find an opponent',
   practice: 'Practice: you vs CPU',
   private: 'Private Room: make or join a room',
 };
@@ -87,7 +98,11 @@ const PAIR_GAP = 8;
 // The same numbers as FOOTING in src/arena/gym/gym-camera.js; a test pins them together.
 const FOOT_AIR = { panel: 24, edge: 12 };
 
-export function createGym(parent) {
+/**
+ * @param {HTMLElement} parent
+ * @param {{ quickMatch?: boolean }} [options]  quickMatch: the service can find an opponent (gymFeatures(service).quickMatch), so the card offers it
+ */
+export function createGym(parent, { quickMatch = false } = {}) {
   const uid = `cr-gym-${++gymCount}`;
   const channels = {
     fight: channel(),
@@ -99,7 +114,10 @@ export function createGym(parent) {
     visibility: channel(),
     tabChange: channel(),
     busy: channel(),
+    spotlight: channel(),
+    record: channel(),
   };
+  const offered = MODES.filter((m) => m.id !== 'quick' || quickMatch === true);
   // Controls that are locked while a fight loads.
   const actions = [];
 
@@ -150,18 +168,22 @@ export function createGym(parent) {
   const modes = el('div', 'cr-gym-modes');
   modes.setAttribute('role', 'radiogroup');
   modes.setAttribute('aria-label', 'Mode');
-  const modeButtons = MODES.map((mode) => {
+  const modeButtons = offered.map((mode) => {
     const node = button('cr-gym-mode', '');
     node.setAttribute('role', 'radio');
     node.dataset.mode = mode.id;
-    node.setAttribute('aria-label', mode.label);
+    // The name of the mode and its line are the button's name, so a screen reader hears what a sighted player reads.
+    node.setAttribute('aria-label', `${mode.label}. ${mode.desc}`);
     const marker = el('span', 'cr-gym-mode-marker');
     marker.setAttribute('aria-hidden', 'true');
+    // Each row is its name and one line under it; a compact card (a phone) draws the short name only (gym.css).
+    const words = el('span', 'cr-gym-mode-words');
     const long = el('span', 'cr-gym-mode-long', mode.label);
     const short = el('span', 'cr-gym-mode-short', mode.short);
-    long.setAttribute('aria-hidden', 'true');
-    short.setAttribute('aria-hidden', 'true');
-    node.append(marker, long, short);
+    const desc = el('span', 'cr-gym-mode-desc', mode.desc);
+    for (const part of [long, short, desc]) part.setAttribute('aria-hidden', 'true');
+    words.append(long, short, desc);
+    node.append(marker, words);
     modes.append(node);
     return { mode, node };
   });
@@ -174,20 +196,45 @@ export function createGym(parent) {
   reserved.append(roomChip, matchButton);
 
   const fightLine = el('p', 'cr-gym-fightline');
+  fightLine.id = `${uid}-fightline`;
   const fightButton = button('cr-btn-primary cr-gym-fight', FIGHT_LABEL);
+  fightButton.setAttribute('aria-describedby', fightLine.id);
   rail.append(modes, reserved, fightLine, fightButton);
   left.append(errorBox, rail);
 
+  // ---- Spotlight: one static card at the top left, a real thing from the catalog or the player's record ----
+  // It is a button when it leads somewhere (the Shop, Career) and plain text when it does not, and it is not drawn at all while
+  // there is nothing true to show. It never counts down, rotates or sells (D94).
+  const spot = el('div', 'cr-gym-spot');
+  spot.hidden = true;
+  let spotCard = null;
+  let spotLink = null;
+
+  function spotBody(card) {
+    const swatch = el('span', 'cr-gym-spot-swatch');
+    swatch.setAttribute('aria-hidden', 'true');
+    // A colour from the catalog, checked as a plain #rrggbb before it is put in a style.
+    if (typeof card.swatch === 'string' && /^#[0-9a-f]{6}$/i.test(card.swatch)) {
+      if (typeof swatch.style.setProperty === 'function') swatch.style.setProperty('--cr-swatch', card.swatch);
+      else swatch.style['--cr-swatch'] = card.swatch;
+    }
+    const words = el('span', 'cr-gym-spot-words');
+    words.append(el('span', 'cr-gym-spot-kicker', card.kicker), el('span', 'cr-gym-spot-title', card.title), el('span', 'cr-gym-spot-line', card.line));
+    return [swatch, words];
+  }
+
   // The fighter's veil and the 3D view are drawn under all this by the stage.
+  left.prepend(spot); // Spotlight stands at the top of the left column, the card at the bottom
   element.append(bar, caption, left);
   parent.append(element);
 
   actions.push(fightButton, retryButton, matchButton, roomChip, ...modeButtons.map((m) => m.node));
 
   let busy = false;
-  let mode = 'practice';
+  let mode = offered[0].id === 'quick' ? 'quick' : 'practice'; // Quick Match leads when the service has it, else Practice (D96)
   let room = null;
   let displayName = '';
+  let record = '';
   let fighterState = 'loading';
   let captionText = '';
   let noticeText = '';
@@ -222,7 +269,7 @@ export function createGym(parent) {
   }
 
   function chooseMode(id) {
-    if (busy || !MODES.some((m) => m.id === id) || mode === id) return;
+    if (busy || !offered.some((m) => m.id === id) || mode === id) return;
     mode = id;
     renderModes();
   }
@@ -277,6 +324,17 @@ export function createGym(parent) {
       return word === 'side' || word === 'sheet' ? word : 'below';
     } catch {
       return 'below';
+    }
+  }
+
+  // How the party's tags stand: 'float' (on a screen of a tablet's size and up, where the stage projects them beside the hero's
+  // pedestals and the name plate follows him) or 'dock' (a phone: the slots sit in a row by the plate), from `--cr-gym-tags`.
+  function tagMode() {
+    try {
+      const word = globalThis.getComputedStyle?.(element).getPropertyValue('--cr-gym-tags').trim();
+      return word === 'float' ? 'float' : 'dock';
+    } catch {
+      return 'dock';
     }
   }
 
@@ -339,7 +397,7 @@ export function createGym(parent) {
       return !element.hidden;
     },
 
-    // The selected mode: 'practice' or 'private'. Practice again on every cold start (spec D22).
+    // The selected mode: 'practice' or 'private' ('quick' too, where the service has it). The first again on every cold start (spec D22).
     get mode() {
       return mode;
     },
@@ -352,8 +410,16 @@ export function createGym(parent) {
       renderIdentity();
     },
 
-    // '4-1-0': the record shown beside the name. '' or anything else hides it.
-    setRecord: topbar.setRecord,
+    // '4-1-0': the record shown beside the name. '' or anything else hides it. The page's Spotlight card reads it too (onRecord).
+    setRecord(value) {
+      topbar.setRecord(value);
+      record = typeof value === 'string' && /^\d+-\d+-\d+$/.test(value.trim()) ? value.trim() : '';
+      channels.record.emit(record);
+    },
+    get record() {
+      return record;
+    },
+    onRecord: (cb) => channels.record.add(cb),
 
     // { status: 'ready'|'loading'|'error', balance }: the Cage Cash in the top bar, a button to the Shop tab while there
     // is one. null leaves it out (a service with no wallet).
@@ -439,6 +505,39 @@ export function createGym(parent) {
       panels.push(parts);
     },
 
+    // The Spotlight card: { kind, kicker, title, line, swatch?, target? } or null. With a `target` (a tab that exists) it is a button
+    // and a press tells onSpotlight; without one it is plain text. Null (or anything without a title) takes the card away.
+    setSpotlight(card) {
+      const next = card && typeof card.title === 'string' && card.title !== '' ? card : null;
+      spotCard = next;
+      const old = actions.indexOf(spotLink);
+      if (old !== -1) actions.splice(old, 1);
+      spotLink = null;
+      if (!next) {
+        spot.replaceChildren();
+        spot.hidden = true;
+        spot.removeAttribute('data-kind');
+        return;
+      }
+      const body = spotBody(next);
+      spot.dataset.kind = String(next.kind ?? '');
+      if (next.target) {
+        const link = button('cr-gym-spot-link', '');
+        link.dataset.target = String(next.target);
+        link.setAttribute('aria-label', `${next.kicker}. ${next.title}. ${next.line}`);
+        link.append(...body);
+        link.addEventListener('click', guarded(() => channels.spotlight.emit(String(next.target), link)));
+        actions.push(link);
+        spotLink = link;
+        if (busy) setAttr(link, 'aria-disabled', 'true');
+        spot.replaceChildren(link);
+      } else {
+        spot.replaceChildren(...body);
+      }
+      spot.hidden = false;
+    },
+    get spotlight() { return spotCard; },
+
     // The party under the fighter: after the panels and before the fighter's name, so Tab reaches it in that order.
     mountParty(node) {
       element.insertBefore(node, caption);
@@ -456,6 +555,20 @@ export function createGym(parent) {
 
     get busy() {
       return busy;
+    },
+
+    /** 'float' where the page projects the party's tags from the stage, 'dock' where they sit in a row by the name plate. */
+    tagMode,
+    /** True while the party's slots are drawn at all (a party is mounted, and the tab and the screen show it): the stage then keeps a pedestal for the free one. */
+    get partyShown() {
+      if (!element.classList.contains('has-party')) return false;
+      const node = element.querySelector('.cr-party-gym');
+      if (!node) return false;
+      try {
+        return globalThis.getComputedStyle?.(node).display !== 'none';
+      } catch {
+        return true;
+      }
     },
 
     // The number on a tab (the friends requests and party invites on Social); 0 clears it.
@@ -487,7 +600,8 @@ export function createGym(parent) {
       const barBottom = Math.max(0, bar.getBoundingClientRect().bottom);
       // The stack is the name and the party: in one row on a wide screen, in two above each other elsewhere, so the top of the
       // higher of the two is where it starts. The party is not drawn on every tab (no size, then).
-      const partyBox = element.querySelector('.cr-party-gym')?.getBoundingClientRect();
+      // Floating tags stand in the name plate's own row and above the ghost pedestal, so they add nothing to the stack under him.
+      const partyBox = tagMode() === 'float' ? null : element.querySelector('.cr-party-gym')?.getBoundingClientRect();
       const stackTop = Math.min(caption.getBoundingClientRect().top, partyBox && partyBox.height > 0 ? partyBox.top : Infinity);
       const below = Math.max(0, window.innerHeight - stackTop);
       const strip = stripMode();
@@ -528,6 +642,7 @@ export function createGym(parent) {
     // Each returns a function that removes the listener again. Every callback gets the clicked button, for focus to
     // return to; onFight also gets the mode first, and onTab the tab's id first.
     onFight: (cb) => channels.fight.add(cb),
+    onSpotlight: (cb) => channels.spotlight.add(cb),
     onMatchOptions: (cb) => channels.matchOptions.add(cb),
     onReturnToRoom: (cb) => channels.returnToRoom.add(cb),
     onEditName: topbar.onEditName,

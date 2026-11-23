@@ -17,10 +17,12 @@ import { createCustomize } from '../ui/gym-customize.js';
 import { createShop } from '../ui/gym-shop.js';
 import { createBuyDialog } from '../ui/buy-dialog.js';
 import { itemName } from '../ui/shop-model.js';
+import { spotlightFor } from '../ui/gym-spotlight.js';
 import { loadShape, migrateFighters, saveShape } from '../ui/fighter-store.js';
 import { loadLook, lookToChoice, saveLook } from '../ui/look.js';
 import { createNameDialog } from '../ui/name-dialog.js';
 import { createGymStage } from './gym-stage.js';
+import { createTagPainter } from './gym-tags.js';
 import { createSocialShell } from './gym-social-shell.js';
 import { TARGET_FPS } from '../quality.js';
 import { payFight } from './fight-pay.js';
@@ -42,8 +44,9 @@ export function createGymShell({
   ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
   onIdentity = () => {}, go, fight, tour, settings, controls, retry,
 }) {
-  const gym = createGym(ui);
   const features = gymFeatures(service);
+  // Quick Match is a row of the mode card only where the service has the flag and the namespace (D96); none has either yet.
+  const gym = createGym(ui, { quickMatch: features.quickMatch && Boolean(service.matchmaking) });
   const TABS = tabsFor(features);
   gym.setTabs(TABS);
   let socialShell = null; // made once the stage exists; the first look of the inventory is read before that
@@ -73,6 +76,16 @@ export function createGymShell({
   // The skeleton in index.html gave way to the real thing in this task, on the same grid, so nothing moved.
   document.getElementById('boot')?.remove();
 
+  // The widths the style sheet worked out for the plate and a tag, for the painter to find a place for the invite tag by.
+  const paintTags = createTagPainter(gym.element, {
+    measure() {
+      const plate = gym.element.querySelector('.cr-gym-caption-row')?.getBoundingClientRect().width;
+      const tag = gym.element.querySelector('.cr-party-slot2')?.getBoundingClientRect().width;
+      const gap = Number.parseFloat(globalThis.getComputedStyle?.(gym.element).getPropertyValue('--cr-gym-gap')) || 8;
+      return plate > 0 && tag > 0 ? { plate, tag, gap } : null;
+    },
+  });
+
   // The frame rate the page was drawing at before the gym took over, put back when the gym ends.
   let restoreFps = null;
   const stage = createGymStage({
@@ -85,6 +98,10 @@ export function createGymShell({
     // One look for the gym, an offline fight and a private room.
     getLook: lookChoice,
     layout: () => gym.insets(),
+    // The party's tags are laid over the picture where the screen has the room (D95): the stage says how, and where its pedestals are.
+    tags: () => gym.tagMode(),
+    slots: () => gym.partyShown,
+    onTags: paintTags,
     onFighter: (state) => {
       gym.setFighterState(state);
       // The lines that wait for the fighter to be on screen: a few seconds is long enough only once he is.
@@ -174,6 +191,29 @@ export function createGymShell({
     customize.setBusy(busy);
     shop?.setBusy(busy);
   });
+
+  // ---- Spotlight: the cheapest thing in the shop not yet owned, or the record, or nothing (D94) ----
+  let shopItems = [];
+  let ownedIds = [];
+  const refreshSpotlight = () => gym.setSpotlight(spotlightFor({
+    catalog: shopItems, owned: ownedIds, balance, record: gym.record, tabs: TABS.map((tab) => tab.id),
+  }));
+  gym.onRecord(refreshSpotlight);
+  if (wallet) {
+    inventory.catalog().then((answer) => {
+      if (answer?.ok) {
+        shopItems = answer.value;
+        refreshSpotlight();
+      }
+    }, () => {});
+    inventory.subscribe((state) => {
+      ownedIds = state.owned ?? [];
+      refreshSpotlight();
+    });
+    wallet.subscribe(refreshSpotlight);
+  }
+  // A press on the card goes where it says: the tab it names, which exists (the card is plain text otherwise).
+  gym.onSpotlight((target) => go(target));
 
   // ---- Social: the friends panel, the Social tab and the party, when the service has friends ----
   if (features.social !== 'none') socialShell = createSocialShell({
@@ -290,7 +330,7 @@ export function showNoWebgl() {
   const boot = document.getElementById('boot');
   const text = document.getElementById('boot-text');
   if (!boot || !text) return;
-  boot.querySelectorAll('.cr-boot-rail, .cr-boot-bar, .cr-gym-silhouette').forEach((node) => node.remove());
+  boot.querySelectorAll('.cr-boot-rail, .cr-boot-bar, .cr-boot-spot, .cr-boot-col, .cr-gym-silhouette').forEach((node) => node.remove());
   text.className = '';
   text.textContent = 'Your browser could not start 3D graphics. Turn on hardware acceleration in your browser settings, '
     + 'or try another browser, then reload.';

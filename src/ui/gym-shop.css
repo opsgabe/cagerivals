@@ -197,9 +197,14 @@
   visibility: hidden;
 }
 
-.cr-gym[data-tab="shop"] .cr-gym-caption {
-  left: calc((var(--cr-gym-gutter) + var(--cr-gym-fight-w) + 16px + 100vw - var(--cr-cust-w) - var(--cr-space-4)) / 2);
-  width: min(320px, calc(100vw - var(--cr-gym-gutter) - var(--cr-gym-fight-w) - 16px - var(--cr-cust-w) - 2 * var(--cr-space-4)));
+/* From a tablet's size up the name plate follows the fighter, who stands in the free middle (gym.css, D95). Where the stage does not
+   lay tags over the picture (a phone) it is centred in that middle by hand: between the mode card and the panel. */
+@media (max-width: 699px), (max-height: 500px) {
+  .cr-gym[data-tab="shop"] .cr-gym-caption {
+    left: calc((var(--cr-gym-left) + var(--cr-space-4) + 100vw - var(--cr-cust-w) - var(--cr-space-4)) / 2);
+    width: min(320px, calc(100vw - var(--cr-gym-left) - var(--cr-cust-w) - 3 * var(--cr-space-4)));
+    transform: translateX(-50%);
+  }
 }
 
 /* ---- A phone held upright: the panel is a sheet above the rail, as wide as the window ---- */
@@ -208,7 +213,7 @@
   .cr-shop .cr-shop-panel.cr-cust-panel {
     top: auto;
     right: 0;
-    bottom: 224px;
+    bottom: var(--cr-gym-sheet);
     left: 0;
     width: auto;
     height: calc(var(--cr-cust-sheet) + 52px);
@@ -232,7 +237,7 @@
 
   .cr-gym[data-tab="shop"] .cr-gym-caption {
     left: 50%;
-    bottom: calc(224px + var(--cr-cust-sheet) + 52px + 8px);
+    bottom: calc(var(--cr-gym-sheet) + var(--cr-cust-sheet) + 52px + 8px);
     width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
   }
 }

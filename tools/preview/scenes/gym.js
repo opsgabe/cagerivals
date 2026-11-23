@@ -37,6 +37,10 @@
 //                                                  an empty list, a failed add and a failed row action, the first snapshot still
 //                                                  on its way, a party invite that came in, a party of two, the invite picker, the
 //                                                  report dialog, the block question
+//   &show=spotlight | spotlight-record | quickmatch
+//                                                  the Spotlight card at the top left (a shop item, or the record as plain
+//                                                  text; the default shows the item), and the mode card with Quick Match
+//                                                  in it, as it will be once the service has one
 //   &tabs=1|5                                      how many tabs the bar has (default 1, as the real page; topbar,
 //                                                  profile-menu and text-large use 5); &tab=customize marks one selected
 //   &status=local | online | connecting | offline | error     the connection state (default local)
@@ -87,6 +91,8 @@ function addSkeleton() {
     <span id="boot-text" class="cr-visually-hidden">Getting the gym ready</span>
     <div class="cr-boot-bar" aria-hidden="true"><span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span></div>
     <div class="cr-gym-silhouette" aria-hidden="true"><span class="cr-gym-silhouette-head"></span><span class="cr-gym-silhouette-torso"></span><span class="cr-gym-silhouette-legs"></span></div>
+    <div class="cr-boot-spot" aria-hidden="true"></div>
+    <div class="cr-boot-col" aria-hidden="true"></div>
     <div class="cr-boot-rail" aria-hidden="true"><span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span><span class="cr-boot-block"></span></div>`;
   document.body.append(boot);
   return boot;
@@ -500,7 +506,7 @@ export async function build({ THREE }) {
   }
 
   let name = show === 'noname' ? '' : (params.get('name') ?? 'Kai');
-  const gym = createGym(ui, { gameVersion: GAME_VERSION });
+  const gym = createGym(ui, { gameVersion: GAME_VERSION, quickMatch: show === 'quickmatch' });
   const nameDialog = createNameDialog(ui, {
     async onSave(next) {
       await new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -539,6 +545,14 @@ export async function build({ THREE }) {
   window.cageRivalsGymPreview = { gym, nameDialog };
 
   gym.show();
+  // Spotlight: the cheapest thing in the shop not yet owned (a real catalog item), or the record, as the page's rule says (src/ui/gym-spotlight.js).
+  if (show === 'spotlight-record') gym.setSpotlight({ kind: 'record', kicker: 'Your record', title: '5-1-0', line: '5 wins, 1 loss, 0 draws' });
+  else if (!show.startsWith('customize') && !shopShow && !social) {
+    gym.setSpotlight({
+      kind: 'item', kicker: 'In the Shop', title: 'Gold gloves', line: '250 Cage Cash', swatch: '#d4a017', target: 'shop',
+    });
+    gym.onSpotlight((target) => console.info(`[preview] spotlight to ${target}`));
+  }
   if (show.startsWith('customize') && show !== 'customize-locked') await customizePreview(gym, show, params);
   if (shopShow) await shopPreview(gym, ui, show, params);
   if (social) {

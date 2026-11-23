@@ -175,11 +175,12 @@ describe('the party on a phone held sideways (Lobby v2 repair, D74 and D75)', ()
     assert.match(social, /\.cr-gym-caption-row \{\s*min-height: var\(--cr-soc-slot-h\);/);
   });
 
-  test('the friends handle is sized to its content: no fixed height, a width from a token, 8 px under the bar', () => {
+  test('the friends handle is sized to its content: no fixed height, a width from a token, a gap under the bar from the panel\'s own top token', () => {
     const handle = /\.cr-soc-handle \{[^}]*\}/.exec(social)[0];
     assert.doesNotMatch(handle, /\n\s*height:/);
     assert.match(handle, /width: var\(--cr-soc-handle-w\)/);
-    assert.match(handle, /top: calc\(var\(--cr-gym-bar\) \+ var\(--cr-space-2\)\)/);
+    assert.match(handle, /top: var\(--cr-soc-top\)/);
+    assert.match(social, /--cr-soc-top: calc\(var\(--cr-gym-bar\) \+ var\(--cr-gym-gap\)\)/, 'the same gap the cards keep');
   });
 });
 
