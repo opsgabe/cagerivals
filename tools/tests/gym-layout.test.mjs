@@ -128,6 +128,13 @@ describe('nothing is coupled by hand any more (D92)', () => {
     for (const [name, css] of [['social', social], ['customize', customize], ['shop', shop]]) assert.match(css, /var\(--cr-gym-sheet\)/, name);
   });
 
+  test('while Quick Match is under way the left column stands over the party\'s slots, so a phone held upright does not draw them over the panel', () => {
+    const rule = /\.cr-gym\.is-searching \.cr-gym-left \{([^}]*)\}/.exec(gym)?.[1] ?? '';
+    const z = Number(/z-index:\s*(\d+)/.exec(rule)?.[1]);
+    const slotZ = Math.max(...[...social.matchAll(/\.cr-party-gym[^{]*\{[^}]*z-index:\s*(\d+)/g)].map((m) => Number(m[1])), 0);
+    assert.ok(z > slotZ && slotZ >= 3, `the column's z-index ${z} is above the slots' ${slotZ}`);
+  });
+
   test('the boot skeleton is made of the same tokens as the real card, so nothing moves when the page takes over', () => {
     const rule = (css, selector) => new RegExp(`${selector.replace(/[.()]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
     const rail = rule(gym, '.cr-boot-rail');

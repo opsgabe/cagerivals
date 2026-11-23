@@ -1192,6 +1192,12 @@ p.cr-gym-wallet {
   cursor: progress;
 }
 
+/* While Quick Match is under way the column stands over the name plate and the party's slots, which a phone held upright docks right
+   above the sheet, where the panel stands too: the panel is what is read now. */
+.cr-gym.is-searching .cr-gym-left {
+  z-index: 4;
+}
+
 /* A failed fight: the message sits between Spotlight and the card, over the scene, on a solid surface (rule 4). The text comes
    from the loader and can be any length, so the box may shrink to the room between the top bar and the card and scrolls past
    that; its first line, which says what happened, stays in view. */

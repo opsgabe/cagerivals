@@ -30,7 +30,7 @@
 // of two: it fights in a private room), and the service refuses to make or join another room while a pairing is on its way.
 
 import {
-  QUICK_MATCH_FALLBACK_SECONDS, QUICK_MATCH_GIVE_UP_SECONDS, REQUEST_TIMEOUT_MS, ROOM_SIZE,
+  QUICK_MATCH_FALLBACK_SECONDS, QUICK_MATCH_GIVE_UP_SECONDS, ROOM_SIZE,
 } from '../config.js';
 import {
   ERRORS, applyRules, defaultRules, fail, ok, parseRoomCode,
@@ -42,7 +42,6 @@ export const REFUSE_MS = 4000;
 // A pairing whose room has not started its match this long after it was made is given up (the room starts itself after
 // CASUAL_START_DELAY_MS, so this is only for a room whose authority went away).
 export const FOUND_GIVE_UP_MS = 10000;
-const OFFER_MS = REQUEST_TIMEOUT_MS;
 
 const IDLE = Object.freeze({
   startedAt: null, fallbackAt: null, giveUpAt: null, opponent: null, error: null,

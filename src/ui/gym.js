@@ -467,7 +467,8 @@ export function createGym(parent, { quickMatch = false } = {}) {
 
     // Quick Match under way: { status: 'searching'|'found'|'sparring', elapsed: '0:05', title, line, hint, honesty } or null. The row of
     // the card reads "Searching 0:05" with Cancel, FIGHT and the mode rows are locked, and a panel above the card has the title and the
-    // lines (each hidden while empty). 'sparring' is the fight against the CPU that follows a search nobody answered.
+    // lines (a line with nothing to say stays empty but keeps its room, so the panel does not change height). 'sparring' is the fight
+    // against the CPU that follows a search nobody answered.
     setQuick,
     get quickStatus() {
       return quickStatus;
