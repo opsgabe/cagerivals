@@ -1180,9 +1180,15 @@ p.cr-gym-wallet {
   box-shadow: 0 1px 0 #8a6414;
 }
 
-/* A busy FIGHT keeps its colour: it is working, not unavailable. */
-.cr-gym-fight[aria-busy="true"] {
+/* A busy FIGHT keeps its colour: it is working, not unavailable. So does one that is searching: it is locked while Cancel is the live
+   control, and the card says why. */
+.cr-gym-fight[aria-busy="true"],
+.cr-gym.is-searching .cr-gym-fight {
   opacity: 1;
+}
+
+.cr-gym.is-searching .cr-gym-fight {
+  cursor: progress;
 }
 
 /* A failed fight: the message sits between Spotlight and the card, over the scene, on a solid surface (rule 4). The text comes

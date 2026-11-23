@@ -1519,7 +1519,7 @@ focus: button.cr-btn.cr-gym-cancel
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
-    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Searching"</button>
+    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Searching"</button>
   </div>
 </div>
 
@@ -1588,7 +1588,7 @@ focus: button.cr-btn.cr-gym-cancel
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
-    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Starting"</button>
+    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Starting"</button>
   </div>
 </div>
 
@@ -1657,7 +1657,7 @@ focus: button.cr-btn.cr-gym-cancel
       </div>
     </div>
     <p class="cr-gym-fightline" id="cr-gym-#-fightline">"Quick Match: find an opponent"</p>
-    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-busy="true" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Loading..."</button>
+    <button class="cr-btn cr-btn-primary cr-gym-fight" aria-describedby="cr-gym-#-fightline" aria-disabled="true" type="button">"Loading..."</button>
   </div>
 </div>
 

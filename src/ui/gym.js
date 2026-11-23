@@ -407,7 +407,9 @@ export function createGym(parent, { quickMatch = false } = {}) {
     const quickOn = quickStatus !== 'idle';
     for (const action of actions) setAttr(action, 'aria-disabled', busy || (quickOn && action !== cancelButton) ? 'true' : null);
     setText(fightButton, busy ? BUSY_LABEL : quickOn ? QUICK_LABELS[quickStatus] : FIGHT_LABEL);
-    setAttr(fightButton, 'aria-busy', busy || quickOn ? 'true' : null);
+    // A search has no spinner: the label changes width between Searching and Starting, and a spinner after it would move with it. The
+    // clock on the card's row is what shows it is alive.
+    setAttr(fightButton, 'aria-busy', busy ? 'true' : null);
     element.classList.toggle('is-searching', quickOn);
   }
 

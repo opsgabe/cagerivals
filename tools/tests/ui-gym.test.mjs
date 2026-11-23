@@ -979,7 +979,8 @@ describe('Quick Match under way (spec 8.9)', () => {
     assert.equal(boxes(), before, 'no box was added or removed, only written into');
     assert.equal(fight().textContent, 'Searching');
     assert.equal(fight().getAttribute('aria-disabled'), 'true');
-    assert.equal(fight().getAttribute('aria-busy'), 'true');
+    assert.equal(fight().getAttribute('aria-busy'), null, 'no spinner: the label changes width, and a spinner after it would move');
+    assert.equal(allNodes().some((n) => n.classList?.contains('is-searching')), true, 'the gym says so for the style that keeps FIGHT in colour');
     for (const row of rows()) assert.equal(row.getAttribute('aria-disabled'), 'true');
     click(fight());
     click(rows().find((n) => n.dataset.mode === 'practice'));
