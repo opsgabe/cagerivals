@@ -252,6 +252,17 @@ describe('where the party and the plate stand (D95)', () => {
     assert.match(column, /max-height: calc\(100% - var\(--cr-soc-top\) - var\(--cr-soc-bottom\)\);/);
     assert.doesNotMatch(column, /(^|[\s;])(top|height):/, 'its top is the one the panel has, so a row that arrives moves nothing');
   });
+
+  test('Match options is a closed disclosure: a bordered row as tall as a mode row, with a chevron, never a bare label (D103)', () => {
+    assert.match(gym, /\.cr-gym-reserved \{[^}]*height: var\(--cr-gym-row-h\);/);
+    assert.match(gym, /\.cr-boot-rail \.cr-boot-block:nth-child\(2\) \{\s*height: var\(--cr-gym-row-h\);/, 'the skeleton keeps the same row');
+    const rule = /\.cr-gym-reserved \.cr-gym-options \{([^}]*)\}/.exec(gym)?.[1] ?? '';
+    assert.match(rule, /border-color: var\(--cr-line-strong\);/);
+    assert.match(rule, /justify-content: space-between;/);
+    const chevron = /\.cr-gym-options::after \{([^}]*)\}/.exec(gym)?.[1] ?? '';
+    assert.match(chevron, /border-right: 2px solid currentColor;/);
+    assert.match(chevron, /rotate\(45deg\)/);
+  });
 });
 
 describe('Customize and Shop keep room beside the new card', () => {

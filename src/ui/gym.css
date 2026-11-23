@@ -1040,11 +1040,12 @@ p.cr-gym-wallet {
   white-space: nowrap;
 }
 
-/* The reserved row: the room chip, or Match options, or nothing; always the same height, so the card never changes height. */
+/* The reserved row: the room chip, or Match options, or nothing; always the same height (that of a mode row, so the card is three even
+   rows and a block), so the card never changes height. */
 .cr-gym-reserved {
   display: flex;
   align-items: center;
-  height: clamp(44px, calc(5 * var(--u)), 64px);
+  height: var(--cr-gym-row-h);
 }
 
 .cr-gym-reserved .cr-btn {
@@ -1052,6 +1053,32 @@ p.cr-gym-wallet {
   justify-content: flex-start;
   min-height: 0;
   height: 100%;
+}
+
+/* Match options is a closed disclosure, drawn as one: a bordered row with a chevron at its end, so it reads as something that opens
+   (it takes the player to the setup screen) and not as a heading with nothing under it (Lobby v2 repair, D103). */
+.cr-gym-reserved .cr-gym-options {
+  justify-content: space-between;
+  gap: var(--cr-gym-gap);
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
+  border-color: var(--cr-line-strong);
+  background: rgba(var(--cr-surface-rgb), 0.9);
+  text-align: left;
+}
+
+.cr-gym-reserved .cr-gym-options:hover {
+  border-color: var(--cr-gold);
+}
+
+.cr-gym-options::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
 }
 
 .cr-gym-room {
@@ -1426,7 +1453,7 @@ p.cr-gym-wallet {
 }
 
 .cr-boot-rail .cr-boot-block:nth-child(2) {
-  height: clamp(44px, calc(5 * var(--u)), 64px);
+  height: var(--cr-gym-row-h);
 }
 
 .cr-boot-rail .cr-boot-block:nth-child(3) {
