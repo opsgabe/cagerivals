@@ -930,6 +930,9 @@ describe('Quick Match under way (spec 8.9)', () => {
   };
   const fight = () => byClass('cr-gym-fight');
   const rows = () => allNodes().filter((n) => n.dataset?.mode);
+  // A line of the panel is its words and an invisible copy of the longest words it has held; this reads the words.
+  const said = (key) => byClass(`cr-gym-quick-${key}`).children.find((n) => n.classList?.contains('cr-gym-quick-words')).textContent;
+  const reserved = (key) => byClass(`cr-gym-quick-${key}`).children.find((n) => n.classList?.contains('cr-gym-quick-ghost')).textContent;
 
   test('looks: searching, found, and the CPU fallback', () => {
     const gym = quickGym();
@@ -957,6 +960,9 @@ describe('Quick Match under way (spec 8.9)', () => {
     assert.equal(byClass('cr-gym-search-label').children[0], label, 'the words are not rewritten');
     assert.equal(byClass('cr-gym-search-time').getAttribute('aria-hidden'), 'true', 'the clock is not read out every second');
     assert.equal(byClass('cr-gym-quick-title').getAttribute('role'), 'status', 'the state is said once, politely');
+    const ghosts = allNodes().filter((n) => n.classList?.contains('cr-gym-quick-ghost'));
+    assert.equal(ghosts.length, 4);
+    assert.equal(ghosts.every((n) => n.getAttribute('aria-hidden') === 'true'), true, 'the invisible copies are not read');
     click(byClass('cr-gym-cancel'));
     assert.equal(cancel.length, 1);
     assert.equal(byClass('cr-gym-cancel').getAttribute('aria-label'), 'Cancel search');
@@ -995,23 +1001,42 @@ describe('Quick Match under way (spec 8.9)', () => {
   test('the panel has a title and only the lines it was given, and the CPU fallback has no Cancel', () => {
     const gym = quickGym();
     gym.setQuick({ status: 'found', title: 'Match found: Rook', line: '', hint: '', honesty: 'Honest.' });
-    assert.equal(byClass('cr-gym-quick-title').textContent, 'Match found: Rook');
-    assert.equal(byClass('cr-gym-quick-line').hidden, true);
-    assert.equal(byClass('cr-gym-quick-hint').hidden, true);
-    assert.equal(byClass('cr-gym-quick-honesty').hidden, false);
+    assert.equal(said('title'), 'Match found: Rook');
+    assert.equal(said('line'), '');
+    assert.equal(said('hint'), '');
+    assert.equal(said('honesty'), 'Honest.');
     assert.equal(byClass('cr-gym-search-label').textContent, 'Match found');
     assert.equal(byClass('cr-gym-cancel').hidden, false);
     gym.setQuick({ status: 'sparring', title: 'Sparring partner (CPU)', line: 'x', hint: '', honesty: '' });
     assert.equal(byClass('cr-gym-search-label').textContent, 'Sparring partner (CPU)');
     assert.equal(byClass('cr-gym-cancel').hidden, true, 'the fight is loading: nothing to cancel');
-    assert.equal(byClass('cr-gym-quick-honesty').hidden, true);
+    assert.equal(said('honesty'), '');
+  });
+
+  test('the panel does not change height from one state to the next: each line keeps room for the longest words it held, and clears with the search', () => {
+    const gym = quickGym();
+    gym.setQuick(searching);
+    assert.equal(reserved('line'), searching.line);
+    assert.equal(reserved('hint'), searching.hint);
+    assert.equal(reserved('honesty'), searching.honesty);
+    gym.setQuick({ status: 'found', title: 'Match found: Rook', line: 'Starts soon.', hint: '', honesty: searching.honesty });
+    assert.equal(said('line'), 'Starts soon.');
+    assert.equal(reserved('line'), searching.line, 'the shorter words sit in the room of the longer');
+    assert.equal(reserved('hint'), searching.hint, 'a line with nothing to say keeps its room');
+    assert.equal(reserved('title'), searching.title, 'a title shorter than the first keeps the first\'s room');
+    gym.setQuick({ status: 'sparring', title: 'Sparring partner (CPU)', line: 'Nobody else is searching, so you spar against the CPU instead.', hint: '', honesty: '' });
+    assert.equal(reserved('line').length >= searching.line.length, true, 'a longer line makes the room larger, never smaller');
+    gym.setQuick(null);
+    for (const key of ['title', 'line', 'hint', 'honesty']) assert.equal(reserved(key), '', 'the next search starts from nothing');
   });
 
   test('a word that is not a state ends it, and text from the service stays text', () => {
     const gym = quickGym();
     gym.setQuick({ ...searching, title: '<b>Rook</b>' });
-    assert.equal(byClass('cr-gym-quick-title').children.length, 1);
-    assert.equal(byClass('cr-gym-quick-title').children[0].tagName, '#text');
+    const words = byClass('cr-gym-quick-title').children.find((n) => n.classList?.contains('cr-gym-quick-words'));
+    assert.equal(words.children.length, 1);
+    assert.equal(words.children[0].tagName, '#text');
+    assert.equal(words.textContent, '<b>Rook</b>');
     gym.setQuick({ status: 'bogus' });
     assert.equal(gym.quickStatus, 'idle');
     assert.equal(byClass('cr-gym-quick').hidden, true);

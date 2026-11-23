@@ -62,10 +62,22 @@ focus: none
         <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
       </div>
       <div class="cr-gym-quick" hidden>
-        <p class="cr-gym-quick-title" role="status"></p>
-        <p class="cr-gym-quick-line"></p>
-        <p class="cr-gym-quick-hint"></p>
-        <p class="cr-gym-quick-honesty"></p>
+        <p class="cr-gym-quick-title" role="status">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-line">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-hint">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-honesty">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
       </div>
       <div class="cr-gym-rail">
         <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -168,10 +180,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
       </div>
       <div class="cr-gym-quick" hidden>
-        <p class="cr-gym-quick-title" role="status"></p>
-        <p class="cr-gym-quick-line"></p>
-        <p class="cr-gym-quick-hint"></p>
-        <p class="cr-gym-quick-honesty"></p>
+        <p class="cr-gym-quick-title" role="status">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-line">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-hint">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-honesty">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
       </div>
       <div class="cr-gym-rail">
         <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -274,10 +298,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
       </div>
       <div class="cr-gym-quick" hidden>
-        <p class="cr-gym-quick-title" role="status"></p>
-        <p class="cr-gym-quick-line"></p>
-        <p class="cr-gym-quick-hint"></p>
-        <p class="cr-gym-quick-honesty"></p>
+        <p class="cr-gym-quick-title" role="status">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-line">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-hint">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-honesty">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
       </div>
       <div class="cr-gym-rail">
         <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -968,10 +1004,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
         <button class="cr-btn cr-gym-retry" aria-disabled="true" hidden type="button">"Try again"</button>
       </div>
       <div class="cr-gym-quick" hidden>
-        <p class="cr-gym-quick-title" role="status"></p>
-        <p class="cr-gym-quick-line"></p>
-        <p class="cr-gym-quick-hint"></p>
-        <p class="cr-gym-quick-honesty"></p>
+        <p class="cr-gym-quick-title" role="status">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-line">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-hint">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-honesty">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
       </div>
       <div class="cr-gym-rail">
         <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1146,10 +1194,22 @@ focus: button.cr-btn.cr-gym-retry
         <button class="cr-btn cr-gym-retry" type="button">"Try again"</button>
       </div>
       <div class="cr-gym-quick" hidden>
-        <p class="cr-gym-quick-title" role="status"></p>
-        <p class="cr-gym-quick-line"></p>
-        <p class="cr-gym-quick-hint"></p>
-        <p class="cr-gym-quick-honesty"></p>
+        <p class="cr-gym-quick-title" role="status">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-line">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-hint">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
+        <p class="cr-gym-quick-honesty">
+          <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+          <span class="cr-gym-quick-words"></span>
+        </p>
       </div>
       <div class="cr-gym-rail">
         <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1197,10 +1257,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
     <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick" hidden>
-    <p class="cr-gym-quick-title" role="status"></p>
-    <p class="cr-gym-quick-line"></p>
-    <p class="cr-gym-quick-hint"></p>
-    <p class="cr-gym-quick-honesty"></p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1246,10 +1318,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
     <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick" hidden>
-    <p class="cr-gym-quick-title" role="status"></p>
-    <p class="cr-gym-quick-line"></p>
-    <p class="cr-gym-quick-hint"></p>
-    <p class="cr-gym-quick-honesty"></p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1379,10 +1463,22 @@ focus: button.cr-btn.cr-gym-cancel
     <button class="cr-btn cr-gym-retry" aria-disabled="true" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick">
-    <p class="cr-gym-quick-title" role="status">"Looking for an opponent"</p>
-    <p class="cr-gym-quick-line">"If nobody answers in 8 seconds you spar against the CPU."</p>
-    <p class="cr-gym-quick-hint">"Nobody else is searching. Open a second tab to test Quick Match."</p>
-    <p class="cr-gym-quick-honesty">"Preview: no netcode yet."</p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Looking for an opponent"</span>
+      <span class="cr-gym-quick-words">"Looking for an opponent"</span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"If nobody answers in 8 seconds you spar against the CPU."</span>
+      <span class="cr-gym-quick-words">"If nobody answers in 8 seconds you spar against the CPU."</span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Nobody else is searching. Open a second tab to test Quick Match."</span>
+      <span class="cr-gym-quick-words">"Nobody else is searching. Open a second tab to test Quick Match."</span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Preview: no netcode yet."</span>
+      <span class="cr-gym-quick-words">"Preview: no netcode yet."</span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1436,10 +1532,22 @@ focus: button.cr-btn.cr-gym-cancel
     <button class="cr-btn cr-gym-retry" aria-disabled="true" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick">
-    <p class="cr-gym-quick-title" role="status">"Match found: Rook"</p>
-    <p class="cr-gym-quick-line">"The fight starts in a moment."</p>
-    <p class="cr-gym-quick-hint" hidden></p>
-    <p class="cr-gym-quick-honesty">"Preview: no netcode yet."</p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Looking for an opponent"</span>
+      <span class="cr-gym-quick-words">"Match found: Rook"</span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"If nobody answers in 8 seconds you spar against the CPU."</span>
+      <span class="cr-gym-quick-words">"The fight starts in a moment."</span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Nobody else is searching. Open a second tab to test Quick Match."</span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Preview: no netcode yet."</span>
+      <span class="cr-gym-quick-words">"Preview: no netcode yet."</span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1493,10 +1601,22 @@ focus: button.cr-btn.cr-gym-cancel
     <button class="cr-btn cr-gym-retry" aria-disabled="true" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick">
-    <p class="cr-gym-quick-title" role="status">"Sparring partner (CPU)"</p>
-    <p class="cr-gym-quick-line">"Nobody else is searching, so you spar against the CPU instead."</p>
-    <p class="cr-gym-quick-hint" hidden></p>
-    <p class="cr-gym-quick-honesty" hidden></p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Looking for an opponent"</span>
+      <span class="cr-gym-quick-words">"Sparring partner (CPU)"</span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Nobody else is searching, so you spar against the CPU instead."</span>
+      <span class="cr-gym-quick-words">"Nobody else is searching, so you spar against the CPU instead."</span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Nobody else is searching. Open a second tab to test Quick Match."</span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true">"Preview: no netcode yet."</span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">
@@ -1550,10 +1670,22 @@ focus: button.cr-btn.cr-btn-primary.cr-gym-fight
     <button class="cr-btn cr-gym-retry" hidden type="button">"Try again"</button>
   </div>
   <div class="cr-gym-quick" hidden>
-    <p class="cr-gym-quick-title" role="status"></p>
-    <p class="cr-gym-quick-line"></p>
-    <p class="cr-gym-quick-hint" hidden></p>
-    <p class="cr-gym-quick-honesty" hidden></p>
+    <p class="cr-gym-quick-title" role="status">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-line">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-hint">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
+    <p class="cr-gym-quick-honesty">
+      <span class="cr-gym-quick-ghost" aria-hidden="true"></span>
+      <span class="cr-gym-quick-words"></span>
+    </p>
   </div>
   <div class="cr-gym-rail">
     <div class="cr-gym-modes" aria-label="Mode" role="radiogroup">

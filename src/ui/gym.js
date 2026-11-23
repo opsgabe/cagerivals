@@ -227,14 +227,20 @@ export function createGym(parent, { quickMatch = false } = {}) {
 
   // What a Quick Match says above the card: where it stands, one line on what happens next, and the honesty line (spec 8.9). It
   // stands in the free middle of the column like the failed-fight message, so nothing that is already there moves for it.
+  // Each line is a slot with two layers on one grid cell: the words now, and an invisible copy of the longest words the slot has held in
+  // this search, so the panel is as tall in Searching, Match found and the CPU fallback as in the tallest, and does not move.
   const quick = el('div', 'cr-gym-quick');
   quick.hidden = true;
-  const quickTitle = el('p', 'cr-gym-quick-title');
-  quickTitle.setAttribute('role', 'status');
-  const quickLine = el('p', 'cr-gym-quick-line');
-  const quickHint = el('p', 'cr-gym-quick-hint');
-  const quickHonesty = el('p', 'cr-gym-quick-honesty');
-  quick.append(quickTitle, quickLine, quickHint, quickHonesty);
+  const quickSlots = ['title', 'line', 'hint', 'honesty'].map((key) => {
+    const node = el('p', `cr-gym-quick-${key}`);
+    const ghost = el('span', 'cr-gym-quick-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    const words = el('span', 'cr-gym-quick-words');
+    node.append(ghost, words);
+    if (key === 'title') node.setAttribute('role', 'status');
+    return { key, node, ghost, words };
+  });
+  quick.append(...quickSlots.map((slot) => slot.node));
   left.append(errorBox, quick, rail);
 
   // ---- Spotlight: one static card at the top left, a real thing from the catalog or the player's record ----
@@ -422,17 +428,21 @@ export function createGym(parent, { quickMatch = false } = {}) {
     const on = status !== 'idle';
     quick.hidden = !on;
     if (!on) {
-      for (const node of [quickTitle, quickLine, quickHint, quickHonesty]) setText(node, '');
+      for (const slot of quickSlots) {
+        setText(slot.words, '');
+        setText(slot.ghost, '');
+      }
       setText(searchLabel, '');
       setText(searchTime, '');
     } else {
       // The row: "Searching" and its clock, or the plain words. The clock is its own node, so it can tick without rewriting the words.
       setText(searchLabel, QUICK_ROW[status]);
       setText(searchTime, status === 'searching' && next.elapsed ? ` ${next.elapsed}` : '');
-      setText(quickTitle, next.title ?? '');
-      for (const [node, key] of [[quickLine, 'line'], [quickHint, 'hint'], [quickHonesty, 'honesty']]) {
-        setText(node, next[key] ?? '');
-        node.hidden = !next[key];
+      for (const slot of quickSlots) {
+        const words = typeof next[slot.key] === 'string' ? next[slot.key] : '';
+        setText(slot.words, words);
+        // The ghost only ever grows, within one search: a longer line at one moment keeps its room at the next.
+        if (words.length > slot.ghost.textContent.length) setText(slot.ghost, words);
       }
     }
     setHidden(cancelButton, status === 'sparring');

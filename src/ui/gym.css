@@ -1248,6 +1248,7 @@ p.cr-gym-wallet {
 }
 
 .cr-gym-quick > p {
+  display: grid;
   margin: 0;
   font-family: var(--cr-font-text);
   font-size: var(--cr-gym-fs-s);
@@ -1259,8 +1260,14 @@ p.cr-gym-wallet {
   margin-top: calc(var(--cr-gym-gap) * 0.5);
 }
 
-.cr-gym-quick > p[hidden] {
-  display: none;
+/* The words and their invisible copy share one cell, so the line is as tall as the taller of the two. */
+.cr-gym-quick-ghost,
+.cr-gym-quick-words {
+  grid-area: 1 / 1;
+}
+
+.cr-gym-quick-ghost {
+  visibility: hidden;
 }
 
 .cr-gym-quick > .cr-gym-quick-title {

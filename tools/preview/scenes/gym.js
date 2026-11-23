@@ -587,7 +587,7 @@ export async function build({ THREE }) {
         elapsed: '0:05',
         title: 'Looking for an opponent',
         line: 'If nobody answers in 8 seconds you spar against the CPU.',
-        hint: 'Nobody else is searching. Open a second tab to test Quick Match.',
+        hint: 'Nobody else is searching. Open a second tab and search there to test Quick Match.',
         honesty: HONESTY_LINE,
       },
       found: {
