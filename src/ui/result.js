@@ -51,6 +51,8 @@
 //                      "Saving your result..." instead of waiting for the host
 //     opponent         the opponent's display name, for the button words
 //     reason           why a rematch is not possible, shown beside the buttons
+//     casual           a Quick Match room (it has no lobby): the buttons are Rematch, Find another opponent
+//                      (onFindAnother) and Back to Gym (onMenu), with no Back to lobby
 //   Without `online` the panel is the offline one, word for word.
 // - The panel never acts on Enter itself: the page's key router owns it.
 //
@@ -138,6 +140,7 @@ function cleanOnline(online) {
     canRematch: online.canRematch !== false,
     waitingForResult: Boolean(online.waitingForResult),
     isHost: Boolean(online.isHost),
+    casual: Boolean(online.casual),
     opponent: text(online.opponent, 'your opponent'),
     reason: text(online.reason),
   };
@@ -238,7 +241,9 @@ function renderFighter(fighter, index, isWinner) {
   return card;
 }
 
-export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby } = {}) {
+export function createResultPanel(parent, {
+  onRematch, onSetup, onMenu, onLobby, onFindAnother,
+} = {}) {
   const uid = `cr-result-${++panelCount}`;
 
   const element = el('section', 'cr-result');
@@ -268,11 +273,13 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
 
   const actions = el('div', 'cr-result-actions');
   const rematchButton = button('cr-btn cr-btn-primary', 'Rematch');
+  const findButton = button('cr-btn', 'Find another opponent');
+  findButton.hidden = true;
   const setupButton = button('cr-btn', 'Change fighters');
   const lobbyButton = button('cr-btn', 'Back to lobby');
   lobbyButton.hidden = true;
   const menuButton = button('cr-btn', 'Main menu');
-  const buttons = [rematchButton, setupButton, lobbyButton, menuButton];
+  const buttons = [rematchButton, findButton, setupButton, lobbyButton, menuButton];
   // Online only: where the rematch stands, in words, beside the buttons. A
   // status region, so 'Rook wants a rematch' is heard without moving focus.
   const status = el('p', 'cr-result-status');
@@ -314,6 +321,7 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     });
   }
   wire(rematchButton, onRematch);
+  wire(findButton, onFindAnother);
   wire(setupButton, onSetup);
   wire(lobbyButton, onLobby);
   wire(menuButton, onMenu);
@@ -365,15 +373,19 @@ export function createResultPanel(parent, { onRematch, onSetup, onMenu, onLobby 
     if (words.line) rematchButton.setAttribute('aria-describedby', status.id);
     else rematchButton.removeAttribute('aria-describedby');
 
-    // Online, Back to lobby takes the place of Change fighters: the fighters
-    // are picked again in the room, not in the offline setup.
+    // Online, Back to lobby takes the place of Change fighters: the fighters are picked again in the room, not in the offline
+    // setup. A Quick Match room has no lobby: Find another opponent takes its place, and the last button reads Back to Gym.
     const isOnline = Boolean(online);
-    if (setupButton.hidden !== isOnline) {
-      if (isOnline && document.activeElement === setupButton) focusRematch();
-      if (!isOnline && document.activeElement === lobbyButton) focusRematch();
-      setupButton.hidden = isOnline;
-      lobbyButton.hidden = !isOnline;
+    const casual = isOnline && online.casual;
+    const wantLobby = isOnline && !casual;
+    const hiding = [[setupButton, isOnline], [lobbyButton, !wantLobby], [findButton, !casual]];
+    for (const [node, hide] of hiding) {
+      if (node.hidden === hide) continue;
+      if (hide && document.activeElement === node) focusRematch();
+      node.hidden = hide;
     }
+    const menuWords = casual ? 'Back to Gym' : 'Main menu';
+    if (menuButton.textContent !== menuWords) menuButton.textContent = menuWords;
   }
 
   function setBusy(isBusy) {

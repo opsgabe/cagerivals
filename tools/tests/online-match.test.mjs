@@ -147,3 +147,213 @@ test('a decision shows the judges cards by corner and counts once in the record'
   assert.equal(recorded[0].matchId, id);
   env.disposeAll();
 });
+
+// ---- A Quick Match room (mode 'casual') ------------------------------------------------------------------------------
+
+// Two tabs paired by Quick Match, each with the controller wired to a small page. The page records what it was asked to do.
+async function casualPage(env, tab) {
+  const log = { exits: [], fights: [], panels: [], records: [], leaves: 0, again: 0, confirms: 0, online: [] };
+  let screen = 'menu';
+  const flow = {
+    get screen() { return screen; },
+    startFight: (order, options) => { screen = 'walkout'; log.fights.push({ order, options }); },
+    showOnlineResult() { screen = 'result'; },
+    endOnline() { screen = 'result'; },
+    releaseOnlineStart() { screen = 'fight'; },
+    toMenu() { screen = 'menu'; },
+  };
+  const quiet = new Proxy({}, { get: () => () => {} });
+  const resultPanel = {
+    get isOpen() { return screen === 'result'; },
+    show: (view) => log.panels.push(view),
+    setOnline: (view) => log.online.push(view),
+    setBusy() {},
+  };
+  const controller = createOnlineMatch({
+    service: tab.service,
+    flow,
+    hud: quiet,
+    pauseMenu: quiet,
+    resultPanel,
+    ui: {
+      exit: (landing, message) => { log.exits.push([landing, message]); if (screen !== 'menu') screen = 'menu'; },
+      confirm: async () => { log.confirms += 1; return true; },
+      leaveRoom: async () => { log.leaves += 1; await tab.service.rooms.leave(); },
+      recordResult: (info) => { log.records.push(info); return '1-0-0'; },
+      findAnother: () => { log.again += 1; },
+    },
+    now: () => env.clock.t,
+    setTimer: tab.timers.set,
+    clearTimer: tab.timers.clear,
+    setTicker: () => 0,
+    clearTicker: () => {},
+  });
+  tab.service.rooms.subscribe((next) => controller.handleRoom(next));
+  // This page's own fight ends: the screen flow moves to the result, then the controller is told.
+  const fightOver = (info) => { screen = 'result'; log.fights.at(-1).options.online.onOver(info); };
+  return { tab, log, controller, flow, fightOver, get screen() { return screen; } };
+}
+
+// Both searched, set their looks as the page does, and the room started the match.
+async function casualMatch(env) {
+  const a = env.tab('qa');
+  const b = env.tab('qb');
+  await env.flush();
+  await a.service.identity.setDisplayName('Alpha One');
+  await b.service.identity.setDisplayName('Bravo Two');
+  await env.flush();
+  const pa = await casualPage(env, a);
+  const pb = await casualPage(env, b);
+  await a.service.matchmaking.find();
+  await b.service.matchmaking.find();
+  await env.advance(600);
+  await a.service.rooms.setFighter(RED);
+  await b.service.rooms.setFighter(BLUE);
+  await env.advance(2600);
+  return { a, b, pa, pb };
+}
+
+async function playedOut(env, { a, b, pa, pb }) {
+  const id = room(a).match.id;
+  for (const page of [pa, pb]) page.log.fights.at(-1).options.online.onLoaded();
+  await env.advance(3000);
+  assert.equal(room(a).match.status, 'active');
+  // Each page's own fight ends; the host's is the one that counts, so it goes first.
+  const hostIsA = room(a).hostId === a.service.identity.get().id;
+  const [host, guest] = hostIsA ? [pa, pb] : [pb, pa];
+  const over = { state: { winner: 0, fighters: [{ health: 60 }, { health: 0 }] }, method: 'ko', timeSeconds: 20, knockdowns: [0, 1] };
+  host.fightOver(over);
+  await env.advance(800);
+  guest.fightOver(over);
+  await env.advance(800);
+  return { id, host, guest };
+}
+
+test('a quick room starts the fight on both pages with no lobby, and the result is a casual one: Find another opponent, Back to Gym, counted as casual', async () => {
+  const env = createEnv();
+  const match = await casualMatch(env);
+  const { a, b, pa, pb } = match;
+  assert.equal(room(a).mode, 'casual');
+  for (const page of [pa, pb]) {
+    assert.equal(page.log.fights.length, 1, 'the fight started by itself');
+    assert.deepEqual(page.log.exits, [], 'no lobby, nothing to exit');
+  }
+  assert.equal(pa.log.fights[0].options.skipWalk, true, 'a quick match goes straight to the cage');
+  await playedOut(env, match);
+  for (const page of [pa, pb]) {
+    const shown = page.log.panels.at(-1);
+    assert.equal(shown.online.casual, true);
+    assert.deepEqual(page.log.records.map((r) => r.mode), ['casual'], 'counted once, as casual');
+  }
+  const hostPage = room(a).hostId === a.service.identity.get().id ? pa : pb;
+  assert.match(hostPage.log.panels.at(-1).note, /played by the CPU on your screen/, 'the host is told what its opponent was');
+  assert.equal(hostPage.log.online.every((v) => v.casual !== false), true);
+  env.disposeAll();
+});
+
+test('Find another opponent leaves the room, lands in the Gym and searches again; the other page keeps its result and cannot rematch', async () => {
+  const env = createEnv();
+  const match = await casualMatch(env);
+  const { a, b, pa, pb } = match;
+  await playedOut(env, match);
+  await pa.controller.findAnother();
+  await env.advance(500);
+  assert.deepEqual(pa.log.exits, [['gym', '']]);
+  assert.equal(pa.log.leaves, 1);
+  assert.equal(pa.log.again, 1, 'the page was told to search again, after the room was left');
+  assert.equal(room(a), null);
+  assert.equal(pa.controller.active, false);
+  // The other player is still looking at their result, with the rematch closed and Back to Gym still there.
+  assert.equal(pb.controller.active, true);
+  const last = pb.log.online.at(-1);
+  assert.equal(last.rematch, 'unavailable');
+  assert.equal(last.casual, true);
+  assert.equal(room(b).status, 'match');
+  env.disposeAll();
+});
+
+test('Back to Gym from a finished quick match asks nothing and leaves; Find another is only for a quick room', async () => {
+  const env = createEnv();
+  const match = await casualMatch(env);
+  const { a, pa, pb } = match;
+  await playedOut(env, match);
+  await pa.controller.askLeave();
+  await env.advance(300);
+  assert.equal(pa.log.confirms, 0, 'a finished quick match has nothing to lose');
+  assert.deepEqual(pa.log.exits, [['gym', '']]);
+  assert.equal(room(a), null);
+  await pb.controller.backToLobby(); // the keyboard route of the lobby button: a quick room has no lobby, so it is the Gym again
+  assert.deepEqual(pb.log.exits.at(-1), ['gym', '']);
+  env.disposeAll();
+});
+
+test('leaving a quick match that is still being fought is a forfeit and still asks, and lands in the Gym', async () => {
+  const env = createEnv();
+  const match = await casualMatch(env);
+  const { a, pa } = match;
+  await pa.controller.askLeave();
+  await env.advance(300);
+  assert.equal(pa.log.confirms, 1);
+  assert.deepEqual(pa.log.exits.at(-1), ['gym', '']);
+  assert.equal(room(a), null);
+  env.disposeAll();
+});
+
+test('an opponent who leaves while the fight loads calls the match off: the Gym, with the room\'s words, and the room is left', async () => {
+  const env = createEnv();
+  const { a, b, pa, pb } = await casualMatch(env);
+  assert.equal(pa.log.fights.length, 1);
+  await b.service.rooms.leave();
+  await env.advance(800);
+  assert.equal(pa.log.exits.length, 1);
+  assert.equal(pa.log.exits[0][0], 'gym', 'not the lobby: a quick room has none');
+  assert.match(pa.log.exits[0][1], /cancelled|called off/i);
+  assert.equal(pa.log.leaves, 1);
+  assert.equal(room(a), null);
+  void pb;
+  env.disposeAll();
+});
+
+test('a fight that cannot load on this page tells the room first and then leaves it, in the Gym', async () => {
+  const env = createEnv();
+  const { a, pa } = await casualMatch(env);
+  pa.log.fights.at(-1).options.online.onFailed(new Error('model missing'));
+  await env.advance(500);
+  assert.equal(pa.log.exits.length, 1);
+  assert.equal(pa.log.exits[0][0], 'gym');
+  assert.match(pa.log.exits[0][1], /could not be loaded/);
+  assert.equal(room(a), null);
+  env.disposeAll();
+});
+
+test('a host who leaves a private match from the result goes to the Gym once: the room\'s last snapshots on the way out are not a match to show', async () => {
+  const env = createEnv();
+  const host = env.tab('ph');
+  const guest = env.tab('pg');
+  await env.flush();
+  const ph = await casualPage(env, host);
+  const pg = await casualPage(env, guest);
+  const created = await host.service.rooms.create();
+  await guest.service.rooms.join(created.value.code);
+  await host.service.rooms.setFighter(RED);
+  await guest.service.rooms.setFighter(BLUE);
+  await host.service.rooms.setReady(true);
+  await guest.service.rooms.setReady(true);
+  await host.service.rooms.start();
+  await env.flush();
+  assert.equal(room(host).mode, 'private');
+  for (const page of [ph, pg]) page.log.fights.at(-1).options.online.onLoaded();
+  await env.advance(3000);
+  const over = { state: { winner: 0, fighters: [{ health: 60 }, { health: 0 }] }, method: 'ko', timeSeconds: 20, knockdowns: [0, 1] };
+  ph.fightOver(over);
+  await env.advance(800);
+  pg.fightOver(over);
+  await env.advance(800);
+  assert.equal(ph.log.panels.at(-1).online.casual, false, 'a private room is not a quick one');
+  assert.deepEqual(ph.log.records.map((r) => r.mode), ['private']);
+  await ph.controller.leaveMatch('gym');
+  await env.advance(500);
+  assert.deepEqual(ph.log.exits, [['gym', '']]);
+  assert.equal(ph.controller.active, false);
+  env.disposeAll();
+});
