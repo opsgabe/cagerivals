@@ -424,6 +424,10 @@ describe('the empty pedestal and the tags', () => {
     assert.ok(Math.abs(tags.hero - 54) < 10, `hero ${tags.hero}`);
     assert.ok(tags.ghost.dx > tags.hero + 150 && tags.ghost.dx < 1366 / 2, `ghost ${tags.ghost.dx}`);
     assert.ok(tags.ghost.y > 100 && tags.ghost.y < 768, `ghost y ${tags.ghost.y}`);
+    // The foot of the tag stands 10 px over the top of the empty pedestal, and its middle is over the pedestal's middle (D103).
+    const seen = t.stage.debug().platform.ghost;
+    assert.ok(Math.abs(seen.top - tags.ghost.y - 10) < 1.5, `the tag's foot at ${tags.ghost.y}, the pedestal's top at ${seen.top}`);
+    assert.ok(Math.abs((seen.left + seen.right) / 2 - (1366 / 2 + tags.ghost.dx)) < 14, 'and it is centred over the pedestal');
     t.stage.leave();
     await wait(300);
   });

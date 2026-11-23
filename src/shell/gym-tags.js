@@ -1,7 +1,9 @@
 // Puts what the 3D stage reports about the party's pedestals on the gym's DOM (Lobby v2, D95). The stage says where, in pixels from
 // the middle of the window, the hero's pedestal and his partner's are and where the tag of the empty pedestal stands; this sets them as
-// custom properties on the gym's root, which gym.css and gym-social.css turn into transforms (a move is never a change of layout, so
-// nothing shifts). The root is written only when a number changed by a whole pixel, so a steady picture costs the page nothing.
+// custom properties on the gym's root, which gym.css and gym-social.css turn into transforms. The tags are anchored once (the plate at
+// the foot, slot 2 at the window's top) and a number only moves a transform, whatever class is on the root: the classes `no-ghost` and
+// `no-room` change which transform, never a top or a bottom (D102; a test pins it, and a layout-shift pass over a tab loop checks it
+// on the real page: tools/preview/shift-loop.cjs). The root is written only when a number changed by a whole pixel, so a steady picture costs the page nothing.
 //
 //   const paint = createTagPainter(gym.element, { measure });
 //   paint({ float: true, hero: 12.3, partner: null, ghost: { dx: 410, y: 380 }, wanted: true, free: { left: 292, right: 1054 }, width: 1366 });

@@ -178,12 +178,35 @@ describe('where the party and the plate stand (D95)', () => {
     assert.match(gym, /\.cr-gym-caption \{[^}]*transform: translateX\(calc\(-50% \+ var\(--cr-tag-hero-dx, 0\) \* 1px\)\)/);
     const float = block(social, FLOAT);
     assert.match(float, /\.cr-party-ready \{[^}]*transform: translateX\(calc\(-50% \+ var\(--cr-tag-hero-dx, 0\) \* 1px \+ var\(--cr-beside\)\)\)/);
-    assert.match(float, /\.cr-gym\.has-partner \.cr-party-slot2 \{[^}]*transform: translateX\(calc\(-50% \+ var\(--cr-tag-partner-dx, 0\) \* 1px\)\)/);
-    assert.match(float, /\.cr-gym:not\(\.has-partner\) \.cr-party-slot2 \{[^}]*transform: translate\(calc\(-50% \+ var\(--cr-tag-ghost-dx, 0\) \* 1px\), calc\(var\(--cr-tag-ghost-y, 0\) \* 1px - 100%\)\)/);
+    assert.match(float, /\.cr-gym\.has-partner \.cr-party-gym \.cr-party-slot2 \{[^}]*transform: translate\(calc\(-50% \+ var\(--cr-tag-partner-dx, 0\) \* 1px\), var\(--cr-tag-row-y\)\)/);
+    assert.match(float, /\.cr-gym:not\(\.has-partner\) \.cr-party-gym \.cr-party-slot2 \{[^}]*transform: translate\(calc\(-50% \+ var\(--cr-tag-ghost-dx, 0\) \* 1px\), calc\(var\(--cr-tag-ghost-y, 0\) \* 1px - 100%\)\)/);
     // The properties the stage sets are never used as a left, a top or a width in the floating rules: those would lay the page out again.
-    for (const name of ['--cr-tag-hero-dx', '--cr-tag-partner-dx', '--cr-tag-ghost-dx', '--cr-tag-ghost-y']) {
-      for (const use of float.match(new RegExp(`[a-z-]+: [^;]*var\\(${name}`, 'g')) ?? []) assert.match(use, /^transform:/, use);
+    const code = float.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const name of ['--cr-tag-hero-dx', '--cr-tag-partner-dx', '--cr-tag-ghost-dx', '--cr-tag-ghost-y', '--cr-tag-slot2-dx', '--cr-tag-row-y']) {
+      for (const use of code.match(new RegExp(`[a-z-]+: [^;]*var\\(${name}`, 'g')) ?? []) assert.match(use, /^transform:/, use);
     }
+  });
+
+  test('the invite tag (slot 2) has one anchor in every state: only its transform changes between the pedestal, the plate\'s row and the partner\'s place (D102)', () => {
+    const float = block(social, FLOAT);
+    // Every rule that places slot 2 in the layer, whatever the class (ghost, no-ghost, no-room, has-partner).
+    const rules = [...float.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*\.cr-party-slot2)\s*\{([^}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
+    assert.ok(rules.length >= 4, 'the base anchor and the three states');
+    const anchor = rules.find((r) => r.selector === '.cr-party-gym .cr-party-slot2');
+    assert.ok(anchor, 'one rule anchors it');
+    assert.match(anchor.body, /position: absolute;/);
+    assert.match(anchor.body, /left: 50%;/);
+    assert.match(anchor.body, /top: 0;/);
+    for (const rule of rules) {
+      if (rule === anchor) continue;
+      // A state never sets the box's place: no top, bottom, left, right, margin, inset or size. The class toggles with the camera, so
+      // any of these would move the box (a layout shift of about 0.003 on four of the tab changes, measured before D102).
+      assert.doesNotMatch(rule.body, /(^|[\s;])(top|bottom|left|right|inset|margin[a-z-]*|width|height):/, rule.selector);
+    }
+    // And the row under the pedestals is a transform's number too, worked out from the layer's own height.
+    assert.match(float, /--cr-tag-row-y: calc\(100vh - var\(--cr-row-bottom\) - var\(--cr-tag-h\)\);/);
+    assert.match(float, /@supports \(height: 1cqh\) \{\s*\.cr-gym \{\s*--cr-tag-row-y: calc\(100cqh - var\(--cr-row-bottom\) - var\(--cr-tag-h\)\);/);
+    assert.match(float, /\.cr-party-gym \{[^}]*container-type: size;/);
   });
 
   test('a slot as tall and wide as the plate\'s row, so the plate and the tags stand in one line', () => {
@@ -196,8 +219,8 @@ describe('where the party and the plate stand (D95)', () => {
 
   test('with no room for the empty pedestal the invite tag stands in the plate\'s row, at the side the page found room, or is hidden', () => {
     const float = block(social, FLOAT);
-    assert.match(float, /\.cr-gym\.no-ghost:not\(\.has-partner\) \.cr-party-slot2 \{[^}]*bottom: var\(--cr-row-bottom\);[^}]*transform: translateX\(calc\(-50% \+ var\(--cr-tag-slot2-dx, 0\) \* 1px\)\)/);
-    assert.match(float, /\.cr-gym\.no-room:not\(\.has-partner\) \.cr-party-slot2 \{\s*visibility: hidden;/, 'hidden, not removed: the page measures its box');
+    assert.match(float, /\.cr-gym\.no-ghost:not\(\.has-partner\) \.cr-party-gym \.cr-party-slot2 \{[^}]*transform: translate\(calc\(-50% \+ var\(--cr-tag-slot2-dx, 0\) \* 1px\), var\(--cr-tag-row-y\)\)/);
+    assert.match(float, /\.cr-gym\.no-room:not\(\.has-partner\) \.cr-party-gym \.cr-party-slot2 \{\s*visibility: hidden;/, 'hidden, not removed: the page measures its box');
   });
 
   test('slot 1 is only the Ready button while floating (the plate has his name), and a phone keeps the old rows', () => {

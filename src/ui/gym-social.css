@@ -863,12 +863,25 @@
     --cr-row-bottom: max(var(--cr-gym-gap), env(safe-area-inset-bottom));
     /* Where a tag beside the plate begins: half the plate, a gap and half a tag from the plate's middle. */
     --cr-beside: calc((var(--cr-plate-w) + var(--cr-tag-w)) / 2 + var(--cr-gym-gap));
+    /* How far down from the window's top the row under the pedestals starts (the plate's row, where the partner's tag and the invite
+       tag stand when there is no pedestal for it): every tag of the party's slot 2 is anchored at the top of the window and moved
+       by a transform alone, so a change of which place it stands at (the pedestal, the partner's, the row) is never a change of
+       layout (D95, D102). The first value is for a browser with no container units. */
+    --cr-tag-row-y: calc(100vh - var(--cr-row-bottom) - var(--cr-tag-h));
   }
 
-  /* The layer has no box of its own: every part of it is placed on the window. */
+  @supports (height: 1cqh) {
+    .cr-gym {
+      --cr-tag-row-y: calc(100cqh - var(--cr-row-bottom) - var(--cr-tag-h));
+    }
+  }
+
+  /* The layer has no box of its own: every part of it is placed on the window. It is a size container, so a tag can be set to the row
+     under the pedestals by the layer's own height (100cqh) and need no `top` or `bottom` of its own that changes. */
   .cr-party-gym {
     position: absolute;
     inset: 0;
+    container-type: size;
   }
 
   .cr-party-slots {
@@ -888,12 +901,17 @@
     transform: translateX(calc(-50% + var(--cr-tag-hero-dx, 0) * 1px + var(--cr-beside)));
   }
 
-  /* Slot 2 with a partner standing in the picture: a tag in the row under his pedestal, with the party menu on it. */
-  .cr-gym.has-partner .cr-party-slot2 {
+  /* Slot 2 is anchored at the window's top, in its middle, in every state, and only its transform says where it stands, so the class
+     that changes with the camera (no-ghost, no-room) or the party (has-partner) moves a transform and never a box (D102). */
+  .cr-party-gym .cr-party-slot2 {
     position: absolute;
     left: 50%;
-    bottom: var(--cr-row-bottom);
-    transform: translateX(calc(-50% + var(--cr-tag-partner-dx, 0) * 1px));
+    top: 0;
+  }
+
+  /* With a partner standing in the picture: a tag in the row under his pedestal, with the party menu on it. */
+  .cr-gym.has-partner .cr-party-gym .cr-party-slot2 {
+    transform: translate(calc(-50% + var(--cr-tag-partner-dx, 0) * 1px), var(--cr-tag-row-y));
   }
 
   /* The party menu (the three dots) stands on the partner's tag, at its right end, so it takes no width beside it: the tag may stand
@@ -907,10 +925,7 @@
 
   /* Slot 2 with nobody there: the invite tag floats over the empty pedestal beside the hero (the stage puts it at the pedestal's
      middle, and says nothing until the pedestal is in the picture, so the tag waits above the window). */
-  .cr-gym:not(.has-partner) .cr-party-slot2 {
-    position: absolute;
-    left: 50%;
-    top: 0;
+  .cr-gym:not(.has-partner) .cr-party-gym .cr-party-slot2 {
     transform: translate(calc(-50% + var(--cr-tag-ghost-dx, 0) * 1px), calc(var(--cr-tag-ghost-y, 0) * 1px - 100%));
   }
 
@@ -920,14 +935,12 @@
 
   /* No room for a pedestal beside him (a narrow free width): the tag stands in the plate's row, at the side of the plate where the
      free width has room for it (the page works that out: --cr-tag-slot2-dx), or is not shown where it has room at neither. */
-  .cr-gym.no-ghost:not(.has-partner) .cr-party-slot2 {
-    top: auto;
-    bottom: var(--cr-row-bottom);
-    transform: translateX(calc(-50% + var(--cr-tag-slot2-dx, 0) * 1px));
+  .cr-gym.no-ghost:not(.has-partner) .cr-party-gym .cr-party-slot2 {
+    transform: translate(calc(-50% + var(--cr-tag-slot2-dx, 0) * 1px), var(--cr-tag-row-y));
   }
 
   /* Hidden, not removed: its box is what the page measures the tag's width by. A hidden control is out of the Tab order too. */
-  .cr-gym.no-room:not(.has-partner) .cr-party-slot2 {
+  .cr-gym.no-room:not(.has-partner) .cr-party-gym .cr-party-slot2 {
     visibility: hidden;
     pointer-events: none;
   }

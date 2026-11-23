@@ -136,11 +136,10 @@ describe('the empty pedestal and the sign (Lobby v2 V3, D95 and D99)', () => {
     room.dispose();
   });
 
-  test('it stands to the hero\'s right and behind him, smaller than his platform, and its tag floats a hand over the roof', () => {
+  test('it stands to the hero\'s right and behind him, smaller than his platform', () => {
     assert.ok(GHOST.x > 0.6 && GHOST.x < 1.2, 'beside him');
     assert.ok(GHOST.z < -0.5, 'behind his line, so it is a slot and not a second hero');
     assert.ok(GHOST.radius < PLATFORM.pair && GHOST.radius > 0.25);
-    assert.ok(GHOST.tagHeight > 0 && GHOST.tagHeight < 0.3);
   });
 
   test('the neon sign stands right of the middle on a wide window and beyond a tall window\'s edge, so half of it is never cut by it', () => {

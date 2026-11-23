@@ -32,7 +32,7 @@ export const SIGN_X = Object.freeze({ wide: 1.8, tall: 3.6 });
  * line (negative z is away from the camera), and its radius. It is dimmer than a lit platform (nobody stands on it), smaller and
  * further back, so it reads as a slot and not as a second hero; the page lays the "+ Invite" tag over it.
  */
-export const GHOST = Object.freeze({ x: 0.8, z: -1.1, radius: 0.32, tagHeight: 0.1, glow: 0.3 });
+export const GHOST = Object.freeze({ x: 0.8, z: -1.1, radius: 0.32, glow: 0.3 });
 
 const COLOR = {
   concrete: '#293050', parapet: '#141830', metal: '#1a1f3c', trim: '#a8232b', rimLight: '#6fe8ff',

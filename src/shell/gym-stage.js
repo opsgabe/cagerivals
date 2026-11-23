@@ -40,6 +40,7 @@ const PARTNER_TURN = (15 * Math.PI) / 180;
 const PLATFORM_MIN = 0.4; // the smallest platform under one fighter, in metres: smaller than his feet would look like a plate
 const PLATFORM_MIN_PAIR = 0.35; // and under each of two
 const SWAY_PX = 30; // how far the drift of the camera (six degrees of yaw) moves the empty pedestal across the picture, at most
+const TAG_GAP = 10; // pixels between the foot of the invite tag and the top of the empty pedestal it stands over
 const PARTY_WIDTH = 0.8; // metres a fighter takes across with his guard up, added to the space between the two
 
 /**
@@ -430,7 +431,7 @@ export function createGymStage({
   // The empty pedestal is shown only where the page lays tags over the picture, the party has a slot to fill, no partner stands in
   // the picture, the pose shows the whole fighter and the pedestal fits: whole in the free width, clear of the hero's own. Made the
   // first time it is wanted. The report is the pixels, from the middle of the window, of each pedestal's middle (`hero`, `partner`),
-  // and of the empty pedestal's tag (`ghost`: dx across and y down from the top, where the tag's foot stands, a hand over the roof), with the
+  // and of the empty pedestal's tag (`ghost`: dx across and y down from the top, where the tag's foot stands, TAG_GAP over the pedestal's far rim), with the
   // free width (`free`, in pixels from the left edge) so the page can find a place for the tag when there is no pedestal to put it over.
   const spot = new THREE.Vector3();
   const projectX = (x, y, z) => {
@@ -460,8 +461,9 @@ export function createGymStage({
         const fits = box !== null && box.left - SWAY_PX >= free.left + 12 && box.right + SWAY_PX <= free.right - 12;
         current.ghost.visible = fits;
         if (fits) {
-          const at = projectX(GHOST.x, GHOST.tagHeight, GHOST.z);
-          ghost = { dx: at.x - width / 2, y: at.y };
+          // Centred over the pedestal, its foot a hand (TAG_GAP) over the pedestal's farthest rim, so the tag and the pedestal read as one slot.
+          const at = projectX(GHOST.x, 0, GHOST.z);
+          ghost = { dx: at.x - width / 2, y: box.top - TAG_GAP };
         }
       }
     }
