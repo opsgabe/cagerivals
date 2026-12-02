@@ -21,6 +21,9 @@ export async function loadIceServers(url = '/api/ice', fetchImpl = fetch) {
 }
 
 const POLL_MS = 350, CONNECT_TIMEOUT_MS = 30000;
+// A slow uplink queues snapshots in the channel and every queued one adds delay: past about 3 snapshots (3.4 KB each) the newest
+// replaces the backlog, so the link carries what it can and the delay stays bounded. 'evt' is reliable and is never dropped.
+export const SNAP_BACKLOG_BYTES = 12000;
 
 export function createPeerTransport({ signalUrl, room, role, iceServers = [], fetchImpl = fetch, RTC = globalThis.RTCPeerConnection, timeoutMs = CONNECT_TIMEOUT_MS }) {
   if (!RTC) throw new Error('This browser has no WebRTC');
@@ -97,6 +100,7 @@ export function createPeerTransport({ signalUrl, room, role, iceServers = [], fe
     send(kind, msg) {
       const ch = chans[kind];
       if (!ch || ch.readyState !== 'open') return false;
+      if (kind === 'snap' && ch.bufferedAmount > SNAP_BACKLOG_BYTES) return false;
       ch.send(JSON.stringify(msg)); return true;
     },
     onMessage(fn) { handlers.add(fn); return () => handlers.delete(fn); },

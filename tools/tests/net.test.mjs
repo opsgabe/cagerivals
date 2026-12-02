@@ -120,3 +120,22 @@ test('quick play client: asks until paired, gives up when nobody answers, stops 
   const s = make([]).quick(5); s.cancel();
   assert.equal(await s.found, null);
 });
+
+test('transport: a snapshot is dropped while the channel has a backlog, events are not', async () => {
+  const { createPeerTransport, SNAP_BACKLOG_BYTES } = await import('../../src/gameplay/net-transport.js');
+  const sent = [], channels = {};
+  class FakeRTC {
+    createDataChannel(label) { return channels[label] = { label, readyState: 'open', bufferedAmount: 0, send: (m) => sent.push([label, m]) }; }
+    createOffer() { return new Promise(() => {}); }
+    close() {}
+  }
+  const t = createPeerTransport({ signalUrl: '/x', room: 'ABC346', role: 'host', RTC: FakeRTC, fetchImpl: () => new Promise(() => {}), timeoutMs: 100000 });
+  assert.equal(t.send('snap', { n: 1 }), true);
+  channels.snap.bufferedAmount = SNAP_BACKLOG_BYTES + 1;
+  assert.equal(t.send('snap', { n: 2 }), false);
+  assert.equal(t.send('evt', { t: 'k' }), true);
+  channels.snap.bufferedAmount = 0;
+  assert.equal(t.send('snap', { n: 3 }), true);
+  assert.deepEqual(sent.map(([l]) => l), ['snap', 'evt', 'snap']);
+  t.close();
+});
