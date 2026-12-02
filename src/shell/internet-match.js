@@ -16,7 +16,7 @@
 import { createPeerTransport, loadIceServers } from '../gameplay/net-transport.js';
 
 const ALPHABET = 'ABCDEFGHJKMNPRTUVWXY346789'; // ROOM_CODE_ALPHABET in src/services/config.js
-const POLL_MS = 1000, CONNECT_MS = 30000;
+const POLL_MS = 1000, JOIN_MS = 30000, HOST_WAIT_MS = 300000; // a host waits for a friend to type the code; a guest only for the link
 
 const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => ALPHABET[b % ALPHABET.length]).join('');
 
@@ -24,7 +24,7 @@ export function createInternetMatch({
   flow, hud, pauseMenu, resultPanel, getChoice, exit,
   matchUrl = '/api/match', signalUrl = '/api/signal', fetchImpl = (...a) => fetch(...a),
 }) {
-  let net = null, mine = null, role = null, names = ['You', 'Opponent'], ended = false;
+  let net = null, pending = null, mine = null, role = null, names = ['You', 'Opponent'], ended = false;
 
   const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join('');
 
@@ -56,10 +56,22 @@ export function createInternetMatch({
   // Connects, swaps fighters, and starts the fight. Resolves false if it could not start (the page is back at the Gym).
   async function play({ room, role: myRole, name = 'You' }) {
     role = myRole; ended = false; mine = getChoice();
+    const attempt = {};
+    pending = attempt;
     try {
       const iceServers = await loadIceServers();
-      net = await createPeerTransport({ signalUrl, room, role, iceServers, timeoutMs: CONNECT_MS }).ready;
-    } catch (e) { net = null; exit('gym', 'Could not connect to the other player. Check the code and try again.'); return false; }
+      if (pending !== attempt) return false; // left while the relay list loaded
+      attempt.transport = createPeerTransport({ signalUrl, room, role, iceServers, timeoutMs: role === 'host' ? HOST_WAIT_MS : JOIN_MS });
+      net = await attempt.transport.ready;
+    } catch (e) {
+      net = null;
+      if (pending !== attempt) return false; // the player backed out: nothing to report
+      pending = null;
+      exit('gym', role === 'host' ? 'Nobody joined with your code in time. Host again and send the new code.' : 'Could not connect to the other player. Check the code, make sure they are still waiting, and try again.');
+      return false;
+    }
+    if (pending !== attempt) { close(); return false; }
+    pending = null;
     const theirs = once('evt', (m) => m.t === 'pick', 15000);
     net.send('evt', { t: 'pick', choice: mine, name });
     let them;
@@ -117,6 +129,6 @@ export function createInternetMatch({
     get active() { return Boolean(net); },
     get names() { return names; }, // [red corner (the host), blue corner (the guest)]
     // Leaving the match (Leave, Main menu): the other player sees the link drop.
-    leave() { ended = true; close(); hud.setFighterNames(null); pauseMenu.setMode('offline'); },
+    leave() { ended = true; const p = pending; pending = null; try { p?.transport?.close(); } catch { /* not open yet */ } close(); hud.setFighterNames(null); pauseMenu.setMode('offline'); },
   };
 }

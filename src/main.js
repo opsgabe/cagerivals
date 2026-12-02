@@ -837,7 +837,7 @@ async function joinRoom(code) {
 
 onlineHub.onCreate(createRoom);
 onlineHub.onJoin(joinRoom);
-onlineHub.onBack(() => showLanding('gym'));
+onlineHub.onBack(() => { internetMatch.leave(); onlineHub.setInternetLine(''); showLanding('gym'); });
 
 // Every lobby command: busy while it runs, the service's words when it fails.
 async function lobbyCommand(busy, run) {
