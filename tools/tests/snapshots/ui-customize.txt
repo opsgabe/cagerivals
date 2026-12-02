@@ -1,0 +1,1059 @@
+##### hidden
+focus: none
+<div>
+  <div class="cr-cust" hidden>
+    <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+      <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="0" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Body"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Skin"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Shorts"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Gloves"</span>
+      </button>
+    </div>
+    <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-body" data-category="body" role="tabpanel">
+      <h2 class="cr-cust-title" id="cr-cust-#-title">"Body"</h2>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-body">
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+            <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+              <option value="Character_Male_34">"Male 34"</option>
+              <option value="Character_Male_45">"Male 45"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+            <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+              <option value="1.80">"Average"</option>
+              <option value="1.90">"Tall"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+            <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+              <option value="Lightweight">"Lightweight"</option>
+              <option value="Middleweight">"Middleweight"</option>
+              <option value="Heavyweight">"Heavyweight"</option>
+            </select>
+          </div>
+          <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+            <summary class="cr-body-summary">
+              <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+                <span class="cr-body-title">"Body"</span>
+                <span class="cr-body-dot">" · "</span>
+                <span class="cr-body-state">"Stock"</span>
+              </span>
+            </summary>
+            <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+            </div>
+            <div class="cr-body-sliders">
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                  <span class="cr-body-name">"Build"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                  <span class="cr-body-name">"Arms"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                  <span class="cr-body-name">"Neck"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="cr-cust-grid" hidden role="group"></div>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### body
+focus: none
+<div>
+  <div class="cr-cust">
+    <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+      <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="0" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Body"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Skin"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Shorts"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Gloves"</span>
+      </button>
+    </div>
+    <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-body" data-category="body" role="tabpanel">
+      <h2 class="cr-cust-title" id="cr-cust-#-title">"Body"</h2>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-body">
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+            <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+              <option value="Character_Male_34">"Male 34"</option>
+              <option value="Character_Male_45">"Male 45"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+            <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+              <option value="1.80">"Average"</option>
+              <option value="1.90">"Tall"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+            <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+              <option value="Lightweight">"Lightweight"</option>
+              <option value="Middleweight">"Middleweight"</option>
+              <option value="Heavyweight">"Heavyweight"</option>
+            </select>
+          </div>
+          <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+            <summary class="cr-body-summary">
+              <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+                <span class="cr-body-title">"Body"</span>
+                <span class="cr-body-dot">" · "</span>
+                <span class="cr-body-state">"Stock"</span>
+              </span>
+            </summary>
+            <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+            </div>
+            <div class="cr-body-sliders">
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                  <span class="cr-body-name">"Build"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                  <span class="cr-body-name">"Arms"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                  <span class="cr-body-name">"Neck"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="cr-cust-grid" hidden role="group"></div>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### skin
+focus: none
+<div>
+  <div class="cr-cust">
+    <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Body"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="0" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Skin"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Shorts"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Gloves"</span>
+      </button>
+    </div>
+    <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-skin" data-category="skin" role="tabpanel">
+      <h2 class="cr-cust-title" id="cr-cust-#-title">"Skin"</h2>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-body" hidden>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+            <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+              <option value="Character_Male_34">"Male 34"</option>
+              <option value="Character_Male_45">"Male 45"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+            <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+              <option value="1.80">"Average"</option>
+              <option value="1.90">"Tall"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+            <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+              <option value="Lightweight">"Lightweight"</option>
+              <option value="Middleweight">"Middleweight"</option>
+              <option value="Heavyweight">"Heavyweight"</option>
+            </select>
+          </div>
+          <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+            <summary class="cr-body-summary">
+              <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+                <span class="cr-body-title">"Body"</span>
+                <span class="cr-body-dot">" · "</span>
+                <span class="cr-body-state">"Stock"</span>
+              </span>
+            </summary>
+            <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+            </div>
+            <div class="cr-body-sliders">
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                  <span class="cr-body-name">"Build"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                  <span class="cr-body-name">"Arms"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                  <span class="cr-body-name">"Neck"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="cr-cust-grid" role="group">
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="skin-light" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#f1d2bb"></span>
+            <span class="cr-cust-card-name">"Light"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="skin-tan" data-state="equipped" tabindex="0" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d6a173"></span>
+            <span class="cr-cust-card-name">"Tan"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Equipped"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="skin-olive" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#b08355"></span>
+            <span class="cr-cust-card-name">"Olive"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="skin-brown" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#7d5236"></span>
+            <span class="cr-cust-card-name">"Brown"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="skin-dark" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#4a2f22"></span>
+            <span class="cr-cust-card-name">"Dark"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### shorts
+focus: none
+<div>
+  <div class="cr-cust">
+    <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Body"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Skin"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="0" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Shorts"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Gloves"</span>
+      </button>
+    </div>
+    <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-shorts" data-category="shorts" role="tabpanel">
+      <h2 class="cr-cust-title" id="cr-cust-#-title">"Shorts"</h2>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-body" hidden>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+            <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+              <option value="Character_Male_34">"Male 34"</option>
+              <option value="Character_Male_45">"Male 45"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+            <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+              <option value="1.80">"Average"</option>
+              <option value="1.90">"Tall"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+            <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+              <option value="Lightweight">"Lightweight"</option>
+              <option value="Middleweight">"Middleweight"</option>
+              <option value="Heavyweight">"Heavyweight"</option>
+            </select>
+          </div>
+          <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+            <summary class="cr-body-summary">
+              <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+                <span class="cr-body-title">"Body"</span>
+                <span class="cr-body-dot">" · "</span>
+                <span class="cr-body-state">"Stock"</span>
+              </span>
+            </summary>
+            <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+            </div>
+            <div class="cr-body-sliders">
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                  <span class="cr-body-name">"Build"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                  <span class="cr-body-name">"Arms"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                  <span class="cr-body-name">"Neck"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="cr-cust-grid" role="group">
+          <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="shorts-red" data-state="equipped" tabindex="0" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+            <span class="cr-cust-card-name">"Red"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Equipped"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-blue" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+            <span class="cr-cust-card-name">"Blue"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+            <span class="cr-cust-card-name">"Black"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+            <span class="cr-cust-card-name">"White"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### gloves
+focus: none
+<div>
+  <div class="cr-cust">
+    <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Body"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Skin"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="-1" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Shorts"</span>
+      </button>
+      <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="0" type="button">
+        <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+        <span class="cr-cust-cat-label">"Gloves"</span>
+      </button>
+    </div>
+    <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-gloves" data-category="gloves" role="tabpanel">
+      <h2 class="cr-cust-title" id="cr-cust-#-title">"Gloves"</h2>
+      <div class="cr-cust-scroll">
+        <div class="cr-cust-body" hidden>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+            <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+              <option value="Character_Male_34">"Male 34"</option>
+              <option value="Character_Male_45">"Male 45"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+            <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+              <option value="1.80">"Average"</option>
+              <option value="1.90">"Tall"</option>
+            </select>
+          </div>
+          <div class="cr-field">
+            <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+            <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+              <option value="Lightweight">"Lightweight"</option>
+              <option value="Middleweight">"Middleweight"</option>
+              <option value="Heavyweight">"Heavyweight"</option>
+            </select>
+          </div>
+          <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+            <summary class="cr-body-summary">
+              <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+                <span class="cr-body-title">"Body"</span>
+                <span class="cr-body-dot">" · "</span>
+                <span class="cr-body-state">"Stock"</span>
+              </span>
+            </summary>
+            <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+              <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+            </div>
+            <div class="cr-body-sliders">
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                  <span class="cr-body-name">"Build"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                  <span class="cr-body-name">"Arms"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+              </div>
+              <div class="cr-field cr-body-field">
+                <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                  <span class="cr-body-name">"Neck"</span>
+                  <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+                </label>
+                <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="cr-cust-grid" role="group">
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="gloves-red" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+            <span class="cr-cust-card-name">"Red"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="gloves-blue" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+            <span class="cr-cust-card-name">"Blue"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="gloves-black" data-state="equipped" tabindex="0" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+            <span class="cr-cust-card-name">"Black"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Equipped"</span>
+            </span>
+          </button>
+          <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="gloves-white" data-state="owned" tabindex="-1" type="button">
+            <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+            <span class="cr-cust-card-name">"White"</span>
+            <span class="cr-cust-card-state">
+              <span class="cr-cust-card-mark" aria-hidden="true"></span>
+              <span class="cr-cust-card-word">"Owned"</span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="cr-cust-line" hidden>
+        <p class="cr-cust-line-text" role="alert"></p>
+        <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+##### loading
+focus: none
+<div class="cr-cust">
+  <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Body"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Skin"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="0" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Shorts"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Gloves"</span>
+    </button>
+  </div>
+  <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-shorts" data-category="shorts" role="tabpanel">
+    <h2 class="cr-cust-title" id="cr-cust-#-title">"Shorts"</h2>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-body" hidden>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+          <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+            <option value="Character_Male_34">"Male 34"</option>
+            <option value="Character_Male_45">"Male 45"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+          <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+            <option value="1.80">"Average"</option>
+            <option value="1.90">"Tall"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+          <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+            <option value="Lightweight">"Lightweight"</option>
+            <option value="Middleweight">"Middleweight"</option>
+            <option value="Heavyweight">"Heavyweight"</option>
+          </select>
+        </div>
+        <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+          <summary class="cr-body-summary">
+            <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+              <span class="cr-body-title">"Body"</span>
+              <span class="cr-body-dot">" · "</span>
+              <span class="cr-body-state">"Stock"</span>
+            </span>
+          </summary>
+          <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+          </div>
+          <div class="cr-body-sliders">
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                <span class="cr-body-name">"Build"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                <span class="cr-body-name">"Arms"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                <span class="cr-body-name">"Neck"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="cr-cust-grid" aria-busy="true" role="group">
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+        <div class="cr-cust-card is-skeleton" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="cr-cust-line" hidden>
+      <p class="cr-cust-line-text" role="alert"></p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### catalog failed
+focus: none
+<div class="cr-cust">
+  <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Body"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Skin"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="0" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Shorts"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Gloves"</span>
+    </button>
+  </div>
+  <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-shorts" data-category="shorts" role="tabpanel">
+    <h2 class="cr-cust-title" id="cr-cust-#-title">"Shorts"</h2>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-body" hidden>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+          <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+            <option value="Character_Male_34">"Male 34"</option>
+            <option value="Character_Male_45">"Male 45"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+          <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+            <option value="1.80">"Average"</option>
+            <option value="1.90">"Tall"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+          <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+            <option value="Lightweight">"Lightweight"</option>
+            <option value="Middleweight">"Middleweight"</option>
+            <option value="Heavyweight">"Heavyweight"</option>
+          </select>
+        </div>
+        <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+          <summary class="cr-body-summary">
+            <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+              <span class="cr-body-title">"Body"</span>
+              <span class="cr-body-dot">" · "</span>
+              <span class="cr-body-state">"Stock"</span>
+            </span>
+          </summary>
+          <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+          </div>
+          <div class="cr-body-sliders">
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                <span class="cr-body-name">"Build"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                <span class="cr-body-name">"Arms"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                <span class="cr-body-name">"Neck"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="cr-cust-grid" role="group"></div>
+    </div>
+    <div class="cr-cust-line">
+      <p class="cr-cust-line-text" role="alert">"The service did not answer. Check your connection and try again."</p>
+      <button class="cr-btn cr-cust-retry" type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### previewing
+focus: none
+<div class="cr-cust-grid" role="group">
+  <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="shorts-red" data-state="equipped" tabindex="0" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+    <span class="cr-cust-card-name">"Red"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Equipped"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card is-previewing" aria-pressed="false" data-item="shorts-blue" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+    <span class="cr-cust-card-name">"Blue"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Previewing"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+    <span class="cr-cust-card-name">"Black"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+    <span class="cr-cust-card-name">"White"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+</div>
+
+##### equip in flight
+focus: none
+<div class="cr-cust-grid" role="group">
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-red" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+    <span class="cr-cust-card-name">"Red"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-busy="true" aria-pressed="true" data-item="shorts-blue" data-state="equipped" tabindex="0" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+    <span class="cr-cust-card-name">"Blue"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Equipped"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+    <span class="cr-cust-card-name">"Black"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+    <span class="cr-cust-card-name">"White"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+</div>
+
+##### equip failed
+focus: none
+<div class="cr-cust">
+  <div class="cr-cust-cats" aria-label="Customize" role="tablist">
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="body" id="cr-cust-#-cat-body" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Body"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="skin" id="cr-cust-#-cat-skin" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Skin"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat is-on" aria-selected="true" data-category="shorts" id="cr-cust-#-cat-shorts" role="tab" tabindex="0" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Shorts"</span>
+    </button>
+    <button class="cr-btn cr-cust-cat" aria-selected="false" data-category="gloves" id="cr-cust-#-cat-gloves" role="tab" tabindex="-1" type="button">
+      <span class="cr-cust-cat-marker" aria-hidden="true">">"</span>
+      <span class="cr-cust-cat-label">"Gloves"</span>
+    </button>
+  </div>
+  <section class="cr-cust-panel" aria-labelledby="cr-cust-#-cat-shorts" data-category="shorts" role="tabpanel">
+    <h2 class="cr-cust-title" id="cr-cust-#-title">"Shorts"</h2>
+    <div class="cr-cust-scroll">
+      <div class="cr-cust-body" hidden>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-model">"Fighter"</label>
+          <select class="cr-field-select" .value="Character_Male_34" id="cr-cust-#-model" name="model">
+            <option value="Character_Male_34">"Male 34"</option>
+            <option value="Character_Male_45">"Male 45"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-height">"Height"</label>
+          <select class="cr-field-select" .value="1.80" id="cr-cust-#-height" name="height">
+            <option value="1.80">"Average"</option>
+            <option value="1.90">"Tall"</option>
+          </select>
+        </div>
+        <div class="cr-field">
+          <label class="cr-field-label" for="cr-cust-#-weight">"Weight class"</label>
+          <select class="cr-field-select" .value="Lightweight" id="cr-cust-#-weight" name="weight">
+            <option value="Lightweight">"Lightweight"</option>
+            <option value="Middleweight">"Middleweight"</option>
+            <option value="Heavyweight">"Heavyweight"</option>
+          </select>
+        </div>
+        <details class="cr-body" aria-labelledby="cr-cust-#-shape-summary">
+          <summary class="cr-body-summary">
+            <span class="cr-body-summary-text" id="cr-cust-#-shape-summary">
+              <span class="cr-body-title">"Body"</span>
+              <span class="cr-body-dot">" · "</span>
+              <span class="cr-body-state">"Stock"</span>
+            </span>
+          </summary>
+          <div class="cr-body-presets" aria-label="Your corner body presets" role="group">
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Lean"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Athletic"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Stocky"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-preset" aria-pressed="false" type="button">"Heavy"</button>
+            <button class="cr-btn cr-btn-quiet cr-body-reset" type="button">"Reset"</button>
+          </div>
+          <div class="cr-body-sliders">
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-build">
+                <span class="cr-body-name">"Build"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-build">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-build" max="10" min="-10" name="cr-cust-#-shape-build" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-arms">
+                <span class="cr-body-name">"Arms"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-arms">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-arms" max="10" min="-10" name="cr-cust-#-shape-arms" step="1" type="range"></input>
+            </div>
+            <div class="cr-field cr-body-field">
+              <label class="cr-field-label cr-body-label" for="cr-cust-#-shape-neck">
+                <span class="cr-body-name">"Neck"</span>
+                <output class="cr-body-value" aria-hidden="true" data-zero for="cr-cust-#-shape-neck">"0"</output>
+              </label>
+              <input class="cr-range" .value="0" aria-valuetext="stock" id="cr-cust-#-shape-neck" max="10" min="-10" name="cr-cust-#-shape-neck" step="1" type="range"></input>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="cr-cust-grid" role="group">
+        <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="shorts-red" data-state="equipped" tabindex="0" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+          <span class="cr-cust-card-name">"Red"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Equipped"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-blue" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+          <span class="cr-cust-card-name">"Blue"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+          <span class="cr-cust-card-name">"Black"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+        <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+          <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+          <span class="cr-cust-card-name">"White"</span>
+          <span class="cr-cust-card-state">
+            <span class="cr-cust-card-mark" aria-hidden="true"></span>
+            <span class="cr-cust-card-word">"Owned"</span>
+          </span>
+        </button>
+      </div>
+    </div>
+    <div class="cr-cust-line">
+      <p class="cr-cust-line-text" role="alert">"This browser does not allow saving, so this could not be kept."</p>
+      <button class="cr-btn cr-cust-retry" hidden type="button">"Try again"</button>
+    </div>
+  </section>
+</div>
+
+##### shorts with a wallet
+focus: none
+<div class="cr-cust-grid" role="group">
+  <button class="cr-btn cr-cust-card" aria-pressed="true" data-item="shorts-red" data-state="equipped" tabindex="0" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#c0182b"></span>
+    <span class="cr-cust-card-name">"Red"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Equipped"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-blue" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1d4fd6"></span>
+    <span class="cr-cust-card-name">"Blue"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-black" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1a1a1a"></span>
+    <span class="cr-cust-card-name">"Black"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-white" data-state="owned" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#e8e8e8"></span>
+    <span class="cr-cust-card-name">"White"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Owned"</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-gold" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#d4a017"></span>
+    <span class="cr-cust-card-name">"Gold"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-green" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#1f8a3a"></span>
+    <span class="cr-cust-card-name">"Green"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+  <button class="cr-btn cr-cust-card" aria-pressed="false" data-item="shorts-purple" data-state="locked" tabindex="-1" type="button">
+    <span class="cr-cust-swatch" aria-hidden="true" style="background-color:#6b2fb3"></span>
+    <span class="cr-cust-card-name">"Purple"</span>
+    <span class="cr-cust-card-state">
+      <span class="cr-cust-card-mark" aria-hidden="true"></span>
+      <span class="cr-cust-card-word">"Costs 300 Cage Cash."</span>
+    </span>
+  </button>
+</div>

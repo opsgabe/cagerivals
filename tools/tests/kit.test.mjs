@@ -343,3 +343,52 @@ describe('applyTextSize', () => {
     }
   });
 });
+
+describe('buttonsIn and closestWithClass', () => {
+  test('buttonsIn lists every button under a node in tree order, the node itself when it is one', () => {
+    const outer = kit.el('div');
+    const a = kit.button('one', 'A');
+    const inner = kit.el('div');
+    const b = kit.button('two', 'B');
+    const text = kit.el('span', '', 'not a button');
+    inner.append(b, text);
+    outer.append(a, inner);
+    assert.deepEqual(kit.buttonsIn(outer), [a, b]);
+    assert.deepEqual(kit.buttonsIn(a), [a]);
+    assert.deepEqual(kit.buttonsIn(kit.el('div')), []);
+  });
+
+  test('closestWithClass finds the nearest ancestor, the node first, and null when there is none', () => {
+    const outer = kit.el('div', 'row');
+    const middle = kit.el('div', 'row inner');
+    const leaf = kit.el('span', 'leaf');
+    middle.append(leaf);
+    outer.append(middle);
+    assert.equal(kit.closestWithClass(leaf, 'row'), middle);
+    assert.equal(kit.closestWithClass(leaf, 'leaf'), leaf);
+    assert.equal(kit.closestWithClass(leaf, 'nothing'), null);
+    assert.equal(kit.closestWithClass(null, 'row'), null);
+  });
+});
+
+describe('formatCash and cashWords', () => {
+  test('thousands are separated by commas, small amounts are left alone', () => {
+    assert.equal(kit.formatCash(0), '0');
+    assert.equal(kit.formatCash(40), '40');
+    assert.equal(kit.formatCash(999), '999');
+    assert.equal(kit.formatCash(1000), '1,000');
+    assert.equal(kit.formatCash(1250), '1,250');
+    assert.equal(kit.formatCash(12345678), '12,345,678');
+  });
+
+  test('anything that is not a whole number of at least 0 is no figure at all', () => {
+    for (const bad of [-1, 1.5, NaN, Infinity, '100', null, undefined, {}, []]) assert.equal(kit.formatCash(bad), '', String(bad));
+    assert.equal(kit.cashWords(undefined), '');
+  });
+
+  test('cashWords spells the currency out', () => {
+    assert.equal(kit.cashWords(300), '300 Cage Cash');
+    assert.equal(kit.cashWords(1250), '1,250 Cage Cash');
+    assert.equal(kit.cashWords(0), '0 Cage Cash');
+  });
+});

@@ -280,7 +280,7 @@ export function serializeTree(node, indent = '') {
     for (const child of node.children) out += serializeTree(child, `${indent}  `);
     out += `${indent}</${node.tagName}>\n`;
   }
-  return indent === '' ? out.replace(/\b(cr-(?:gym|online|lobby|name))-\d+/g, '$1-#') : out;
+  return indent === '' ? out.replace(/\b(cr-(?:gym|online|lobby|name|cust|shop|buy))-\d+/g, '$1-#') : out;
 }
 
 // Where focus is, as a short line a snapshot can hold.

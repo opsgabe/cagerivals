@@ -6,32 +6,79 @@
    ones in dialogs.css. Anything over the 3D view has a backing of at least 0.88 (spec 7.7, rule 3). */
 
 :root {
-  --cr-gym-bar: 48px;
-  --cr-gym-fight-w: 280px;
-  --cr-gym-fight-h: 64px;
-  --cr-gym-gutter: max(var(--cr-space-4), env(safe-area-inset-left));
+  /* One unit scales the whole gym (Lobby v2, D90): a hundredth of the shorter of the window's height and its 16:9 width, so the
+     bar, the cards, FIGHT and the type are the same share of the screen at 1920 x 1080, 1366 x 768 and 1280 x 720. A phone held
+     sideways (u is about 3.9 px) and one held upright (about 2.2 px) are far smaller than 16:9, so every size below is a clamp
+     with a floor that keeps it usable (44 px bar and tap targets, 13 px type) and a ceiling that keeps a 4K screen sane. */
+  --u: min(1vh, 0.5625vw);
+  --cr-gym-bar: clamp(44px, calc(6 * var(--u)), 80px);
+  /* A bigger Text size makes the boxes that hold words wider as well, by 60 percent of the growth of the type (1.12 at Large, 1.24 at
+     Larger), where there is the room for it (1100 px and up): the names stay whole. 1 below that, where the compact card's floors rule. */
+  --cr-gym-grow: 1;
+  /* The cards at the left (mode and FIGHT, Spotlight) and the column at the right: about a fifth of a 16:9 screen each. */
+  --cr-gym-card-w: calc(clamp(220px, calc(36 * var(--u)), 520px) * var(--cr-gym-grow));
+  --cr-gym-col-w: calc(clamp(300px, calc(34 * var(--u)), 480px) * var(--cr-gym-grow));
+  --cr-gym-fight-h: clamp(52px, calc(8.6 * var(--u)), 108px);
+  --cr-gym-row-h: clamp(44px, calc(6.2 * var(--u)), 84px);
+  /* How many modes the card lists, for the boot skeleton, which does not know the service: the fake has Quick Match, so three (Quick Match,
+     Practice, Private); a service without it lists two and the skeleton is one row too tall for the moment before the page takes over. */
+  --cr-gym-rows: 3;
+  --cr-gym-gutter: max(clamp(12px, calc(1.7 * var(--u)), 32px), env(safe-area-inset-left));
+  --cr-gym-gap: clamp(8px, calc(1.1 * var(--u)), 20px);
+  /* Where the left cards end: what lies right of them is the free middle (the picture's, and a panel's). */
+  --cr-gym-left: calc(var(--cr-gym-gutter) + var(--cr-gym-card-w));
+  /* Type, in the three sizes of the gym's chrome and the one of FIGHT; all follow the Text size setting. */
+  --cr-gym-fs-s: calc(clamp(13px, calc(1.45 * var(--u)), 22px) * var(--cr-text-scale, 1));
+  --cr-gym-fs-m: calc(clamp(15px, calc(1.75 * var(--u)), 26px) * var(--cr-text-scale, 1));
+  --cr-gym-fs-l: calc(clamp(18px, calc(2.2 * var(--u)), 34px) * var(--cr-text-scale, 1));
+  --cr-gym-fs-xl: calc(clamp(24px, calc(4.2 * var(--u)), 60px) * var(--cr-text-scale, 1));
   --cr-gym-backing: rgba(var(--cr-shade-rgb), 0.88);
-  --cr-gym-backdrop: #0f1013;
+  /* The top bar lies over the picture, so it is a scrim of the surface colour (Lobby v2, D63), at least 0.88 like every backing. */
+  --cr-surface-rgb: 17, 19, 24;
+  --cr-gym-bar-backing: rgba(var(--cr-surface-rgb), 0.88);
+  /* How far right of the middle the hero stands when no card or column holds him (4 percent of the width, from 1100 px up): the same numbers as HERO_SHIFT in
+     src/arena/gym/gym-camera.js. Only the stage uses it now: the name plate and the tags follow the hero's real place (D95). */
+  --cr-hero-shift: 0px;
+  /* The rooftop's night: the colour of the 3D scene's background (GYM_SKY.backdrop in src/arena/gym/gym-backdrop.js; a test pins
+     the two together) and the picture the boot skeleton and the veil paint until the scene is drawn: sky, the warm glow of the
+     city, the dark roof (Lobby v2, D67). */
+  --cr-gym-backdrop: #0d1335;
+  --cr-gym-backdrop-image: linear-gradient(180deg, #070a22 0%, #121a52 30%, #4a2f78 47%, #1a1740 53%, #131a42 64%, #0d1335 100%);
   /* The Settings gear: a ring with eight teeth, as a mask picture (an original drawing, nothing downloaded). */
   --cr-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='3'%3E%3Ccircle r='5.5'/%3E%3Cpath d='M0 -8V-11M0 8V11M-8 0H-11M8 0H11M5.7 5.7L7.8 7.8M-5.7 -5.7L-7.8 -7.8M5.7 -5.7L7.8 -7.8M-5.7 5.7L-7.8 7.8'/%3E%3C/g%3E%3C/svg%3E");
+  /* How tall the bottom sheet of a phone held upright is (the mode strip, FIGHT and what is between): the panels that stand on it
+     (Customize, Shop) read this instead of a number of their own (D92). Bigger type makes it taller. */
+  --cr-gym-sheet: 232px;
 }
 
-@media (min-width: 1700px) {
+:root[data-text-size="large"] {
+  --cr-gym-sheet: 240px;
+}
+
+:root[data-text-size="larger"] {
+  --cr-gym-sheet: 248px;
+}
+
+@media (min-width: 1100px) {
   :root {
-    --cr-gym-bar: 56px;
-    --cr-gym-fight-h: 72px;
+    --cr-hero-shift: 4vw;
+    --cr-gym-grow: calc(0.4 + 0.6 * var(--cr-text-scale, 1));
   }
 }
 
 @media (max-width: 900px) {
   :root {
-    --cr-gym-bar: 44px;
-    --cr-gym-fight-w: 220px;
-    --cr-gym-fight-h: 52px;
+    /* On a phone the bar is solid: the room's banner ("CAGE RIVALS", on the back wall) lies right behind it at 844 x 390 and
+       390 x 844 and would show through a scrim as a ghost word between the tabs and the wallet. */
+    --cr-gym-bar-backing: rgb(var(--cr-surface-rgb));
   }
 }
 
+/* Where the name and the party stand, which src/ui/gym.js reads to tell the stage how much room the fighter has: "below"
+   him (the default), "side" of him (a phone held sideways, gym-social.css) or in the "sheet" across the foot of a phone
+   held upright (below). */
 .cr-gym {
+  --cr-gym-strip: below;
   position: fixed;
   inset: 0;
   z-index: var(--cr-z-menu);
@@ -52,7 +99,7 @@
   display: none !important;
 }
 
-/* ---- Top bar: solid, so everything in it has its contrast ---- */
+/* ---- Top bar: a scrim of the surface colour over the picture (at least 0.88), so everything in it has its contrast ---- */
 
 .cr-gym-bar {
   position: absolute;
@@ -62,19 +109,31 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: var(--cr-space-4);
+  gap: var(--cr-gym-gap);
   height: var(--cr-gym-bar);
-  padding: 0 max(var(--cr-space-4), env(safe-area-inset-right)) 0 var(--cr-gym-gutter);
+  padding: 0 max(var(--cr-gym-gutter), env(safe-area-inset-right)) 0 var(--cr-gym-gutter);
   border-bottom: 1px solid var(--cr-line);
-  background: var(--cr-surface);
+  background: var(--cr-gym-bar-backing);
   pointer-events: auto;
+}
+
+/* A soft edge under the bar, so the scrim falls into the picture instead of ending on a line (it is a picture, no part of the box). */
+.cr-gym-bar::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: calc(var(--cr-gym-bar) * 0.35);
+  background: linear-gradient(180deg, rgba(var(--cr-surface-rgb), 0.5), rgba(var(--cr-surface-rgb), 0));
+  pointer-events: none;
 }
 
 .cr-gym-wordmark {
   flex: none;
   margin: 0;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-2);
+  font-size: calc(var(--cr-gym-fs-l) * 1.15);
   font-stretch: condensed;
   font-weight: 800;
   line-height: 1;
@@ -103,10 +162,12 @@
 .cr-gym-tab {
   flex: none;
   gap: 0;
-  padding-left: var(--cr-space-2);
-  padding-right: var(--cr-space-2);
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
   border-color: transparent;
   background: transparent;
+  font-size: var(--cr-gym-fs-m);
+  letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
@@ -138,11 +199,63 @@
   margin-left: auto;
 }
 
-/* The bar's buttons are 36 px tall inside a 44 px bar at the smallest size, 44 px elsewhere. */
+/* The bar's buttons are 36 px tall inside a 44 px bar at the smallest size, and grow with the bar, to 56 px. */
 .cr-gym-bar .cr-btn {
-  min-height: min(44px, calc(var(--cr-gym-bar) - 8px));
+  min-height: min(56px, calc(var(--cr-gym-bar) - 8px));
   padding-top: 0;
   padding-bottom: 0;
+}
+
+/* Their type grows with the screen; :where() keeps it as light as .cr-btn's own, so the smaller type of a narrow screen (below) wins. */
+:where(.cr-gym-bar) .cr-btn {
+  font-size: var(--cr-gym-fs-m);
+}
+
+/* The wallet: Cage Cash and the figure in a box of 9 figures, so a new balance never moves the bar. It is a button to the
+   Shop tab, or plain text while there is none. Below 1366 px (and where Larger text leaves no room) the short word CC
+   stands for Cage Cash; the full words are the button's name for a screen reader at every size. The figure is gold, which
+   is 9.6:1 on the bar, and a loading or failed balance is spelled ---- or ? and never shows a made-up 0. */
+.cr-gym-wallet {
+  gap: var(--cr-space-2);
+  padding-left: var(--cr-space-3);
+  padding-right: var(--cr-space-3);
+  text-transform: none;
+}
+
+/* The plain face is not a button: the same box without the border and the press. */
+p.cr-gym-wallet {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  min-height: min(56px, calc(var(--cr-gym-bar) - 8px));
+}
+
+.cr-gym-wallet-words {
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cr-gym-wallet-long {
+  display: none;
+}
+
+.cr-gym-wallet-figure {
+  width: 7ch;
+  overflow: hidden;
+  color: var(--cr-gold);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-l);
+  font-stretch: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: right;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The profile chip: the name (12 letters, cut with an ellipsis), the record in a box of 7 figures, and a menu arrow. The
@@ -162,7 +275,7 @@
   width: 12ch;
   overflow: hidden;
   font-family: var(--cr-font-text);
-  font-size: var(--cr-step-1);
+  font-size: var(--cr-gym-fs-l);
   font-stretch: normal;
   font-weight: 600;
   letter-spacing: 0;
@@ -182,7 +295,7 @@
   padding: 1px 6px;
   border-radius: var(--cr-radius);
   background: var(--cr-surface);
-  font-size: var(--cr-step--1);
+  font-size: var(--cr-gym-fs-s);
   letter-spacing: 0.08em;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -267,7 +380,7 @@
   min-width: 0;
   margin: 0 0 0 var(--cr-space-2);
   color: var(--cr-dim);
-  font-size: var(--cr-step--1);
+  font-size: var(--cr-gym-fs-s);
 }
 
 .cr-gym-status-kind {
@@ -313,8 +426,10 @@
 
 /* What shows where there is room. Each threshold is written for the three text sizes (the page says which on <html> as
    data-text-size), the normal one times 1, 1.2 and 1.4, so Larger text gives up the optional words (the Settings label,
-   the long status line, the wordmark) before it takes room from the tabs. */
-@media (min-width: 1366px) {
+   the long status line, the wordmark) before it takes room from the tabs. Since the type grows with the screen (D90) Large and
+   Larger wait one size longer than that: 2240 and 2800 px for the Settings label and the wallet's words, 2800 and 3200 for the
+   status line, and the wordmark is shown from 1792 and 2048 px (measured at 1920 x 1080 at Large: the tabs had 350 px). */
+@media (min-width: 1600px) {
   :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -325,7 +440,7 @@
   }
 }
 
-@media (min-width: 1640px) {
+@media (min-width: 2240px) {
   :root[data-text-size="large"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -336,7 +451,7 @@
   }
 }
 
-@media (min-width: 1912px) {
+@media (min-width: 2800px) {
   :root[data-text-size="larger"] .cr-gym-gear-label {
     position: static;
     width: auto;
@@ -347,39 +462,108 @@
   }
 }
 
-@media (min-width: 1500px) {
+/* The full words Cage Cash where there is room, at the same widths as the Settings label above. */
+@media (min-width: 1600px) {
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 2240px) {
+  :root[data-text-size="large"] .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root[data-text-size="large"] .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root[data-text-size="large"] .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 2800px) {
+  :root[data-text-size="larger"] .cr-gym-wallet-figure {
+    width: 9ch;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-wallet-long {
+    display: inline;
+  }
+
+  :root[data-text-size="larger"] .cr-gym-wallet-short {
+    display: none;
+  }
+}
+
+@media (min-width: 2000px) {
   :root:not([data-text-size="large"]):not([data-text-size="larger"]) .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 1800px) {
+@media (min-width: 2800px) {
   :root[data-text-size="large"] .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (min-width: 2100px) {
+@media (min-width: 3200px) {
   :root[data-text-size="larger"] .cr-gym-status-text {
     display: inline;
   }
 }
 
-@media (max-width: 999px) {
+@media (max-width: 1279px) {
   .cr-gym-wordmark {
     display: none;
   }
 }
 
-@media (max-width: 1199px) {
+@media (max-width: 1791px) {
   :root[data-text-size="large"] .cr-gym-wordmark {
     display: none;
   }
 }
 
-@media (max-width: 1399px) {
+@media (max-width: 2047px) {
   :root[data-text-size="larger"] .cr-gym-wordmark {
     display: none;
+  }
+}
+
+/* Below 1500 the profile chip gives up a little of its box (10 letters of the name, 7 figures of the record) so the tab
+   strip keeps its room. */
+@media (max-width: 1499px) {
+  .cr-gym-profile-name {
+    width: 10ch;
+  }
+
+  .cr-gym-profile-record {
+    width: 7ch;
+  }
+}
+
+/* Up to 1099 px (a tablet, a phone held sideways) the tabs are set smaller and closer, so four of them and the right cluster
+   share one row from 844 up (five scroll inside the strip, which 2.2 allows). */
+@media (max-width: 1099px) {
+  .cr-gym-tab {
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: var(--cr-step--1);
+  }
+
+  .cr-gym-tab-mark {
+    padding: 0 1px;
   }
 }
 
@@ -387,33 +571,49 @@
    normal text size. Without a strip (today) the bar has room for the whole 12 letters. */
 @media (max-width: 900px) {
   .cr-gym-bar {
-    gap: var(--cr-space-2);
+    gap: 6px;
+  }
+
+  .cr-gym-tabs {
+    gap: 2px;
   }
 
   .cr-gym-chip {
-    gap: var(--cr-space-1);
-    padding-left: var(--cr-space-2);
-    padding-right: var(--cr-space-2);
+    gap: 2px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  /* The record goes first: it is in the chip's name for a screen reader and in Career, and the name (who you are) is shown with at
+     least 8 letters, the whole of "Fighter 2681" where there is room (Lobby v2 repair, D104). Its box goes with it at this width, in
+     every state, so nothing moves when it would have arrived. */
+  .cr-gym .cr-gym-profile .cr-gym-chip .cr-gym-profile-record,
+  .cr-gym .cr-gym-profile .cr-gym-chip .cr-gym-profile-record[hidden] {
+    display: none !important;
   }
 
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 8ch;
+    width: 12ch;
   }
 
-  .cr-gym-tab {
-    padding-left: 6px;
-    padding-right: 6px;
-    font-size: var(--cr-step--1);
-  }
-
-  .cr-gym-tab-mark {
-    padding: 0 1px;
+  .cr-gym.has-tabs .cr-gym-status {
+    margin-left: 0;
   }
 
   .cr-gym-profile-record {
     width: 7ch;
     padding-left: 4px;
     padding-right: 4px;
+  }
+
+  .cr-gym-wallet {
+    gap: var(--cr-space-1);
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+  }
+
+  .cr-gym-wallet-figure {
+    width: 6ch;
   }
 }
 
@@ -454,21 +654,62 @@
     padding-right: var(--cr-space-2);
   }
 
+  /* The cluster holds the wallet, the chip, Settings and the connection word in one row of 374 px, so the name is 9 letters (the
+     record is not drawn, above; the full name is under the fighter) and the wallet shows its short word and a figure of 6. */
   .cr-gym-profile-name,
   .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 8ch;
+    width: 9ch;
     font-size: var(--cr-step-0);
   }
 
-  /* Larger text takes the room the other 3 letters would need (the full name is under the fighter). */
+  /* Larger text takes a little more of it (8 letters, the least a name is shown with). */
   :root[data-text-size="larger"] .cr-gym-profile-name,
   :root[data-text-size="larger"] .cr-gym.has-tabs .cr-gym-profile-name {
-    width: 5ch;
+    width: 8ch;
   }
 
   .cr-gym-profile-record {
-    width: 7ch;
-    padding: 1px 4px;
+    width: 6ch;
+    padding: 1px 3px;
+    letter-spacing: 0.04em;
+  }
+
+  .cr-gym-chip {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .cr-gym-wallet {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .cr-gym-wallet-figure {
+    font-size: var(--cr-step-0);
+  }
+
+  .cr-gym-status-kind {
+    gap: 4px;
+    letter-spacing: 0.04em;
+  }
+
+  /* Bigger text on a phone held upright: the wallet, the chip and Settings take the whole 374 px row, so the connection
+     word goes to a row of its own under them, and the bar is that much taller (every panel hangs from --cr-gym-bar). */
+  :root[data-text-size="large"] .cr-gym.has-tabs,
+  :root[data-text-size="larger"] .cr-gym.has-tabs {
+    --cr-gym-bar: 124px;
+  }
+
+  :root[data-text-size="large"] .cr-gym-cluster,
+  :root[data-text-size="larger"] .cr-gym-cluster {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  :root[data-text-size="large"] .cr-gym-status,
+  :root[data-text-size="larger"] .cr-gym-status {
+    flex: 1 0 100%;
+    padding-left: 2px;
   }
 
   .cr-gym-bar .cr-btn {
@@ -485,18 +726,27 @@
   }
 }
 
-/* ---- Under the fighter: name, Taunt, and a line about him ---- */
+/* ---- Under the fighter: his name on a small plate, with Taunt, and a line about him ---- */
+
+/* The plate stands under his platform, and follows him: the stage says where he is (--cr-tag-hero-dx, the pixels his middle is
+   from the middle of the window, set from what the stage projects, D95), so it is under him on every tab and with a partner at
+   his side. A move is a transform, never a change of layout, so nothing shifts. Phones dock it (gym-social.css). */
+:root {
+  --cr-plate-w: calc(clamp(264px, calc(34 * var(--u)), 520px) * var(--cr-gym-grow));
+  --cr-tag-h: clamp(44px, calc(5.4 * var(--u)), 88px);
+  --cr-tag-w: calc(clamp(184px, calc(26 * var(--u)), 380px) * var(--cr-gym-grow));
+}
 
 .cr-gym-caption {
   position: absolute;
   left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(var(--cr-gym-gap), env(safe-area-inset-bottom));
   z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
-  transform: translateX(-50%);
+  width: min(var(--cr-plate-w), calc(100vw - 2 * var(--cr-gym-gutter)));
+  transform: translateX(calc(-50% + var(--cr-tag-hero-dx, 0) * 1px));
   pointer-events: none;
 }
 
@@ -504,8 +754,8 @@
   pointer-events: auto;
 }
 
-/* Both rows are as wide as the caption, so what they say never moves a box. The note about the fighter hangs above the
-   name row instead of taking room in the caption: it only speaks while the fighter is loading, failed or paused, when
+/* Both rows are as wide as the plate, so what they say never moves a box. The note about the fighter hangs above the
+   name row instead of taking room in the plate: it only speaks while the fighter is loading, failed or paused, when
    there is nothing at his feet to cover, and the stage measures the name row, so he keeps all the room. */
 .cr-gym-note-row,
 .cr-gym-caption-row {
@@ -527,9 +777,14 @@
   text-align: center;
 }
 
+/* The plate: a rounded block with a gold edge at the left, as tall as the party's tags beside it. */
 .cr-gym-caption-row {
   justify-content: space-between;
-  min-height: 52px; /* as tall with Taunt hidden as with it */
+  min-height: var(--cr-tag-h);
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 4px solid var(--cr-gold);
+  border-radius: calc(var(--cr-radius) * 2);
 }
 
 .cr-gym-note-row:has(.cr-gym-note:empty):not(:has(.cr-gym-note-retry:not([hidden]))) {
@@ -541,7 +796,7 @@
   min-width: 0;
   margin: 0;
   color: var(--cr-text);
-  font-size: var(--cr-step--1);
+  font-size: var(--cr-gym-fs-s);
   line-height: 1.3;
 }
 
@@ -555,7 +810,7 @@
   min-width: 0;
   overflow: hidden;
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-1);
+  font-size: var(--cr-gym-fs-l);
   font-stretch: condensed;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -566,49 +821,175 @@
 
 .cr-gym-taunt {
   flex: none;
+  font-size: var(--cr-gym-fs-s);
 }
 
-/* ---- Left rail: one bottom-anchored stack, the same on every tab so FIGHT never moves ---- */
+/* ---- Left column: Spotlight at the top, the mode card at the bottom, the same on every tab so FIGHT never moves ---- */
 
-/* The column the rail and the failed-fight message stand in: from just under the top bar to the bottom edge, bottom
-   first, so FIGHT never moves and a tall message is squeezed into what is left above it. It takes no pointer events;
-   the rail and the message do. */
+/* The column the cards and the failed-fight message stand in: from just under the top bar to the bottom edge, bottom
+   first, so FIGHT never moves and a tall message is squeezed into what is left between Spotlight and the card. It takes no
+   pointer events; the cards and the message do. */
 .cr-gym-left {
   position: absolute;
   left: var(--cr-gym-gutter);
-  bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
-  top: calc(var(--cr-gym-bar) + var(--cr-space-2));
+  bottom: max(var(--cr-gym-gutter), env(safe-area-inset-bottom));
+  top: calc(var(--cr-gym-bar) + var(--cr-gym-gap));
   z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-start;
-  gap: var(--cr-space-2);
+  gap: var(--cr-gym-gap);
   pointer-events: none;
 }
+
+/* ---- Spotlight: one static card, a real item or the player's record (D94) ---- */
+
+/* It is drawn where there is room for it (a laptop's height and up) and only on the Gym tab; the other tabs have panels there. */
+.cr-gym-spot {
+  display: none;
+  flex: none;
+  width: var(--cr-gym-card-w);
+  margin-bottom: auto;
+  border: 1px solid var(--cr-line-strong);
+  border-top: 3px solid var(--cr-gold);
+  border-radius: calc(var(--cr-radius) * 2);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+}
+
+@media (min-width: 900px) and (min-height: 620px) {
+  .cr-gym[data-tab="gym"] .cr-gym-spot:not([hidden]) {
+    display: flex;
+    align-items: center;
+  }
+}
+
+/* A card with nothing to open is plain text: the same box without the press. */
+.cr-gym-spot:not(:has(.cr-gym-spot-link)) {
+  gap: calc(var(--cr-gym-gap) * 1.3);
+  padding: var(--cr-gym-gap);
+}
+
+.cr-gym-spot-link {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: calc(var(--cr-gym-gap) * 1.3);
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--cr-gym-gap);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--cr-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cr-gym-spot-link:hover {
+  background: rgba(var(--cr-surface-rgb), 0.6);
+}
+
+.cr-gym-spot-link:focus-visible {
+  outline: 2px solid var(--cr-gold);
+  outline-offset: -2px;
+}
+
+.cr-gym-spot-link[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cr-gym-spot-swatch {
+  flex: none;
+  align-self: stretch;
+  width: clamp(56px, calc(9 * var(--u)), 150px);
+  min-height: clamp(56px, calc(9 * var(--u)), 150px);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: var(--cr-radius);
+  background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 55%), var(--cr-swatch, var(--cr-surface-2));
+}
+
+.cr-gym-spot[data-kind="record"] .cr-gym-spot-swatch {
+  display: none;
+}
+
+.cr-gym-spot-words {
+  display: grid;
+  flex: 1 1 0;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cr-gym-spot-words > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-gym-spot-kicker {
+  color: var(--cr-gold);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-s);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.cr-gym-spot-title {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-l);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.cr-gym-spot-words > .cr-gym-spot-line {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-transform: none;
+  white-space: normal;
+}
+
+/* ---- The mode card: the modes with a line each, and FIGHT as the big block under them ---- */
 
 .cr-gym-rail {
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--cr-space-2);
-  width: calc(var(--cr-gym-fight-w) + 16px);
-  padding: var(--cr-space-2);
-  border: 1px solid var(--cr-line);
-  border-radius: var(--cr-radius);
+  gap: var(--cr-gym-gap);
+  width: var(--cr-gym-card-w);
+  padding: var(--cr-gym-gap);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: calc(var(--cr-radius) * 2);
   background: var(--cr-gym-backing);
   pointer-events: auto;
 }
 
 .cr-gym-modes {
   display: grid;
-  gap: 0;
+  gap: 2px;
 }
 
 .cr-gym-mode {
   justify-content: flex-start;
-  gap: var(--cr-space-3);
+  gap: var(--cr-gym-gap);
+  min-height: var(--cr-gym-row-h);
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
   border-color: transparent;
   background: transparent;
   text-align: left;
@@ -618,7 +999,7 @@
   border-color: var(--cr-line-strong);
 }
 
-/* A filled marker in a ring marks the chosen row: a shape, not only a colour. */
+/* A filled marker in a ring and a gold edge mark the chosen row: shapes, not only a colour. */
 .cr-gym-mode-marker {
   flex: none;
   width: 14px;
@@ -627,29 +1008,86 @@
   border-radius: 50%;
 }
 
+.cr-gym-mode.is-on {
+  border-color: var(--cr-gold);
+  background: rgba(var(--cr-surface-rgb), 0.9);
+  color: var(--cr-gold);
+}
+
 .cr-gym-mode.is-on .cr-gym-mode-marker {
   border-color: var(--cr-gold);
   background: radial-gradient(circle, var(--cr-gold) 0 40%, transparent 45%);
 }
 
-.cr-gym-mode.is-on {
-  color: var(--cr-gold);
+.cr-gym-mode-words {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cr-gym-mode-long {
+  font-size: var(--cr-gym-fs-m);
+  white-space: nowrap;
 }
 
 .cr-gym-mode-short {
   display: none;
 }
 
-/* The reserved row: the room chip, or Match options, or nothing; always 44 px, so the stack never changes height. */
+/* The line under a mode's name: plain text, dim, one line, cut with an ellipsis rather than wrapped. */
+.cr-gym-mode-desc {
+  display: block;
+  overflow: hidden;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  font-stretch: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* The reserved row: the room chip, or Match options, or nothing; always the same height (that of a mode row, so the card is three even
+   rows and a block), so the card never changes height. */
 .cr-gym-reserved {
   display: flex;
   align-items: center;
-  height: 44px;
+  height: var(--cr-gym-row-h);
 }
 
 .cr-gym-reserved .cr-btn {
   width: 100%;
   justify-content: flex-start;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Match options is a closed disclosure, drawn as one: a bordered row with a chevron at its end, so it reads as something that opens
+   (it takes the player to the setup screen) and not as a heading with nothing under it (Lobby v2 repair, D103). */
+.cr-gym-reserved .cr-gym-options {
+  justify-content: space-between;
+  gap: var(--cr-gym-gap);
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
+  border-color: var(--cr-line-strong);
+  background: rgba(var(--cr-surface-rgb), 0.9);
+  text-align: left;
+}
+
+.cr-gym-reserved .cr-gym-options:hover {
+  border-color: var(--cr-gold);
+}
+
+.cr-gym-options::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
 }
 
 .cr-gym-room {
@@ -660,47 +1098,177 @@
 
 .cr-gym-code {
   font-family: var(--cr-font-display);
-  font-size: var(--cr-step-1);
+  font-size: var(--cr-gym-fs-l);
   font-stretch: condensed;
   font-weight: 700;
   letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
 
-.cr-gym-fightline {
-  min-height: 24px; /* one line at the sizes where the longest fits; two at 900 px and under (below), and at the larger text sizes */
-  margin: 0;
-  padding: 0 var(--cr-space-3);
-  color: var(--cr-text);
-  font-size: var(--cr-step--1);
-  line-height: 1.4;
+/* Quick Match under way: the reserved row says so, as tall as a mode row, with Cancel at its end (the one control a search never locks). */
+.cr-gym-search {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-gym-gap);
+  width: 100%;
+  height: 100%;
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-gold);
+  border-radius: var(--cr-radius);
+  background: rgba(var(--cr-surface-rgb), 0.9);
 }
 
-.cr-gym-fight {
-  width: var(--cr-gym-fight-w);
-  min-width: var(--cr-gym-fight-w);
-  height: var(--cr-gym-fight-h);
+.cr-gym-search[hidden] {
+  display: none;
+}
+
+.cr-gym-search-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cr-gold);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
-  font-size: var(--cr-step-2);
+}
+
+.cr-gym-search-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-gym-reserved .cr-gym-cancel {
+  flex: none;
+  width: auto;
+  justify-content: center;
+  padding-left: calc(var(--cr-gym-gap) * 1.5);
+  padding-right: calc(var(--cr-gym-gap) * 1.5);
+  border-width: 0 0 0 1px;
+  border-radius: 0 var(--cr-radius) var(--cr-radius) 0;
+}
+
+/* The reserved row when a mode has nothing else to put there (D116): a quiet line on a dim outline, two lines tall where a mode row has two
+   (the name and the line under it), one on the compact card. It is the height of a mode row, so the card keeps its height, and it is not
+   a control: no hover, no focus, no gold. */
+.cr-gym-idle {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-gym-gap);
+  width: 100%;
+  height: 100%;
+  padding-left: calc(var(--cr-gym-gap) * 1.2);
+  padding-right: calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: rgba(var(--cr-surface-rgb), 0.5);
+  color: var(--cr-dim);
+}
+
+.cr-gym-idle[hidden] {
+  display: none;
+}
+
+/* A small filled dot where a mode has its ring: a status, not a choice. */
+.cr-gym-idle-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.cr-gym-idle-words {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cr-gym-idle-words > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-gym-idle-long {
+  color: var(--cr-text);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.cr-gym-idle-desc,
+.cr-gym-idle-short {
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  line-height: 1.15;
+}
+
+.cr-gym-idle-words > .cr-gym-idle-short {
+  display: none;
+}
+
+/* What FIGHT will do. Where each mode has its own line (a tablet and up) this one is only said to a screen reader; a phone's
+   compact card, with no room for the lines, draws it (below). */
+.cr-gym-fightline {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* FIGHT is the biggest thing on the screen after the hero: a gold block, as wide as the card, with a ledge under it. */
+.cr-gym-fight {
+  width: 100%;
+  min-width: 0;
+  height: var(--cr-gym-fight-h);
+  border-radius: calc(var(--cr-radius) * 2);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 55%);
+  box-shadow: 0 clamp(2px, calc(0.45 * var(--u)), 6px) 0 #8a6414;
+  white-space: nowrap;
+  font-size: var(--cr-gym-fs-xl);
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
 }
 
-/* Large and Larger text: the longest line ("Private Room: make or join a room") takes two lines, so two are always kept, and the
-   stack does not change height when the mode does. */
-:root[data-text-size="large"] .cr-gym-fightline,
-:root[data-text-size="larger"] .cr-gym-fightline {
-  min-height: calc(2 * 1.4em);
+.cr-gym-fight:active {
+  box-shadow: 0 1px 0 #8a6414;
 }
 
-/* A busy FIGHT keeps its colour: it is working, not unavailable. */
-.cr-gym-fight[aria-busy="true"] {
+/* A busy FIGHT keeps its colour: it is working, not unavailable. So does one that is searching: it is locked while Cancel is the live
+   control, and the card says why. */
+.cr-gym-fight[aria-busy="true"],
+.cr-gym.is-searching .cr-gym-fight {
   opacity: 1;
 }
 
-/* A failed fight: the message sits above the stack, over the scene, on a solid surface (rule 4). The text comes from the
-   loader and can be any length, so the box may shrink to the room between the top bar and the rail and scrolls past that;
-   its first line, which says what happened, stays in view. */
+.cr-gym.is-searching .cr-gym-fight {
+  cursor: progress;
+}
+
+/* While Quick Match is under way the column stands over the name plate and the party's slots, which a phone held upright docks right
+   above the sheet, where the panel stands too: the panel is what is read now. */
+.cr-gym.is-searching .cr-gym-left {
+  z-index: 4;
+}
+
+/* A failed fight: the message sits between Spotlight and the card, over the scene, on a solid surface (rule 4). The text comes
+   from the loader and can be any length, so the box may shrink to the room between the top bar and the card and scrolls past
+   that; its first line, which says what happened, stays in view. */
 .cr-gym-error {
   flex: 0 1 auto;
   min-height: 0;
@@ -711,7 +1279,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--cr-space-2) var(--cr-space-3);
-  width: min(360px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  width: min(max(var(--cr-gym-card-w), 360px), calc(100vw - 2 * var(--cr-gym-gutter)));
   padding: var(--cr-space-2) var(--cr-space-3);
   border: 1px solid var(--cr-danger);
   border-left-width: 3px;
@@ -738,10 +1306,75 @@
   flex: none;
 }
 
-/* ---- Narrow and short screens ---- */
+/* Quick Match under way: where it stands, what happens next and the honesty line, over the scene above the card, on a solid
+   surface (rule 4) with a gold edge. Like the failed-fight message it stands in the free middle of the column, so the card and
+   Spotlight do not move for it; it shrinks and scrolls inside what is left. */
+.cr-gym-quick {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  width: var(--cr-gym-card-w);
+  padding: var(--cr-gym-gap) calc(var(--cr-gym-gap) * 1.2);
+  border: 1px solid var(--cr-line-strong);
+  border-left: 3px solid var(--cr-gold);
+  border-radius: calc(var(--cr-radius) * 2);
+  background: var(--cr-surface);
+  color: var(--cr-text);
+  pointer-events: auto;
+}
 
-/* 844 x 390 and the like: the radio list becomes a segmented control with the short labels. */
-@media (max-width: 900px) {
+.cr-gym-quick[hidden] {
+  display: none;
+}
+
+.cr-gym-quick > p {
+  display: grid;
+  margin: 0;
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-gym-fs-s);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cr-gym-quick > p + p {
+  margin-top: calc(var(--cr-gym-gap) * 0.5);
+}
+
+/* The words and their invisible copy share one cell, so the line is as tall as the taller of the two. */
+.cr-gym-quick-ghost,
+.cr-gym-quick-words {
+  grid-area: 1 / 1;
+}
+
+.cr-gym-quick-ghost {
+  visibility: hidden;
+}
+
+.cr-gym-quick > .cr-gym-quick-title {
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-gym-fs-m);
+  font-stretch: condensed;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.cr-gym-quick > .cr-gym-quick-hint {
+  color: var(--cr-dim);
+}
+
+/* ---- Narrow and short screens: the compact card ---- */
+
+/* 844 x 390 and the like, and a window 900 wide or less: the mode list becomes a segmented control with the short names and no
+   lines under them, the line above FIGHT says what it will do, and the sizes are the floors of the clamps. */
+@media (max-width: 900px), (max-height: 500px) {
+  .cr-gym-rail {
+    gap: 4px;
+    padding: var(--cr-space-2);
+  }
+
   .cr-gym-modes {
     display: flex;
     gap: 0;
@@ -751,6 +1384,7 @@
     flex: 1 1 0;
     justify-content: center;
     min-width: 0;
+    min-height: 44px;
     border-color: var(--cr-line-strong);
     border-radius: 0;
     padding-left: var(--cr-space-2);
@@ -763,16 +1397,46 @@
 
   .cr-gym-mode:last-child {
     border-radius: 0 var(--cr-radius) var(--cr-radius) 0;
+  }
+
+  .cr-gym-mode + .cr-gym-mode {
     margin-left: -1px;
   }
 
   .cr-gym-mode-marker,
-  .cr-gym-mode-long {
+  .cr-gym-mode-long,
+  .cr-gym-mode-desc {
     display: none;
   }
 
+  /* The quiet line of the reserved row is one line on the compact card (its row is 44 px), at the size of the segments' names. */
+  .cr-gym-idle-words > .cr-gym-idle-long,
+  .cr-gym-idle-words > .cr-gym-idle-desc {
+    display: none;
+  }
+
+  .cr-gym-idle-words > .cr-gym-idle-short {
+    display: block;
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    line-height: 1.2;
+  }
+
+  .cr-gym-idle {
+    padding-left: var(--cr-space-3);
+    padding-right: var(--cr-space-2);
+  }
+
+  /* Three segments (Quick Match, Practice, Private) share a 220 px card on a phone held sideways: the short names at the small type size and
+     a little padding keep each whole. */
   .cr-gym-mode-short {
     display: inline;
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    letter-spacing: 0.02em;
+  }
+
+  .cr-gym-mode {
+    padding-left: var(--cr-space-1);
+    padding-right: var(--cr-space-1);
   }
 
   .cr-gym-mode.is-on {
@@ -780,18 +1444,54 @@
     color: #111;
   }
 
-  .cr-gym-rail {
-    gap: 4px;
+  /* The row that says Searching has the card's width less Cancel: smaller type and a narrower Cancel keep "Searching 0:05" whole. */
+  .cr-gym-search {
+    padding-left: var(--cr-space-2);
+  }
+
+  .cr-gym-search-words {
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+    letter-spacing: 0.02em;
+  }
+
+  .cr-gym-reserved .cr-gym-cancel {
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+    font-size: calc(var(--cr-gym-fs-s) - 1px);
+  }
+
+  .cr-gym-reserved {
+    height: 44px;
   }
 
   .cr-gym-fightline {
+    position: static;
+    width: auto;
+    height: auto;
     min-height: 40px;
+    margin: 0;
+    padding: 0 var(--cr-space-3);
+    overflow: visible;
+    clip: auto;
+    color: var(--cr-text);
+    font-size: var(--cr-step--1);
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  .cr-gym-fight {
+    font-size: var(--cr-step-2);
+    box-shadow: 0 2px 0 #8a6414;
+  }
+
+  .cr-gym-options {
+    white-space: nowrap;
   }
 }
 
-/* Larger text at 844 wide: the two mode names no longer fit side by side in 220 px, so the segmented control goes back to
+/* Larger text at 844 wide: the mode names no longer fit side by side in 220 px, so the segmented control goes back to
    a list of rows (spec 4.3) with the short names, and Match options keeps to one line. A phone held upright has a
-   full-width rail, where the segmented control still fits. */
+   full-width card, where the segmented control still fits. */
 @media (max-width: 900px) and (orientation: landscape) {
   :root[data-text-size="larger"] .cr-gym-modes {
     display: grid;
@@ -826,17 +1526,106 @@
   :root[data-text-size="larger"] .cr-gym-mode-short {
     display: inline;
   }
-
 }
 
-@media (max-width: 900px) {
-  .cr-gym-options {
-    white-space: nowrap;
+/* Bigger text where a search has the least room (Quick Match repair, D115). The column is full: the compact card is 217 px with its mode
+   strip, 309 px at Larger text on a phone held sideways, where it is a list of rows (spec 4.3). Measured at 844 x 390, 1.2 and 1.4, the panel
+   was squeezed to 10 px at 1.4 and cut in the middle of the honesty line at 1.2, FIGHT's SEARCHING was 219 px in a 200 px block at 1.4 and 202
+   at 1.2, and "Searching 0:05" ran out of its row. Three things keep the search whole.
+   1. The panel is pulled down over the mode strip or rows, which a search locks and hides while it lasts: its bottom edge stops about 3 px
+      above the card's row, the card does not change, and the layout gives the panel the column's free height plus theirs. The pull is the
+      strip's height (the card's padding, 44 px, its 4 px gap, 5 px, which leaves the panel's edge 3 px above the card's row): 61 px; the rows' (padding,
+      3 x 44 px, 2 x 2 px, the gap, 2 px): 150 px. It is as wide as 330 px or 39 vw, so the honesty line is four lines.
+   2. The label of FIGHT and the words of the row are smaller while it searches (a letter of spacing less at 1.2, 0.84 of the size at 1.4), and
+      the word and the clock of the row take a line each (0.9 and 0.8 of the size).
+   3. The reserved row's quiet line (D116) is two lines of the smaller type at 1.4, one cut short before. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root[data-text-size="large"] .cr-gym-quick,
+  :root[data-text-size="larger"] .cr-gym-quick {
+    position: relative;
+    z-index: 1;
+    width: min(330px, 39vw);
+    margin-bottom: calc(-1 * (var(--cr-space-2) + 44px + 4px + 5px));
   }
 }
 
-/* A phone held upright: the rail runs the full width along the bottom and FIGHT fills it. */
+@media (max-width: 900px) and (max-height: 680px) and (orientation: landscape) {
+  :root[data-text-size="large"] {
+    --cr-quick-small: 0.9;
+  }
+
+  :root[data-text-size="larger"] {
+    --cr-quick-small: 0.8;
+  }
+
+  :root[data-text-size="large"] .cr-gym.is-searching .cr-gym-fight,
+  :root[data-text-size="larger"] .cr-gym.is-searching .cr-gym-fight {
+    letter-spacing: 0.06em;
+  }
+
+  :root[data-text-size="larger"] .cr-gym.is-searching .cr-gym-fight {
+    font-size: calc(var(--cr-step-2) * 0.84);
+  }
+
+  /* "Searching 0:05" does not fit beside Cancel in one line at these sizes: the word and the clock take a line each. */
+  :root[data-text-size="large"] .cr-gym-search-words,
+  :root[data-text-size="larger"] .cr-gym-search-words {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    font-size: calc(var(--cr-gym-fs-s) * var(--cr-quick-small));
+    letter-spacing: 0;
+    line-height: 1.15;
+  }
+
+  :root[data-text-size="large"] .cr-gym-reserved .cr-gym-cancel,
+  :root[data-text-size="larger"] .cr-gym-reserved .cr-gym-cancel {
+    padding-left: var(--cr-space-2);
+    padding-right: var(--cr-space-2);
+    font-size: calc(var(--cr-gym-fs-s) * var(--cr-quick-small));
+  }
+
+  /* The quiet line of the reserved row has 44 px: two lines of the smaller type, not one cut short. */
+  :root[data-text-size="larger"] .cr-gym-idle-words > .cr-gym-idle-short {
+    font-size: calc(var(--cr-gym-fs-s) * 0.8);
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  /* The card is the list of rows at Larger text (above), so the panel is pulled over three rows and not the strip. */
+  :root[data-text-size="larger"] .cr-gym-quick {
+    margin-bottom: calc(-1 * (var(--cr-space-2) + 3 * 44px + 2 * 2px + 4px + 2px));
+  }
+}
+
+/* A laptop's height (1366 x 768, 1280 x 720) at bigger text: the search panel is as tall as the column minus Spotlight and the card, and
+   Spotlight, which a search locks anyway, gives its place to the panel for as long as it lasts. The card, FIGHT and the panel's bottom edge
+   do not move; Spotlight is the one thing that is gone, and it comes back with the Gym. At 1.4 the panel is 301 px and had 244. */
+@media (min-width: 901px) and (max-height: 820px) {
+  :root[data-text-size="large"] .cr-gym.is-searching .cr-gym-spot,
+  :root[data-text-size="larger"] .cr-gym.is-searching .cr-gym-spot {
+    display: none !important;
+  }
+}
+
+/* The row's words at 1.2 and 1.4 on a big window: "Searching 0:05" beside Cancel is 167 px in 163, and 195 in 183 (1366) or 165 in 164 (1280). */
+@media (min-width: 901px) {
+  :root[data-text-size="large"] .cr-gym-search-words {
+    font-size: calc(var(--cr-gym-fs-m) * 0.92);
+  }
+
+  :root[data-text-size="larger"] .cr-gym-search-words {
+    font-size: calc(var(--cr-gym-fs-m) * 0.82);
+  }
+}
+
+/* A phone held upright: the card runs the full width along the bottom as a sheet, and FIGHT fills it, 60 px tall (the sheet and the
+   boot skeleton follow that number). */
 @media (max-width: 560px) and (orientation: portrait) {
+  :root {
+    --cr-gym-fight-h: 60px;
+  }
+
   .cr-gym-left {
     left: 0;
     right: 0;
@@ -851,27 +1640,37 @@
     border-radius: 0;
   }
 
-  .cr-gym-fight {
-    width: 100%;
-    min-width: 0;
-  }
-
   .cr-gym-caption {
-    bottom: calc(224px + env(safe-area-inset-bottom));
-  }
-
-  /* The rail is taller with bigger type (its note about FIGHT takes two lines), so the name keeps clear of it. */
-  :root[data-text-size="large"] .cr-gym-caption {
-    bottom: calc(232px + env(safe-area-inset-bottom));
-  }
-
-  :root[data-text-size="larger"] .cr-gym-caption {
-    bottom: calc(240px + env(safe-area-inset-bottom));
+    bottom: calc(var(--cr-gym-sheet) + env(safe-area-inset-bottom));
   }
 
   .cr-gym-error {
     align-self: flex-start;
     margin-left: var(--cr-space-2);
+  }
+
+  /* The search panel runs the width of the phone, as the sheet does, so the honesty line is a few lines and not a column. It does not
+     stand over the fighter (Quick Match repair, D115): it is pulled down over the mode strip, which a search locks, so its bottom edge is
+     about 3 px above the card's row (the sheet's padding, the 44 px strip, the card's 4 px gap and the column's 8 px gap, less 2 px). It
+     holds the title, what happens next and the honesty line (the hint for a second tab is for a desktop and is not drawn here), and the
+     platform and both feet stay in view. */
+  .cr-gym-quick {
+    position: relative;
+    z-index: 1;
+    align-self: stretch;
+    width: auto;
+    margin: 0 var(--cr-space-2) calc(-1 * (var(--cr-space-2) * 2 + 44px + 2px));
+  }
+
+  .cr-gym-quick > .cr-gym-quick-hint {
+    display: none;
+  }
+
+  /* Bigger type makes the panel taller and the fighter smaller, so the platform comes down to meet it (at 1.4 the panel with its three
+     lines stood over the platform's rim): the title and the honesty line only, as on a phone held sideways. */
+  :root[data-text-size="large"] .cr-gym-quick > .cr-gym-quick-line,
+  :root[data-text-size="larger"] .cr-gym-quick > .cr-gym-quick-line {
+    display: none;
   }
 }
 
@@ -886,6 +1685,22 @@
     font-size: var(--cr-step--1);
     line-height: 1.3;
   }
+
+  /* A phone held sideways has the room for the title and the honesty line only: the extra lines are in the card's own row. */
+  .cr-gym-quick {
+    width: min(max(var(--cr-gym-card-w), 300px), 42vw);
+    padding: var(--cr-space-1) var(--cr-space-3);
+  }
+
+  .cr-gym-quick > p {
+    font-size: var(--cr-step--1);
+    line-height: 1.3;
+  }
+
+  .cr-gym-quick > .cr-gym-quick-line,
+  .cr-gym-quick > .cr-gym-quick-hint {
+    display: none;
+  }
 }
 
 /* ---- The veil over the canvas while the gym loads, and the dip between scenes ---- */
@@ -895,7 +1710,7 @@
   inset: 0;
   z-index: 2;
   overflow: hidden;
-  background: var(--cr-gym-backdrop, #0f1013);
+  background: var(--cr-gym-backdrop-image, var(--cr-gym-backdrop, #0d1335));
   opacity: 0;
   pointer-events: none;
   transition: opacity 300ms var(--cr-ease);
@@ -908,9 +1723,9 @@
 
 /* A soft person-shaped block, in the middle where the fighter will stand. */
 .cr-gym-silhouette {
-  --s: min(58vh, 90vw);
+  --s: min(68vh, 90vw);
   position: absolute;
-  left: 50%;
+  left: calc(50% + var(--cr-hero-shift));
   top: calc(50% + var(--cr-gym-bar) / 2);
   width: calc(var(--s) * 0.34);
   height: var(--s);
@@ -956,6 +1771,7 @@
   z-index: calc(var(--cr-z-menu) - 1);
   overflow: hidden;
   background: var(--cr-gym-backdrop);
+  background-image: var(--cr-gym-backdrop-image);
   color: var(--cr-dim);
   font-family: var(--cr-font-text);
 }
@@ -987,41 +1803,91 @@
 .cr-boot-rail {
   position: absolute;
   left: var(--cr-gym-gutter);
-  bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  bottom: max(var(--cr-gym-gutter), env(safe-area-inset-bottom));
   display: grid;
-  gap: var(--cr-space-2);
-  width: calc(var(--cr-gym-fight-w) + 16px);
-  padding: var(--cr-space-2);
-  border: 1px solid var(--cr-line);
-  border-radius: var(--cr-radius);
+  gap: var(--cr-gym-gap);
+  width: var(--cr-gym-card-w);
+  padding: var(--cr-gym-gap);
+  border: 1px solid var(--cr-line-strong);
+  border-radius: calc(var(--cr-radius) * 2);
   background: var(--cr-gym-backing);
 }
 
-/* The same heights as the real rail: the mode selector (two rows, or one segmented row), the reserved row, the line
-   above FIGHT, and FIGHT. */
+/* The same heights as the real card: the mode list (a row each), the reserved row, the line above FIGHT (only the compact card
+   draws it), and FIGHT. */
 .cr-boot-rail .cr-boot-block:nth-child(1) {
-  height: 88px;
+  height: calc(var(--cr-gym-rows) * var(--cr-gym-row-h) + (var(--cr-gym-rows) - 1) * 2px);
 }
 
 .cr-boot-rail .cr-boot-block:nth-child(2) {
-  height: 44px;
+  height: var(--cr-gym-row-h);
 }
 
 .cr-boot-rail .cr-boot-block:nth-child(3) {
-  height: 24px;
+  display: none;
 }
 
 .cr-boot-rail .cr-boot-block:last-child {
   height: var(--cr-gym-fight-h);
 }
 
-@media (max-width: 900px) {
+/* Spotlight, at the top left, where there is room for it. */
+.cr-boot-spot {
+  position: absolute;
+  top: calc(var(--cr-gym-bar) + var(--cr-gym-gap));
+  left: var(--cr-gym-gutter);
+  display: none;
+  width: var(--cr-gym-card-w);
+  height: calc(clamp(56px, calc(9 * var(--u)), 150px) + 2 * var(--cr-gym-gap) + 4px);
+  border: 1px solid var(--cr-line-strong);
+  border-top: 3px solid var(--cr-line-strong);
+  border-radius: calc(var(--cr-radius) * 2);
+  background: var(--cr-gym-backing);
+}
+
+/* The friends column, at the right, where the page keeps it open: a card as tall as the empty column is (a header, the add field and
+   a line; about 290 px at 1920 x 1080 and 300 at 1366 x 768), not a slab to the foot, since the real one is as tall as what it holds (D102). */
+.cr-boot-col {
+  position: absolute;
+  top: calc(var(--cr-gym-bar) + var(--cr-gym-gap));
+  right: max(var(--cr-gym-gutter), env(safe-area-inset-right));
+  height: clamp(300px, calc(27 * var(--u)), 340px);
+  display: none;
+  width: var(--cr-gym-col-w);
+  border: 1px solid var(--cr-line);
+  border-radius: calc(var(--cr-radius) * 2);
+  background: var(--cr-gym-backing);
+}
+
+@media (min-width: 900px) and (min-height: 620px) {
+  .cr-boot-spot {
+    display: block;
+  }
+}
+
+@media (min-width: 1366px) and (min-height: 600px) and (orientation: landscape) {
+  .cr-boot-col {
+    display: block;
+  }
+}
+
+@media (max-width: 900px), (max-height: 500px) {
   .cr-boot-rail {
     gap: 4px;
+    padding: var(--cr-space-2);
   }
 
   .cr-boot-rail .cr-boot-block:nth-child(1) {
     height: 44px;
+  }
+
+  .cr-boot-rail .cr-boot-block:nth-child(2) {
+    height: 44px;
+  }
+
+  .cr-boot-rail .cr-boot-block:nth-child(3) {
+    display: block;
+    height: 40px;
   }
 }
 
@@ -1088,7 +1954,7 @@ html:has(.cr-gym:not([hidden])) #hint.is-counter {
   justify-items: center;
   gap: var(--cr-space-4);
   padding: var(--cr-space-5);
-  background: var(--cr-gym-backdrop, #0f1013);
+  background: var(--cr-gym-backdrop, #0d1335);
   color: var(--cr-text);
   text-align: center;
   font-family: var(--cr-font-text);

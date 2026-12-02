@@ -3,12 +3,16 @@
 // fighter is private to it. So this module builds one the same way, from the pieces the fight shares with it
 // (src/characters/*) and the copies in rig-kit.js, and plays a short idle plan and the four taunts on it.
 //
-//   const fighter = createGymFighter({ scene, roster, reduced: () => reducedMotion() });
-//   fighter.setLook(choice);                 // a FighterChoice; the last call wins
+//   const fighter = createGymFighter({ scene, roster, reduced: () => reducedMotion(), startAt: 0 });
+//   fighter.setLook(choice);                 // the committed look, a FighterChoice; the last call wins
+//   fighter.preview({ shorts: '#d4a017' });  // lay a patch over it for a hover; preview(null) takes it off again
 //   await fighter.ready;                     // the first look is built; rejects if it could not be
 //   fighter.update(dt);                      // once per drawn frame
 //   fighter.play('taunt');                   // a click on the fighter
 //   fighter.dispose();                       // frees everything it made, safe twice
+//
+// A second fighter (a party's partner) is made the same way; `startAt` puts its idle plan that many seconds in, so two
+// fighters never move in step.
 //
 // What it keeps for the page's lifetime: the parsed animation clips (small keyframe sets, slow to load again). What
 // it frees on dispose: every geometry, material and canvas texture it made. The textures the kit loads from files
@@ -21,8 +25,8 @@ import {
 import { shapeBody } from '../../characters/body-shape.js';
 import { buildShorts, hidePaintedShorts } from '../../characters/fight-shorts.js';
 import {
-  ASSETS, V, WEIGHTS, boneKey, buildGloves, bulkUp, closeFists, disposeGloveMaterials, fitClip, loadClip, loader, modelFolder,
-  quietly, solveHipScale,
+  ASSETS, V, WEIGHTS, boneKey, buildGloves, bulkUp, closeFists, disposeGloveMaterials, fitClip, gloveMaterials, loadClip, loader,
+  modelFolder, quietly, solveHipScale,
 } from './rig-kit.js';
 import {
   CLIPS, CROSSFADE, TAUNTS, createIdlePlan, stepAt, tauntFor,
@@ -66,6 +70,8 @@ export function toGymConfig(choice, roster = {}) {
     ...(choice.model === 'Female' ? FEMALE_LOOK : {}),
   };
 }
+
+let alive = 0; // gym fighters that exist now
 
 // Parsed clips by path, for the page's lifetime. A failed load is forgotten so a retry loads it again.
 const clipCache = new Map();
@@ -187,11 +193,13 @@ async function buildParts(cfg, firstClips) {
  * @typedef {object} GymFighter
  * @property {THREE.Group} group  already in the scene; move or turn this
  * @property {Promise<void>} ready  the first look is built; rejects if it could not be
- * @property {(look: object) => void} setLook  a FighterChoice; the last call wins
+ * @property {(look: object) => void} setLook  the committed look, a FighterChoice; the last call wins
+ * @property {(patch: { skin?: string, shorts?: string, gloves?: string }|null) => void} preview  a hover's patch over it; null takes it off
  * @property {(name: 'loop'|'taunt'|'pump'|'thump'|'battlecry') => boolean} play
  * @property {(dt: number) => void} update
  * @property {(raycaster: THREE.Raycaster) => boolean} hit
  * @property {() => { top: number, hipsY: number, handsY: number }} bounds
+ * @property {(camera: THREE.Camera, width: number, height: number) => object|null} screenBox
  * @property {() => void} dispose
  */
 
@@ -200,17 +208,24 @@ async function buildParts(cfg, firstClips) {
  * @param {THREE.Object3D} options.scene  where the fighter's group is added
  * @param {{ skins?: Record<string, string> }} options.roster  the fight's roster, for the skin label of a choice
  * @param {() => boolean} [options.reduced]  asked every frame: true plays the bounce idle alone, with no taunts on a timer
+ * @param {number} [options.startAt]  seconds into the idle plan the fighter begins at (a partner starts later than the player)
  * @returns {GymFighter}
  */
-export function createGymFighter({ scene, roster, reduced = () => false }) {
+export function createGymFighter({
+  scene, roster, reduced = () => false, startAt = 0,
+}) {
+  alive += 1;
   const group = new THREE.Group();
   group.name = 'gym-fighter';
   scene.add(group);
 
   let parts = null; // what is on show now
-  let token = 0; // changes with every setLook; a build that finished for an old token is thrown away
+  let committed = null; // the look setLook last gave
+  let patch = null; // what a hover lays over it
+  let target = null; // committed with the patch on top: what should be on show
+  let building = false; // one build at a time: a hover across five cards must not start five bodies at once
   let disposed = false;
-  let time = 0; // seconds since the plan began
+  let time = startAt; // seconds since the plan began
   let clipPath = null; // the clip the plan wants
   let taunting = null; // { action, path } while a taunt plays
   let tauntCount = 0;
@@ -231,7 +246,7 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     parts = next;
     group.add(next.root);
     if (old) release(old);
-    time = 0;
+    else time = startAt; // a body that replaces another keeps the idle where it was
     clipPath = null;
     taunting = null;
     planReduced = reduced();
@@ -257,26 +272,61 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     disposeTree(old.root);
   }
 
-  function setLook(look) {
-    if (disposed) return;
-    const mine = ++token;
-    quietly(() => buildParts(toGymConfig(look, roster), FIRST_CLIPS)).then((built) => {
-      if (disposed || mine !== token) {
+  // The parts of a look that need a new body. Gloves are a material swap and cost nothing, so a glove preview never
+  // rebuilds; skin and shorts repaint the skin canvas and rebuild the cloth, and the model, build and sliders rebuild all.
+  const sameLook = (a, b) => ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'].every((key) => a[key] === b[key])
+    && JSON.stringify(a.shape ?? null) === JSON.stringify(b.shape ?? null);
+  const glovesOnly = (a, b) => sameLook({ ...a, gloves: null }, { ...b, gloves: null });
+
+  // Brings what is on show to `target`: nothing, a glove swap, or a new body built behind the old one, which stays on
+  // screen until the new one is ready. A build that ends for a look that is no longer wanted is thrown away.
+  function sync() {
+    if (disposed || !target || building) return;
+    if (parts && sameLook(parts.look, target)) return;
+    if (parts && glovesOnly(parts.look, target)) {
+      parts.gloveMesh.material = Object.values(gloveMaterials(target.gloves));
+      parts.look = target;
+      return;
+    }
+    const asked = target;
+    building = true;
+    quietly(() => buildParts(toGymConfig(asked, roster), FIRST_CLIPS)).then((built) => {
+      building = false;
+      if (disposed || !sameLook(asked, target)) {
         built.mixer.stopAllAction();
         built.shorts?.dispose();
         disposeTree(built.root);
+        sync();
         return;
       }
+      built.look = asked;
       show(built);
       if (!firstDone) {
         firstDone = true;
         settle();
       }
+      sync();
     }, (error) => {
-      if (disposed || mine !== token) return;
+      building = false;
+      if (disposed) return;
       if (!firstDone) fail(error);
       else console.error('[gym] the fighter could not be rebuilt:', error);
     });
+  }
+
+  function setLook(look) {
+    if (disposed) return;
+    committed = look;
+    target = { ...committed, ...patch };
+    sync();
+  }
+
+  function preview(next) {
+    if (disposed) return;
+    patch = next && Object.keys(next).length > 0 ? { ...next } : null;
+    if (!committed) return;
+    target = { ...committed, ...patch };
+    sync();
   }
 
   // Crossfades the mixer from whatever plays to `action`.
@@ -366,13 +416,46 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     group,
     ready,
     setLook,
+    preview,
     play,
     update,
     hit,
     // The height of the head and where the hips and hands are, in metres, for framing the camera.
+    // `top` is his standing height. How much lower his head is in the guard of the bounce idle (GUARD_FACTOR) is the camera
+    // module's number, measured with `screenBox` below (docs/UI-GYM-HUB.md D64).
     bounds() {
       const height = parts?.height ?? 1.8;
       return { top: height, hipsY: height * 0.53, handsY: height * 0.7 };
+    },
+    /**
+     * Where his body is on the screen as drawn this frame: the top, bottom, left and right of every vertex of the skinned
+     * meshes through `camera`, in pixels of a `width` x `height` canvas, and the world-space top and bottom of the same
+     * vertices. It walks every vertex, so it is for the hero measurement of tests and the preview (D64), never the page.
+     */
+    screenBox(camera, width, height) {
+      if (!parts) return null;
+      group.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+      const point = new THREE.Vector3();
+      const box = {
+        top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity, worldTop: -Infinity, worldBottom: Infinity,
+      };
+      parts.root.traverse((o) => {
+        if (!o.isSkinnedMesh || !o.visible) return;
+        for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+          o.getVertexPosition(i, point).applyMatrix4(o.matrixWorld);
+          box.worldTop = Math.max(box.worldTop, point.y);
+          box.worldBottom = Math.min(box.worldBottom, point.y);
+          point.project(camera);
+          const px = (point.x + 1) * 0.5 * width;
+          const py = (1 - point.y) * 0.5 * height;
+          box.top = Math.min(box.top, py);
+          box.bottom = Math.max(box.bottom, py);
+          box.left = Math.min(box.left, px);
+          box.right = Math.max(box.right, px);
+        }
+      });
+      return Number.isFinite(box.top) ? box : null;
     },
     /** Which clip is playing, by path; null before the fighter is built. */
     get clip() { return taunting?.path ?? (parts ? clipPath : null); },
@@ -380,6 +463,10 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     get taunting() { return taunting !== null; },
     /** True once a look is on show. */
     get built() { return parts !== null; },
+    /** The look on show (committed plus any preview), or null before the first body; for tests and the preview. */
+    get look() { return parts?.look ?? null; },
+    /** True while a body is being built behind the one on show. */
+    get building() { return building; },
     /** The scale that fits the clips to this body's legs, for tests. */
     get hipScale() { return parts?.hipScale ?? null; },
     /** The fitted action of a clip, for tests; null while its file is still loading. */
@@ -387,11 +474,15 @@ export function createGymFighter({ scene, roster, reduced = () => false }) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      token++;
       if (parts) release(parts);
       parts = null;
       scene.remove(group);
-      disposeGloveMaterials();
+      // The glove materials are cached by colour and shared, so the last fighter to go frees them.
+      alive -= 1;
+      if (alive <= 0) {
+        alive = 0;
+        disposeGloveMaterials();
+      }
     },
   };
 }

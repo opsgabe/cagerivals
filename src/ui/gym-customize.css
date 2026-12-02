@@ -1,0 +1,393 @@
+/* The Customize tab of the gym (src/ui/gym-customize.js): a category list on the left, an item grid in a panel on the
+   right, and the fighter between them, drawn by the stage on the canvas under all this. On a small screen the categories
+   become a strip on top of the grid, and a phone held upright makes the panel a sheet above the rail. The panel has a
+   fixed size and the grid scrolls inside it, so nothing moves when the catalog arrives or a message appears (spec 7.2).
+   Everything over the 3D view has a backing of at least 0.88 (spec 7.7, rule 3). Colours, type and spacing come from the
+   tokens in base.css; the buttons are the shared ones in dialogs.css. */
+
+:root {
+  --cr-cust-w: 416px;
+  --cr-cust-cats-w: 204px;
+  --cr-cust-card-h: 68px;
+  --cr-cust-top: calc(var(--cr-gym-bar) + var(--cr-space-2));
+}
+
+@media (min-width: 1700px) {
+  :root {
+    --cr-cust-w: 476px;
+    --cr-cust-card-h: 76px;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --cr-cust-w: 352px;
+    --cr-cust-card-h: 64px;
+    --cr-cust-top: calc(var(--cr-gym-bar) + var(--cr-space-1));
+  }
+}
+
+.cr-cust {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.cr-cust[hidden] {
+  display: none !important;
+}
+
+/* ---- Categories: a list at the left, above the rail ---- */
+
+.cr-cust-cats {
+  position: absolute;
+  top: var(--cr-cust-top);
+  left: var(--cr-gym-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-1);
+  width: var(--cr-cust-cats-w);
+  padding: var(--cr-space-2);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+}
+
+.cr-cust-cat {
+  justify-content: flex-start;
+  gap: var(--cr-space-2);
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.cr-cust-cat:hover {
+  border-color: var(--cr-line-strong);
+}
+
+/* The marker is in every row's box all the time and only drawn on the chosen one, so choosing moves nothing. It is a
+   glyph, not only the gold. */
+.cr-cust-cat-marker {
+  width: 1ch;
+  visibility: hidden;
+}
+
+.cr-cust-cat.is-on {
+  color: var(--cr-gold);
+}
+
+.cr-cust-cat.is-on .cr-cust-cat-marker {
+  visibility: visible;
+}
+
+/* ---- The panel on the right ---- */
+
+.cr-cust-panel {
+  position: absolute;
+  top: var(--cr-cust-top);
+  right: max(var(--cr-space-4), env(safe-area-inset-right));
+  bottom: max(var(--cr-space-4), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--cr-space-2);
+  width: var(--cr-cust-w);
+  padding: var(--cr-space-3);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-gym-backing);
+  pointer-events: auto;
+}
+
+.cr-cust-title {
+  flex: none;
+  margin: 0;
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step-1);
+  font-stretch: condensed;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cr-cust-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cr-cust-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--cr-space-2);
+}
+
+/* ---- Item cards ---- */
+
+.cr-cust-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: center;
+  justify-content: stretch;
+  gap: var(--cr-space-1) var(--cr-space-2);
+  min-height: var(--cr-cust-card-h);
+  padding: var(--cr-space-2);
+  text-align: left;
+}
+
+.cr-cust-card-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--cr-step-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-cust-swatch {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--cr-line-strong);
+  border-radius: 50%;
+}
+
+.cr-cust-card-state {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-1);
+  min-width: 0;
+  color: var(--cr-dim);
+  font-family: var(--cr-font-text);
+  font-size: var(--cr-step--1);
+  font-stretch: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: none;
+}
+
+.cr-cust-card-word {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The check beside the word Equipped, drawn only on the worn item's card. */
+.cr-cust-card-mark {
+  display: none;
+  flex: none;
+  width: 5px;
+  height: 10px;
+  margin: 0 3px 2px 2px;
+}
+
+.cr-cust-card[data-state="equipped"] {
+  border-color: var(--cr-gold);
+}
+
+.cr-cust-card[data-state="equipped"] .cr-cust-card-state {
+  color: var(--cr-gold);
+}
+
+.cr-cust-card[data-state="equipped"] .cr-cust-card-mark {
+  display: block;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(40deg);
+}
+
+/* A previewed card is marked by its word and a dashed edge, not by colour. */
+.cr-cust-card.is-previewing {
+  border-style: dashed;
+  border-color: var(--cr-text);
+}
+
+.cr-cust-card.is-previewing .cr-cust-card-state {
+  color: var(--cr-text);
+}
+
+.cr-cust-card[data-state="locked"] {
+  border-style: dashed;
+}
+
+/* The catalog is on its way: cards of the same size, so nothing moves when it arrives. */
+.cr-cust-card.is-skeleton {
+  display: block;
+  border: 1px solid var(--cr-line);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface-2);
+  opacity: 0.6;
+}
+
+/* ---- Body: the pickers and the sliders ---- */
+
+.cr-cust-body {
+  display: grid;
+  gap: var(--cr-space-3);
+}
+
+.cr-cust-body .cr-body {
+  margin-top: var(--cr-space-1);
+}
+
+/* ---- The line under the grid ---- */
+
+.cr-cust-line {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cr-space-2) var(--cr-space-3);
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px solid var(--cr-danger);
+  border-left-width: 3px;
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+}
+
+.cr-cust-line-text {
+  flex: 1 1 160px;
+  margin: 0;
+  font-size: var(--cr-step--1);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cr-cust-line-text::before {
+  content: "Problem: ";
+  color: var(--cr-danger);
+  font-weight: 700;
+}
+
+/* ---- The caption under the fighter on this tab ---- */
+
+/* Customize shows what is previewed where his name and Taunt stand; the caption keeps to the free middle, between the
+   rail and the panel, which is where the stage puts the fighter. */
+.cr-gym[data-tab="customize"] .cr-gym-taunt {
+  display: none;
+}
+
+.cr-gym[data-tab="customize"] .cr-gym-caption-name {
+  font-size: var(--cr-step-0);
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* The name is in the top bar; the row under the fighter speaks only while something is previewed. It keeps its box. */
+.cr-gym[data-tab="customize"] .cr-gym-caption-row:not(.is-captioned) {
+  visibility: hidden;
+}
+
+/* From a tablet's size up the name plate follows the fighter, who stands in the free middle (gym.css, D95). Where the stage does not
+   lay tags over the picture (a phone) it is centred in that middle by hand: between the mode card and the panel. */
+@media (max-width: 699px), (max-height: 500px) {
+  .cr-gym[data-tab="customize"] .cr-gym-caption {
+    left: calc((var(--cr-gym-left) + var(--cr-space-4) + 100vw - var(--cr-cust-w) - var(--cr-space-4)) / 2);
+    width: min(320px, calc(100vw - var(--cr-gym-left) - var(--cr-cust-w) - 3 * var(--cr-space-4)));
+    transform: translateX(-50%);
+  }
+}
+
+/* ---- A small screen: the categories become a strip on top of the grid ---- */
+
+@media (max-width: 900px) {
+  .cr-cust-cats {
+    top: var(--cr-cust-top);
+    right: max(var(--cr-space-4), env(safe-area-inset-right));
+    left: auto;
+    flex-direction: row;
+    gap: 2px;
+    width: var(--cr-cust-w);
+    padding: var(--cr-space-1);
+    border-bottom: 0;
+    border-radius: var(--cr-radius) var(--cr-radius) 0 0;
+    background: var(--cr-surface);
+  }
+
+  .cr-cust-cat {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    padding-left: var(--cr-space-1);
+    padding-right: var(--cr-space-1);
+    gap: 2px;
+  }
+
+  .cr-cust-panel {
+    top: calc(var(--cr-cust-top) + 52px);
+    bottom: max(var(--cr-space-2), env(safe-area-inset-bottom));
+    border-top-color: transparent;
+    border-radius: 0 0 var(--cr-radius) var(--cr-radius);
+    background: var(--cr-surface);
+    padding: var(--cr-space-2);
+  }
+
+  .cr-cust-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cr-cust-card {
+    padding: 6px;
+  }
+
+  .cr-cust-card-name {
+    font-size: var(--cr-step--1);
+  }
+}
+
+/* A phone held upright: the panel is a sheet above the rail, as wide as the window, with the categories as its strip. The
+   rail is 224 px tall here (gym.css), and the fighter is framed in the room above the sheet. */
+@media (max-width: 560px) and (orientation: portrait) {
+  :root {
+    --cr-cust-sheet: min(26vh, 220px);
+  }
+
+  .cr-cust-cats {
+    top: auto;
+    right: 0;
+    bottom: calc(var(--cr-gym-sheet) + var(--cr-cust-sheet));
+    width: auto;
+    left: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 1px solid var(--cr-line);
+    border-bottom: 0;
+  }
+
+  .cr-cust-panel {
+    top: auto;
+    right: 0;
+    bottom: var(--cr-gym-sheet);
+    left: 0;
+    width: auto;
+    height: var(--cr-cust-sheet);
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top-color: transparent;
+  }
+
+  .cr-gym[data-tab="customize"] .cr-gym-caption {
+    left: 50%;
+    bottom: calc(var(--cr-gym-sheet) + var(--cr-cust-sheet) + 52px + 8px);
+    width: min(320px, calc(100vw - 2 * var(--cr-gym-gutter)));
+  }
+}
+
+@media (forced-colors: active) {
+  .cr-cust-card[data-state="equipped"],
+  .cr-cust-card.is-previewing {
+    border-width: 2px;
+  }
+}

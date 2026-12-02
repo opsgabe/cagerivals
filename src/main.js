@@ -58,7 +58,7 @@ import { GAME_VERSION, parseRoomCode } from './services/contract.js';
 import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
 import { createRecordBook, formatRecord, outcomeFor } from './services/records.js';
 import { createMenu } from './ui/menu.js';
-import { loadShape, savedFighters } from './ui/fighter-store.js';
+import { savedFighters } from './ui/fighter-store.js';
 import { createGymShell, openRenderer } from './shell/gym-shell.js';
 import { createLanding } from './shell/landing.js';
 import { createOnlineHub } from './ui/online.js';
@@ -403,6 +403,7 @@ const gymShell = createGymShell({
   onIdentity: () => refreshIdentity(),
   go: (name) => showLanding(name),
   fight: () => startOfflineFight(menu.getChoices()),
+  sparring: (name) => startOfflineFight(menu.getChoices(), name),
   tour: () => flow.toTour(),
   settings: (button) => settings.open(button),
   controls: (button) => openControls(button),
@@ -527,6 +528,7 @@ const resultPanel = createResultPanel(ui, {
     else flow.toMenu();
   },
   onLobby: () => onlineMatch.backToLobby(),
+  onFindAnother: () => onlineMatch.findAnother(),
 });
 
 // Closes every open dialog, newest first.
@@ -570,7 +572,7 @@ function presentFight() {
   } else {
     // The same words as the HUD and the fight: the player against the CPU.
     fightCast.corners = ['red', 'blue'];
-    fightCast.names = ['You', 'CPU'];
+    fightCast.names = ['You', cpuName];
     shownRecords = [formatRecord(records.get(me.id).offline), ''];
     scorebug.setBout(boutName(flow.lastChoices));
   }
@@ -627,6 +629,7 @@ function decorateResult(summary, state) {
   if (faults.length === 0 && offlineMatchId) {
     const told = records.recordMatch({ matchId: offlineMatchId, playerId: me.id, mode: 'offline', outcome: outcomeFor(result, 0) });
     if (!told.ok) console.warn(`[records] ${told.reason}`);
+    gymShell.fightEnded({ matchId: offlineMatchId, mode: 'offline', result, corner: 0 });
   }
   return {
     ...summary,
@@ -754,9 +757,12 @@ flow = createScreenFlow({
     refreshUi();
   },
 });
-// A fight on this device always gets the offline HUD and pause menu back.
-function startOfflineFight(choices) {
+// A fight on this device always gets the offline HUD and pause menu back. Quick Match's fallback names its CPU.
+let cpuName = 'CPU';
+function startOfflineFight(choices, cpu = 'CPU') {
   onlineMatch.resetPresentation();
+  cpuName = cpu;
+  if (cpu !== 'CPU') hud.setFighterNames(['', cpu]);
   flow.startFight(choices, { rules: offlineRules() });
 }
 menu.onFight((choices) => startOfflineFight(choices ?? menu.getChoices()));
@@ -869,9 +875,7 @@ lobby.onLeave(async () => {
   if (flow.screen === 'menu') showLanding('online', null);
 });
 
-// A new seat starts with the roster's fighter for its corner, so Ready works
-// without touching a picker, wearing the body sliders the player last used
-// online when this fight module has sliders. Asked once per room and corner.
+// A new seat starts wearing the player's own look from Customize, so Ready works without touching a picker. Asked once per room and corner.
 const fighterAsked = new Set();
 function ensureFighter(room) {
   const me = room?.members?.find((m) => m.id === service.identity.get().id);
@@ -879,11 +883,7 @@ function ensureFighter(room) {
   const key = `${room.code}:${me.corner}`;
   if (fighterAsked.has(key)) return;
   fighterAsked.add(key);
-  const base = roster.defaults?.[me.corner === 'blue' ? 1 : 0];
-  if (!base) return;
-  const shape = Array.isArray(roster.shape) ? loadShape('online') : null;
-  const choice = shape ? { ...base, shape } : base;
-  lobbyCommand('fighter', () => service.rooms.setFighter(choice));
+  lobbyCommand('fighter', () => service.rooms.setFighter(gymShell.lookChoice()));
 }
 
 const onlineMatch = createOnlineMatch({
@@ -893,12 +893,14 @@ const onlineMatch = createOnlineMatch({
     confirm: (options) => confirmDialog(ui, options),
     leaveRoom,
     // The room's result counts once in this player's private record.
-    recordResult({ matchId, myCorner, result }) {
+    recordResult({ matchId, myCorner, result, mode = 'private' }) {
       const playerId = service.identity.get().id;
-      const told = records.recordMatch({ matchId, playerId, mode: 'private', outcome: outcomeFor(result, myCorner) });
+      const told = records.recordMatch({ matchId, playerId, mode, outcome: outcomeFor(result, myCorner) });
       if (!told.ok) console.warn(`[records] ${told.reason}`);
-      return formatRecord(records.get(playerId).private);
+      gymShell.fightEnded({ matchId, mode, result, corner: myCorner });
+      return formatRecord(records.get(playerId)[mode]);
     },
+    findAnother: () => gymShell.quick?.start(),
     // Back from a match to a landing panel, with a line for the player.
     exit(name, message) {
       landing.set(name);
@@ -907,6 +909,7 @@ const onlineMatch = createOnlineMatch({
       if (!message) return;
       if (landing.is('lobby')) lobby.setError(message);
       else if (landing.is('online')) onlineHub.setError(message);
+      else if (landing.isGym()) gym.setNotice(message);
     },
   },
 });
@@ -916,7 +919,7 @@ service.rooms.subscribe((room) => {
   const had = lastRoom;
   lastRoom = room;
   const selfId = service.identity.get().id;
-  gym.setRoomBadge(room);
+  gym.setRoomBadge(room?.mode === 'casual' ? null : room);
   if (room) {
     lobby.render(room, {
       selfId,
@@ -930,7 +933,7 @@ service.rooms.subscribe((room) => {
     // Removed by the room (away too long, or the room closed).
     showLanding('online');
     onlineHub.setError('You are no longer in that room.');
-  } else if (room && !had && !roomRequest && (landing.isGym() || landing.is('online'))) {
+  } else if (room && !had && !roomRequest && room.mode !== 'casual' && (landing.isGym() || landing.is('online'))) {
     // Back in a room after a reload: straight to its lobby.
     showLanding('lobby');
   }
@@ -1065,6 +1068,7 @@ window.cageRivalsShell = {
   get referee() { return { visible: referee.group.visible, act: referee.act, pose: referee.pose, position: referee.position }; },
   screens: () => ({ screen: flow.screen, landing: landing.name, online: flow.online }),
   gymMemory: () => gymShell.memory(), // geometries and textures on the GPU, for the leak check (read only)
+  gymLook: () => gymShell.look(), // the look the gym, a fight and a room wear (read only)
   // Lighting: the preset, the stage the levels follow and the exposure, for
   // tests; refreshLights() applies the preset again after a test changes it.
   get lights() { return { preset: lighting.preset, stage: lighting.stage, exposure: renderer.toneMappingExposure }; },
@@ -1084,7 +1088,7 @@ const firstScreen = ['menu', 'gym', 'tour', 'fight'].includes(asked)
   ? asked
   : VIEWER_PARAMS.some((name) => params.has(name)) ? 'tour' : 'menu';
 if (firstScreen === 'tour') flow.toTour();
-else if (firstScreen === 'fight') flow.startFight(savedFighters(roster), { skipWalk: true, rules: offlineRules() });
+else if (firstScreen === 'fight') flow.startFight(savedFighters(roster, undefined, gymShell.lookChoice()), { skipWalk: true, rules: offlineRules() });
 else {
   landing.start(params, Boolean(invitedCode)); // the tab a link names, or the online hub for an invite
   flow.toMenu();

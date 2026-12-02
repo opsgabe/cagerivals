@@ -38,6 +38,10 @@
 //                                   back to the lobby
 //   (room gone)                     the online hub, with a message
 //
+// A Quick Match room (mode 'casual', made by the service's matchmaking, not by a player) has no lobby and no hub to go back
+// to. Wherever the list above says lobby or online hub, a casual room is left and the player lands in the Gym with a
+// line, and the result offers Rematch, Find another opponent (leave, then search again) and Back to Gym.
+//
 // After a reload in the middle of a match the fight is gone with the old
 // page, but the match is not, so nobody can wipe a fight they are losing:
 //   guest, match 'active'           result screen, waiting for the host's result
@@ -71,10 +75,11 @@ export function createOnlineMatch({
   resultPanel,
   labelOf = (choice) => choice?.model ?? '',
   // exit(landing, message): back to 'lobby', 'online' or 'gym' from a match.
+  // findAnother(): after a Quick Match, the page searches again (the room has been left by then).
   // confirm({ title, message, confirmLabel }): resolves true or false.
   // leaveRoom(): leaves the room the way the lobby does; resolves when done.
   // loadingText: the HUD line while an online fight loads.
-  // recordResult({ matchId, myCorner, result }): optional; counts the room's
+  // recordResult({ matchId, myCorner, result, mode }): optional; mode is 'private' or 'casual'; counts the room's
   //   result in this player's record (once per match) and returns the
   //   record to show, such as '4-1-0', or ''.
   ui,
@@ -92,6 +97,7 @@ export function createOnlineMatch({
   let ticker = null;
   let asking = false;        // a leave question is up
   let reloaded = false;      // the match is shown after this page reloaded, with no fight here
+  let leaving = false;       // this screen is leaving the room: the last snapshots on the way out are not a match to show
   let opponentWas = null;    // the opponent's connection at the last check, for 'is back'
   let backTicks = 0;         // ticks left on the 'is back' chip
   const handledOrphans = new Set(); // match ids found without a fight here, already dealt with
@@ -164,6 +170,25 @@ export function createOnlineMatch({
     resetPresentation();
   }
 
+  // Leaves the room without the snapshots on the way out being taken for a match this screen has to show (a finished match
+  // that is still in the room while this player is going is the shape of one found after a reload).
+  async function leaveRoomQuietly() {
+    leaving = true;
+    try {
+      await ui.leaveRoom();
+    } finally {
+      leaving = false;
+    }
+  }
+
+  // A Quick Match room has no lobby: it is left, and the player lands in the Gym.
+  function exitCasual(message = '') {
+    endPresentation();
+    ui.exit('gym', message);
+    resetPresentation();
+    leaveRoomQuietly().catch((error) => console.error('[online] could not leave the quick room:', error));
+  }
+
   // ---- Starting --------------------------------------------------------
 
   function startMatch(next) {
@@ -206,6 +231,7 @@ export function createOnlineMatch({
       myCorner: me.corner,
       myId: me.id,
       myName: me.displayName,
+      casual: next.mode === 'casual',
       oppId: opponentOf(next)?.id ?? null,
       oppName: opponentOf(next)?.displayName ?? 'Opponent',
       rules: next.match.rules ?? null,
@@ -223,7 +249,17 @@ export function createOnlineMatch({
   async function failed(id, error) {
     if (match?.id !== id) return;
     const reason = error?.message ? String(error.message) : String(error ?? 'unknown');
-    exitTo('lobby', 'The fight could not be loaded on this screen, so the match was called off.');
+    const words = 'The fight could not be loaded on this screen, so the match was called off.';
+    if (match.casual) {
+      // Tell the room first, then leave it: a room that is gone cannot be told. The room's own note for this ends "Back to the
+      // lobby", which a quick room has none of, so these words are the ones said.
+      match.exitLine = words;
+      const told = await service.rooms.reportFailed(id, reason);
+      if (!told.ok && told.error?.code !== 'STALE') console.warn('[online] reportFailed failed:', told.error?.message);
+      if (match?.id === id) exitCasual(words);
+      return;
+    }
+    exitTo('lobby', words);
     const result = await service.rooms.reportFailed(id, reason);
     if (!result.ok && result.error?.code !== 'STALE') console.warn('[online] reportFailed failed:', result.error?.message);
   }
@@ -368,7 +404,9 @@ export function createOnlineMatch({
     resultPanel.show({
       winner: null,
       fighters: fightersFor(),
-      online: { waitingForResult: true, isHost: isHost(), rematch: 'none', opponent: match.oppName },
+      online: {
+        waitingForResult: true, isHost: isHost(), rematch: 'none', opponent: match.oppName, casual: match.casual,
+      },
     });
   }
 
@@ -389,7 +427,11 @@ export function createOnlineMatch({
       if (reloaded) return 'Your fight was lost when this page reloaded, so it counts as a forfeit.';
       return 'The match counts as a forfeit.';
     }
-    if (isHost()) return 'Your result is the room result. No netcode yet.';
+    if (isHost()) {
+      return match.casual
+        ? `Your result is the room result. No netcode yet: ${opp} was played by the CPU on your screen.`
+        : 'Your result is the room result. No netcode yet.';
+    }
     if (reloaded) return "The host's result counts. No netcode yet.";
     return `The host's result counts. Your screen showed the CPU standing in for ${opp}, so it may have ended differently.`;
   }
@@ -414,7 +456,9 @@ export function createOnlineMatch({
     const draw = winner === null && result.method === 'decision';
     let record = '';
     try {
-      record = ui.recordResult?.({ matchId: match.id, myCorner: match.myCorner, result }) ?? '';
+      record = ui.recordResult?.({
+        matchId: match.id, myCorner: match.myCorner, result, mode: match.casual ? 'casual' : 'private',
+      }) ?? '';
     } catch (error) {
       console.error('[online] the record could not be kept:', error);
     }
@@ -436,22 +480,30 @@ export function createOnlineMatch({
   function rematchView() {
     const opponent = opponentOf(room);
     const name = opponent?.displayName ?? match?.oppName ?? 'your opponent';
+    const casual = Boolean(match?.casual);
     if (isGone()) {
       return {
         rematch: 'unavailable',
         canRematch: false,
         opponent: name,
-        reason: 'You were away too long and lost your place in this room. Back to lobby takes you to the online menu.',
+        casual,
+        reason: casual
+          ? 'You were away too long and lost your place in this match. Back to Gym takes you home.'
+          : 'You were away too long and lost your place in this room. Back to lobby takes you to the online menu.',
       };
     }
     if (!opponent || opponent.connection === 'disconnected') {
-      return { rematch: 'unavailable', canRematch: false, opponent: name, reason: 'A rematch needs both players in the room.' };
+      return {
+        rematch: 'unavailable', canRematch: false, opponent: name, casual, reason: 'A rematch needs both players in the room.',
+      };
     }
     const votes = room?.rematchVotes ?? [];
     const mine = votes.includes(selfId());
     const theirs = votes.includes(opponent.id);
     const rematch = mine && theirs ? 'starting' : mine ? 'you' : theirs ? 'them' : 'none';
-    return { rematch, canRematch: true, opponent: name };
+    return {
+      rematch, canRematch: true, opponent: name, casual,
+    };
   }
 
   // ---- The HUD's connection chip -----------------------------------------
@@ -516,7 +568,9 @@ export function createOnlineMatch({
       resultPanel.show({
         winner: null,
         fighters: [],
-        online: { waitingForResult: true, isHost: true, rematch: 'none', opponent: match.oppName },
+        online: {
+          waitingForResult: true, isHost: true, rematch: 'none', opponent: match.oppName, casual: match.casual,
+        },
       });
       concede(roomMatch);
       return;
@@ -525,7 +579,9 @@ export function createOnlineMatch({
       winner: null,
       fighters: [],
       note: "This page reloaded, so your fight is gone. The host's fight goes on and its result counts.",
-      online: { waitingForResult: true, rematch: 'none', opponent: match.oppName },
+      online: {
+        waitingForResult: true, rematch: 'none', opponent: match.oppName, casual: match.casual,
+      },
     });
   }
 
@@ -544,8 +600,10 @@ export function createOnlineMatch({
 
   function handleRoom(next) {
     room = next;
+    if (leaving) return;
     if (!next) {
-      if (match) exitTo('online', 'You are no longer in that room.');
+      if (match?.casual) exitCasual('You are no longer in that match.');
+      else if (match) exitTo('online', 'You are no longer in that room.');
       return;
     }
     const roomMatch = next.match;
@@ -560,7 +618,8 @@ export function createOnlineMatch({
     // Back in the lobby: the match was cancelled or failed, or a player chose
     // Back to lobby after it. The room's notice says which.
     if (next.status === 'lobby' || !roomMatch || roomMatch.id !== match.id) {
-      exitTo('lobby');
+      if (match.casual) exitCasual(match.exitLine ?? (next.notice && !/lobby/i.test(next.notice) ? next.notice : 'The match was called off.'));
+      else exitTo('lobby');
       return;
     }
     if (roomMatch.status === 'active') scheduleRelease(roomMatch.startAt);
@@ -587,11 +646,15 @@ export function createOnlineMatch({
 
   async function backToLobby() {
     if (!match) return;
+    if (match.casual) {
+      await leaveMatch('gym');
+      return;
+    }
     if (isGone()) {
       // This player's seat is already gone, so the room has no lobby for
       // them: leave properly and say why on the online menu.
       endPresentation();
-      await ui.leaveRoom();
+      await leaveRoomQuietly();
       ui.exit('online', 'You were away too long and lost your place in that room.');
       resetPresentation();
       return;
@@ -609,9 +672,16 @@ export function createOnlineMatch({
   // Leaves the room from a match, without asking (the pause menu already did).
   async function leaveMatch(landing = 'online') {
     endPresentation();
-    await ui.leaveRoom();
+    await leaveRoomQuietly();
     ui.exit(landing, '');
     resetPresentation();
+  }
+
+  // After a Quick Match: leave the room, land in the Gym and search again.
+  async function findAnother() {
+    if (!match?.casual) return;
+    await leaveMatch('gym');
+    ui.findAnother?.();
   }
 
   // Asks first, in the words for where the player is, then leaves.
@@ -620,6 +690,12 @@ export function createOnlineMatch({
     asking = true;
     const status = room?.match?.id === match.id ? room.match.status : null;
     const fighting = !officialShown && status !== 'completed';
+    // A quick match that is over has nothing to lose: the Gym is the way back, with no question.
+    if (match.casual && !fighting) {
+      asking = false;
+      await leaveMatch('gym');
+      return;
+    }
     // While the fight is still loading nobody has won yet: the room calls
     // the match off instead of giving it to the opponent.
     const question = !fighting
@@ -633,7 +709,7 @@ export function createOnlineMatch({
     } finally {
       asking = false;
     }
-    if (yes && match) await leaveMatch(fighting ? 'online' : 'gym');
+    if (yes && match) await leaveMatch(fighting && !match.casual ? 'online' : 'gym');
   }
 
   return {
@@ -652,6 +728,7 @@ export function createOnlineMatch({
     handleRoom,
     rematch,
     backToLobby,
+    findAnother,
     leaveMatch,
     askLeave,
     resetPresentation,

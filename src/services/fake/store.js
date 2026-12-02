@@ -17,6 +17,9 @@ export const KEYS = {
   currentRoom: 'cage-rivals.room.current',        // sessionStorage: the room this tab is in, so a reload can come back
   registry: (code) => `cage-rivals.rooms.${code}`, // localStorage: what a joiner can check before asking the host
   history: (id) => `cage-rivals.history.${id}`,    // localStorage: finished matches for one player
+  inventory: 'cage-rivals.inventory.v1',           // localStorage: what the player owns and wears, per device (not per tab)
+  wallet: 'cage-rivals.wallet.v1',                 // localStorage: the Cage Cash balance and its history, per device (not per tab)
+  social: (personId) => `cage-rivals.social.${personId}`, // localStorage: one person's friends, requests, blocks and reports; keyed by the lower-case display name, not the tab id
 };
 
 export function createStore(backing) {
@@ -32,7 +35,7 @@ export function createStore(backing) {
     }
   }
 
-  return {
+  const store = {
     // The parsed value, or null when it is missing, unreadable or broken JSON.
     read(key) {
       const raw = readRaw(key);
@@ -62,6 +65,14 @@ export function createStore(backing) {
         return false;
       }
     },
+    // For a change the player must be able to count on (an equip, a purchase): writes `value`, and when the browser refuses
+    // puts `previous` back in this tab's memory, so a change that was refused is never read back as if it had been kept.
+    // True when `value` reached the browser's storage.
+    writeOrKeep(key, value, previous) {
+      if (store.write(key, value)) return true;
+      store.write(key, previous);
+      return false;
+    },
     remove(key) {
       memory.delete(key);
       try {
@@ -71,4 +82,5 @@ export function createStore(backing) {
       }
     },
   };
+  return store;
 }

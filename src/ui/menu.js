@@ -1,12 +1,16 @@
 // The main menu, in two views inside one element. HOME has the title, a
 // one-line matchup, the FIGHT button and the way to everything else (choose
-// fighters, arena tour, controls, settings). SETUP has one panel per corner
-// with the pickers the fight module uses and, when the roster lists body
-// sliders (roster.shape), a folded Body section under them. It builds its own
+// fighters, arena tour, controls, settings). SETUP has one panel per corner:
+// the red corner is the player's own fighter, which is set in the gym's
+// Customize tab, so its panel points there; the blue corner (the CPU) has the
+// pickers the fight module uses and, when the roster lists body sliders
+// (roster.shape), a folded Body section under them. It builds its own
 // DOM inside the parent it is given and knows nothing about the 3D scene.
 //
 //   const menu = createMenu(document.getElementById('ui'), roster);
 //   menu.onFight((choices) => startFight(choices));   // choices = [red, blue]
+//   menu.setYours(() => choice);                      // the player's own fighter, which is set in Customize (src/ui/look.js)
+//   menu.onCustomize((button) => showTab('customize'));
 //   menu.onTour(() => showTour());
 //   menu.onSettings((button) => settings.open(button));
 //   menu.show();                                       // opens on HOME
@@ -24,7 +28,7 @@ const CORNERS = [
 
 // One entry per picker, in the order they are shown. `options(roster)` returns
 // [text, value] pairs. `swatch` pickers hold a colour and show it as a dot.
-const PICKERS = [
+export const PICKERS = [
   { key: 'model', label: 'Fighter', options: (r) => (r.models ?? []).map((m) => (typeof m === 'string' ? [m, m] : [m.label ?? m.id, m.id])) },
   { key: 'height', label: 'Height', options: (r) => Object.entries(r.heights ?? {}) },
   { key: 'weight', label: 'Weight class', options: (r) => Object.keys(r.weights ?? {}).map((name) => [name, name]) },
@@ -79,7 +83,7 @@ function channel() {
 // The pickers to build: the ones the roster lists in `pickers` (all six when
 // it lists none), minus any whose option list is empty, since an empty select
 // would only show a blank box.
-function pickersFor(roster) {
+export function pickersFor(roster) {
   const wanted = Array.isArray(roster.pickers) ? new Set(roster.pickers) : null;
   return PICKERS
     .filter((picker) => !wanted || wanted.has(picker.key))
@@ -108,6 +112,9 @@ export function createMenu(parent, roster) {
   const controlsChannel = channel();
   const retryChannel = channel();
   const backChannel = channel();
+  const customizeChannel = channel();
+  let yours = null; // () => FighterChoice: the player's own fighter, from Customize
+  let customizeButton = null;
   const pickers = pickersFor(roster);
   const shapeKeys = shapeKeysFor(roster.shape);
   const selects = [];   // [corner index][picker key] -> <select>, shown pickers only
@@ -180,6 +187,21 @@ export function createMenu(parent, roster) {
     heading.append(el('span', `cr-corner-tag cr-${corner.key}`, corner.title), el('span', 'cr-corner-who', ` · ${corner.who}`));
     heading.id = `${uid}-${corner.key}`;
     panel.setAttribute('aria-labelledby', heading.id);
+    // The player's own fighter is not picked here: Customize holds the look, the body and the sliders, so there is one look
+    // for the gym, an offline fight and a private room.
+    if (index === 0) {
+      const note = el('p', 'cr-corner-note', 'Your fighter is set in Customize.');
+      const open = button('cr-corner-customize', 'Open Customize');
+      customizeButton = open;
+      actionButtons.push(open);
+      panel.append(heading, note, open);
+      selects.push({});
+      corners.append(panel);
+      const versus = el('div', 'cr-menu-versus', 'VS');
+      versus.setAttribute('aria-hidden', 'true');
+      corners.append(versus);
+      return;
+    }
     const fields = el('div', 'cr-corner-fields');
     const cornerSelects = {};
 
@@ -232,11 +254,6 @@ export function createMenu(parent, roster) {
       panel.append(body.element);
     }
     corners.append(panel);
-    if (index === 0) {
-      const versus = el('div', 'cr-menu-versus', 'VS');
-      versus.setAttribute('aria-hidden', 'true');
-      corners.append(versus);
-    }
   });
 
   // How long the fight is: the same for both corners, so it sits under them.
@@ -293,6 +310,7 @@ export function createMenu(parent, roster) {
   function getChoices() {
     return CORNERS.map((corner, index) => {
       const defaults = roster.defaults?.[index] ?? {};
+      if (index === 0) return (yours ? yours() : null) ?? { ...defaults };
       const choice = {};
       for (const picker of PICKERS) {
         const select = selects[index][picker.key];
@@ -361,6 +379,7 @@ export function createMenu(parent, roster) {
 
   for (const fight of fightButtons) fight.addEventListener('click', guarded(() => fightChannel.emit(getChoices())));
   chooseButton.addEventListener('click', guarded(showSetup));
+  customizeButton?.addEventListener('click', guarded(() => customizeChannel.emit(customizeButton)));
   // A page with its own landing screen (the gym) takes Back itself;
   // without a listener Back returns to this menu's own HOME view.
   backButton.addEventListener('click', guarded(() => {
@@ -417,6 +436,13 @@ export function createMenu(parent, roster) {
     // plus `shape` when that fighter's body sliders are not all 0.
     getChoices,
 
+    // The player's own fighter: `fn` returns the FighterChoice Customize has set (the red corner). Without it the red corner is
+    // the roster's default. The setup panel points to Customize, and onCustomize hears that button.
+    setYours(fn) {
+      yours = typeof fn === 'function' ? fn : null;
+      updateMatchup();
+    },
+
     // The rounds picked in SETUP: 1, 3 or 5. Kept like the other pickers.
     getRounds() {
       const n = Number(roundsSelect.value);
@@ -458,6 +484,7 @@ export function createMenu(parent, roster) {
     onSettings: (cb) => settingsChannel.add(cb),
     onControls: (cb) => controlsChannel.add(cb),
     onRetry: (cb) => retryChannel.add(cb),
+    onCustomize: (cb) => customizeChannel.add(cb),
     // Back in SETUP. With a listener, Back no longer opens HOME by itself.
     onBack: (cb) => backChannel.add(cb),
   };

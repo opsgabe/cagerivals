@@ -71,7 +71,7 @@ export function escapeStep({ dialog = false, menu = false, drawer = false, landi
 /**
  * @param {object} parts
  * @param {{ show(target?: HTMLElement): void, hide(): void, setTab?(name: string): void, focusTab?(): boolean,
- *           dismiss?(): boolean, setBusy(busy: boolean, text?: string): void, setError(text: string, options?: object): void }} parts.gym
+ *           dismiss?(): boolean, dismissDrawer?(): boolean, setBusy(busy: boolean, text?: string): void, setError(text: string, options?: object): void }} parts.gym
  * @param {{ showSetup(): void, hide(): void, setBusy(...args: unknown[]): void, setError(...args: unknown[]): void }} parts.menu
  * @param {{ show(target?: HTMLElement | null): void, hide(): void, back(): void }} parts.onlineHub
  * @param {{ show(): void, hide(): void, back(): void }} parts.lobby
@@ -81,6 +81,7 @@ export function escapeStep({ dialog = false, menu = false, drawer = false, landi
 export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () => ['gym'] }) {
   let current = 'gym';
   let error = ''; // the failed offline load the gym or setup panel is showing
+  let linked = false; // a link named a tab: the first time the panels show, they show that tab, not the gym
 
   // Shows one landing panel and hides the others. A lobby with no room to show falls back to the online hub, and a tab
   // this build does not have falls back to the gym.
@@ -107,7 +108,8 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
     show() {
       // A fight always comes back to the gym tab, whichever tab FIGHT was pressed on; and back on setup only after a
       // fight from there failed.
-      if (isGymName(current) || (current === 'setup' && !error)) current = 'gym';
+      if (!linked && (isGymName(current) || (current === 'setup' && !error))) current = 'gym';
+      linked = false;
       show(current);
     },
     hide() {
@@ -142,6 +144,7 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
       const link = resolveLink(params, { tabs: tabs(), invited });
       if (link.warning) console.warn(link.warning);
       current = link.landing;
+      linked = true;
       return link;
     },
     /**
@@ -149,9 +152,14 @@ export function createLanding({ gym, menu, onlineHub, lobby, hasRoom, tabs = () 
      * own step before this. Returns true when it did something.
      */
     escape() {
-      const menuClosed = Boolean(gym.dismiss?.());
-      const step = escapeStep({ menu: menuClosed, landing: current });
-      if (step === 'menu') return true;
+      // A menu or drawer of the gym is only the gym's to close while the gym is what is on screen: on Match options, the
+      // online hub or a lobby, Escape goes back one step and leaves them as they are.
+      const onGym = isGymName(current);
+      const menuClosed = onGym && Boolean(gym.dismiss?.());
+      // The friends drawer is the next layer: it closes only when no small menu did.
+      const drawerClosed = onGym && !menuClosed && Boolean(gym.dismissDrawer?.());
+      const step = escapeStep({ menu: menuClosed, drawer: drawerClosed, landing: current });
+      if (step === 'menu' || step === 'drawer') return true;
       if (step === 'tab') {
         show('gym');
         gym.focusTab?.();

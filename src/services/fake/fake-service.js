@@ -23,19 +23,35 @@
 //
 // There is no netcode: each tab runs its own fight against the CPU, and only
 // the host's result counts. The screens say so.
+//
+// A Quick Match (matchmaking.js) is a room of mode 'casual' that two searching tabs are put in together. It has no lobby: once the
+// second fighter has joined, the authority waits CASUAL_START_DELAY_MS (the "Match found" panel), readies both and starts it
+// (room-authority.js casualStart), and a room that cannot start in CASUAL_GIVE_UP_MS is let go. A casual room is never offered
+// to friends and never joins a party's room.
+//
+// Friends and parties (presence.js, social.js, party.js) ride a second channel
+// shared by every tab: who is here, friend requests, party invites. They are
+// real between tabs of one browser and nothing else; there are no invented
+// friends.
 
 import {
   GAME_VERSION, HEARTBEAT_MS, RECONNECT_GRACE_SECONDS, REQUEST_TIMEOUT_MS, ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH, ROOM_SIZE, STALE_AFTER_MS,
 } from '../config.js';
 import {
-  applyRules, defaultRules, fail, ok, parseRoomCode,
+  applyRules, checkDisplayName, defaultRules, fail, ok, parseRoomCode,
 } from '../contract.js';
 import { KEYS, createStore } from './store.js';
 import { createIdentity, makeId } from './identity.js';
+import { createInventory } from './inventory.js';
+import { createWallet } from './wallet.js';
+import { createMatchmaking } from './matchmaking.js';
+import { createParty } from './party.js';
+import { createPresence } from './presence.js';
+import { createSocial, personIdOf } from './social.js';
 import {
-  applyCommand, createRoom, isNewer, markConnected, markReconnecting, memberTimedOut, practiceReady,
-  practiceWantsReady, takeOver,
+  CASUAL_GIVE_UP_MS, CASUAL_RETRY_MS, CASUAL_START_DELAY_MS, applyCommand, casualStart, casualWantsStart, createRoom, isNewer,
+  markConnected, markReconnecting, memberTimedOut, practiceReady, practiceWantsReady, takeOver,
 } from './room-authority.js';
 
 const CHANNEL_PREFIX = 'cage-rivals-room-v1:';
@@ -67,10 +83,13 @@ export function createFakeService({
   clearTimer,
   gameVersion = GAME_VERSION,
   pageEvents = null,
+  hidden = () => false,
 }) {
   const local = createStore(storage);
   const tab = createStore(session);
   const identity = createIdentity({ local, session: tab, random });
+  const wallet = createWallet({ store: local, now });
+  const inventory = createInventory({ store: local, roster, wallet });
   const myId = () => identity.get().id;
   const ctx = () => ({ now: now(), roster, makeId: (prefix) => makeId(random, prefix) });
 
@@ -81,6 +100,8 @@ export function createFakeService({
   let tickTimer = null;
   let lastTickAt = null;      // when tick() last ran, to notice this tab was frozen
   let practiceTimer = null;
+  let casualTimer = null;     // authority only: starts a Quick Match room by itself
+  let casualSince = null;     // when that room first had both fighters
   let disposed = false;
 
   // Authority only: when each member was last heard from, and the round trip they report.
@@ -94,6 +115,55 @@ export function createFakeService({
   const pending = new Map();  // requestId -> { resolve, timer, sentAt }
   const inflight = new Map(); // command key -> the promise already running for it
   const subscribers = new Set();
+
+  // --- friends, presence and party ---------------------------------------
+
+  // What this tab is doing, in the words the friends list shows (Online, In lobby, In match, Away).
+  function ownPresence() {
+    // A Quick Match room has no lobby: whoever is in one is "In match".
+    if (room && room.status !== 'closed') return room.status === 'match' || room.mode === 'casual' ? 'match' : 'lobby';
+    return hidden() ? 'away' : 'online';
+  }
+  let party = null; // made below, once presence and social exist; the first presence message already asks it a question
+  let matchmaking = null; // made below, after the party
+  const me = () => ({ tabId: myId(), personId: personIdOf(identity.get().displayName), displayName: identity.get().displayName });
+  const presence = createPresence({
+    channelFactory,
+    now,
+    random,
+    setTimer,
+    clearTimer,
+    self: me,
+    state: () => ({
+      presence: ownPresence(),
+      // A lobby with a free seat is one a friend may join (a Quick Match room is not).
+      room: room && room.status === 'lobby' && room.mode !== 'casual' && room.members.length < ROOM_SIZE ? { code: room.code, open: true } : null,
+      party: party?.openInfo() ?? null,
+      queue: matchmaking?.queueInfo() ?? null,
+    }),
+  });
+  const social = createSocial({ store: local, presence, identity, now, random, onBlocked: (id) => party.handleBlock(id) });
+  party = createParty({
+    presence, social, identity, roster, now, random, setTimer, clearTimer, ownPresence,
+  });
+  matchmaking = createMatchmaking({
+    presence,
+    social,
+    party,
+    identity,
+    gameVersion,
+    now,
+    setTimer,
+    clearTimer,
+    // What a search may do with rooms. These skip the guard of the public `rooms` calls, which refuses while a pairing runs.
+    rooms: {
+      busy: () => Boolean(room) || joiningCode !== null,
+      current: () => room,
+      createCasual: (rules) => makeRoom(rules, 'casual'),
+      join: (code) => joinRoom(code),
+      leave,
+    },
+  });
 
   // --- what the screens see -------------------------------------------
 
@@ -118,6 +188,10 @@ export function createFakeService({
   }
 
   function notify() {
+    // A room made, started or closed changes what friends see and what the party carries (a Quick Match room is the party's business never).
+    party?.attachRoom(room?.mode === 'casual' ? null : room);
+    matchmaking?.roomChanged(room);
+    presence.publish();
     const view = current();
     for (const cb of [...subscribers]) {
       try {
@@ -208,8 +282,11 @@ export function createFakeService({
   function stopTimers() {
     if (tickTimer !== null) clearTimer(tickTimer);
     if (practiceTimer !== null) clearTimer(practiceTimer);
+    if (casualTimer !== null) clearTimer(casualTimer);
     tickTimer = null;
     practiceTimer = null;
+    casualTimer = null;
+    casualSince = null;
     lastTickAt = null;
   }
 
@@ -255,6 +332,7 @@ export function createFakeService({
     if (room.hostId !== myId()) isAuthority = false;
     saveCurrentRoom();
     schedulePractice();
+    scheduleCasual();
     notify();
   }
 
@@ -451,6 +529,34 @@ export function createFakeService({
     }, PRACTICE_READY_MS);
   }
 
+  // A Quick Match room starts by itself: CASUAL_START_DELAY_MS after both fighters are in (the "Match found" panel), then every
+  // CASUAL_RETRY_MS until both have set their look; a room that cannot start in CASUAL_GIVE_UP_MS is left.
+  function scheduleCasual() {
+    const wanted = isAuthority && casualWantsStart(room);
+    if (!wanted) {
+      if (casualTimer !== null) clearTimer(casualTimer);
+      casualTimer = null;
+      casualSince = null;
+      return;
+    }
+    if (casualTimer !== null) return;
+    const first = casualSince === null;
+    if (first) casualSince = now();
+    casualTimer = setTimer(() => {
+      casualTimer = null;
+      if (!isAuthority || !casualWantsStart(room)) return;
+      const out = casualStart(room, ctx());
+      if (out.room) {
+        commit(out.room, out.records);
+      } else if (now() - casualSince >= CASUAL_GIVE_UP_MS) {
+        casualSince = null;
+        applyLocal(myId(), 'leave', {});
+      } else {
+        scheduleCasual();
+      }
+    }, first ? CASUAL_START_DELAY_MS : CASUAL_RETRY_MS);
+  }
+
   // --- talking to the host --------------------------------------------
 
   function request(op, args) {
@@ -500,15 +606,24 @@ export function createFakeService({
     return typeof entry.updatedAt !== 'number' || now() - entry.updatedAt > ABANDONED_AFTER_MS;
   }
 
+  // A search for a Quick Match ends when the player makes or joins a room for something else; one that is already pairing is not interrupted.
+  const searchBusy = (line) => (matchmaking && !matchmaking.interrupt(line) ? fail('WRONG_STATE', 'Finding an opponent. Cancel the search first.') : null);
+
   function create(rulesPatch) {
-    return once('create', () => {
+    return searchBusy('Search ended: you made a room.') ?? makeRoom(rulesPatch, 'private');
+  }
+
+  function makeRoom(rulesPatch, mode) {
+    return once(`create:${mode}`, () => {
       if (disposed) return fail('WRONG_STATE');
       if (room || joiningCode) return fail('ALREADY_IN_ROOM');
       const rules = applyRules(defaultRules(), rulesPatch ?? {});
       if (!rules) return fail('INVALID_RULES');
       const code = newCode();
       if (!code) return fail('UNSUPPORTED', 'No free room code was found. Try again.');
-      room = createRoom({ code, host: identity.get(), rules, now: now(), gameVersion });
+      room = createRoom({
+        code, host: identity.get(), rules, now: now(), gameVersion, mode,
+      });
       openChannel(code);
       becomeAuthority();
       writeRegistry();
@@ -520,6 +635,10 @@ export function createFakeService({
   }
 
   function join(codeOrLink) {
+    return (room ? null : searchBusy('Search ended: you joined a room.')) ?? joinRoom(codeOrLink);
+  }
+
+  function joinRoom(codeOrLink) {
     const code = parseRoomCode(codeOrLink);
     return once(`join:${code}`, async () => {
       if (disposed) return fail('WRONG_STATE');
@@ -585,16 +704,25 @@ export function createFakeService({
       becomeAuthority();
       startTicking();
       commit(room);
-      return;
+    } else {
+      const result = await askToJoin(saved.code);
+      if (!result.ok) tab.remove(KEYS.currentRoom);
     }
-    const result = await askToJoin(saved.code);
-    if (!result.ok) tab.remove(KEYS.currentRoom);
+    // The search that made a Quick Match room was lost with the page; one that has not started has nothing to go back to.
+    if (room && room.mode === 'casual' && room.status === 'lobby') await leave();
   }
 
   function onPageHide() {
     if (room) post({ type: 'away', from: myId() });
+    presence.bye();
   }
+  // A page that goes to the background says so at once, so friends see Away without waiting for the next heartbeat.
+  const onVisibility = () => presence.publish();
   pageEvents?.addEventListener?.('pagehide', onPageHide);
+  pageEvents?.addEventListener?.('visibilitychange', onVisibility);
+  // Another tab of this browser bought something or was paid: this one reads it, so a stale tab never writes over it.
+  const onStorage = () => { wallet.sync(); inventory.sync(); };
+  pageEvents?.addEventListener?.('storage', onStorage);
 
   Promise.resolve().then(() => {
     if (!disposed && !room && !joiningCode) return resume();
@@ -603,11 +731,23 @@ export function createFakeService({
 
   return {
     kind: 'local',
-    capabilities: { practiceGuest: true },
+    capabilities: {
+      practiceGuest: true, quickMatch: true, inventory: true, wallet: true, social: 'local', party: true,
+    },
     identity: {
       get: () => ({ ...identity.get() }),
       async setDisplayName(name) {
+        const before = identity.get().displayName;
+        const clean = checkDisplayName(name);
+        // A party and a friends list know a person by name, so a new name steps out of the party first (a name that only
+        // changes in capitals is still the same person).
+        if (clean && personIdOf(clean) !== personIdOf(before) && party.current().party) await party.leave();
         const result = identity.set(name);
+        if (result.ok) {
+          // Another tab that still uses the old name keeps the friends: the new name is a new person.
+          social.rename(before, result.value.displayName, { carry: !presence.find(personIdOf(before)) });
+          presence.publish();
+        }
         if (result.ok && room) await command('setName', { displayName: result.value.displayName });
         return result;
       },
@@ -638,6 +778,16 @@ export function createFakeService({
       backToLobby: () => command('backToLobby'),
       addPracticeGuest: () => command('addPracticeGuest'),
     },
+    inventory,
+    // The page gets the contract's four calls only; the charge half stays with the inventory.
+    wallet: {
+      current: wallet.current, subscribe: wallet.subscribe, earn: wallet.earn, history: wallet.history,
+    },
+    social,
+    party,
+    matchmaking: {
+      current: matchmaking.current, subscribe: matchmaking.subscribe, find: matchmaking.find, cancel: matchmaking.cancel,
+    },
     history: {
       async list() {
         const list = local.read(KEYS.history(myId()));
@@ -646,6 +796,7 @@ export function createFakeService({
     },
     dispose() {
       if (disposed) return;
+      party.leave();
       if (room) {
         if (isAuthority) applyLocal(myId(), 'leave', {});
         else post({ type: 'leave', from: myId() });
@@ -660,6 +811,12 @@ export function createFakeService({
       pending.clear();
       subscribers.clear();
       pageEvents?.removeEventListener?.('pagehide', onPageHide);
+      pageEvents?.removeEventListener?.('visibilitychange', onVisibility);
+      pageEvents?.removeEventListener?.('storage', onStorage);
+      matchmaking.dispose();
+      party.dispose();
+      social.dispose();
+      presence.dispose();
       disposed = true;
     },
   };

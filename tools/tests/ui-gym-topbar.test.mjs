@@ -430,3 +430,154 @@ describe('source rules', () => {
     assert.doesNotMatch(source, /[\u2013\u2014]/);
   });
 });
+
+describe('the count on a tab (spec 3.1)', () => {
+  const badgeOf = (id) => {
+    const tab = tabsOf().find((n) => n.dataset.tab === id);
+    return { shown: tab.children.find((c) => c.classList?.contains('cr-gym-tab-badge')).textContent, said: tab.children.find((c) => c.classList?.contains('cr-visually-hidden')).textContent, mark: tab.dataset.badge ?? null };
+  };
+
+  test('a count is text after the name, and said aloud as "2 waiting"; zero draws nothing', () => {
+    const bar = made();
+    assert.deepEqual(badgeOf('social'), { shown: '', said: '', mark: null });
+    bar.setBadge('social', 2);
+    assert.deepEqual(badgeOf('social'), { shown: '(2)', said: ', 2 waiting', mark: '2' });
+    bar.setBadge('social', 0);
+    assert.deepEqual(badgeOf('social'), { shown: '', said: '', mark: null });
+  });
+
+  test('only a whole number above zero counts, and a tab that does not exist is ignored', () => {
+    const bar = made();
+    for (const bad of [-1, 1.5, NaN, '3', null, undefined]) {
+      bar.setBadge('social', bad);
+      assert.equal(badgeOf('social').shown, '', String(bad));
+    }
+    bar.setBadge('nothing', 4);
+    bar.setBadge('shop', 3);
+    assert.equal(badgeOf('shop').shown, '(3)');
+    assert.equal(badgeOf('social').shown, '');
+  });
+
+  test('a count set before the tab exists is drawn when it does, and survives the tabs being set again', () => {
+    const bar = made(ALL.slice(0, 2));
+    bar.setBadge('social', 5);
+    bar.setTabs(ALL);
+    assert.equal(badgeOf('social').shown, '(5)');
+    bar.setTabs(ALL);
+    assert.equal(badgeOf('social').shown, '(5)');
+  });
+
+  test('the label of the tab is still its name alone for a screen reader reading the label span', () => {
+    const bar = made();
+    bar.setBadge('social', 7);
+    const tab = tabsOf().find((n) => n.dataset.tab === 'social');
+    assert.equal(tab.children.find((c) => c.classList?.contains('cr-gym-tab-label')).textContent, 'Social');
+    assert.equal(tab.children.find((c) => c.classList?.contains('cr-gym-tab-badge')).getAttribute('aria-hidden'), 'true', 'the visible count is not read twice');
+  });
+});
+
+describe('the wallet (spec 4.2)', () => {
+  const link = () => all().find((n) => n.classList?.contains('cr-gym-wallet') && n.tagName === 'button');
+  const plain = () => all().find((n) => n.classList?.contains('cr-gym-wallet') && n.tagName === 'p');
+  const figureOf = (face) => all(face).find((n) => n.classList?.contains('cr-gym-wallet-figure')).textContent;
+  const shown = () => [link(), plain()].filter((n) => n && !n.hidden);
+
+  test('not drawn until the page has a wallet to show, and taken out again by null', () => {
+    const bar = made();
+    assert.deepEqual(shown(), []);
+    assert.equal(bar.walletShown, false);
+    bar.setWallet({ status: 'ready', balance: 1250 });
+    assert.equal(shown().length, 1);
+    assert.equal(bar.walletShown, true);
+    bar.setWallet(null);
+    assert.deepEqual(shown(), []);
+  });
+
+  test('with a Shop tab it is one button: the figure with its commas, and a name that says it opens the Shop', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 1250 });
+    const [face] = shown();
+    assert.equal(face.tagName, 'button');
+    assert.equal(figureOf(face), '1,250');
+    assert.equal(face.getAttribute('aria-label'), 'Cage Cash 1,250. Open the shop.');
+    assert.equal(face.dataset.status, 'ready');
+    // The words and the figure are drawn for the eye; the button's own name is what is read.
+    assert.ok(all(face).filter((n) => n.classList?.contains('cr-gym-wallet-words') || n.classList?.contains('cr-gym-wallet-figure')).every((n) => n.getAttribute('aria-hidden') === 'true'));
+  });
+
+  test('both words are in the box, Cage Cash and CC, so CSS can show one without a script', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 5 });
+    const [face] = shown();
+    assert.equal(all(face).find((n) => n.classList?.contains('cr-gym-wallet-long')).textContent, 'Cage Cash');
+    assert.equal(all(face).find((n) => n.classList?.contains('cr-gym-wallet-short')).textContent, 'CC');
+  });
+
+  test('a click opens the Shop tab through the same channel as the tabs, and the bar is not told twice for a tab that is selected', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 10 });
+    const seen = [];
+    bar.onTab((id, node) => seen.push([id, node.classList.contains('cr-gym-wallet')]));
+    click(shown()[0]);
+    assert.deepEqual(seen, [['shop', true]]);
+  });
+
+  test('a balance of 0 is a real value and reads 0', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 0 });
+    assert.equal(figureOf(shown()[0]), '0');
+    assert.equal(shown()[0].getAttribute('aria-label'), 'Cage Cash 0. Open the shop.');
+  });
+
+  test('loading reads ---- and never 0; an error reads ? and points at the Shop', () => {
+    const bar = made();
+    bar.setWallet({ status: 'loading' });
+    assert.equal(figureOf(shown()[0]), '----');
+    assert.equal(shown()[0].getAttribute('aria-label'), 'Cage Cash is loading.');
+    assert.equal(shown()[0].dataset.status, 'loading');
+    bar.setWallet({ status: 'error' });
+    assert.equal(figureOf(shown()[0]), '?');
+    assert.equal(shown()[0].getAttribute('aria-label'), 'Cage Cash could not be loaded. Open the shop for details.');
+    assert.equal(shown()[0].dataset.status, 'error');
+    bar.setWallet({ status: 'ready', balance: 7 });
+    assert.equal(figureOf(shown()[0]), '7');
+  });
+
+  test('without a Shop tab it is plain text, not a button: nothing to press, nothing promised', () => {
+    const bar = made([ALL[0], ALL[1]]);
+    bar.setWallet({ status: 'ready', balance: 40 });
+    const [face] = shown();
+    assert.equal(face.tagName, 'p');
+    assert.equal(figureOf(face), '40');
+    assert.ok(all(face).some((n) => n.classList?.contains('cr-visually-hidden') && n.textContent === 'Cage Cash 40.'));
+    assert.equal(face.getAttribute('role'), 'status');
+    bar.setTabs(ALL);
+    assert.equal(shown()[0].tagName, 'button', 'the Shop tab arrived: the wallet is its button');
+  });
+
+  test('busy locks the wallet with the rest of the bar, and a click does nothing then', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 10 });
+    const seen = [];
+    bar.onTab((id) => seen.push(id));
+    bar.setBusy(true);
+    assert.equal(shown()[0].getAttribute('aria-disabled'), 'true');
+    locked = true;
+    click(shown()[0]);
+    assert.deepEqual(seen, []);
+    locked = false;
+    bar.setBusy(false);
+    assert.equal(shown()[0].getAttribute('aria-disabled'), null);
+  });
+
+  test('a new balance changes text only: the bar keeps its structure', () => {
+    const bar = made();
+    bar.setWallet({ status: 'ready', balance: 100 });
+    const face = shown()[0];
+    const count = all(face).length;
+    bar.setWallet({ status: 'ready', balance: 12345 });
+    assert.equal(shown()[0], face);
+    assert.equal(all(face).length, count);
+    assert.equal(figureOf(face), '12,345');
+  });
+});

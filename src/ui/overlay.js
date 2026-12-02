@@ -133,7 +133,11 @@ function installGuards() {
   }, true);
 }
 
-export function createDialog(parent, { title = '', wide = false, className = '', role = 'dialog', layer = '', onClose = null } = {}) {
+// `canClose` (optional) is asked before every close, Escape included: it answers false while something that cannot be
+// taken back is in flight (a purchase), and the dialog then stays open.
+export function createDialog(parent, {
+  title = '', wide = false, className = '', role = 'dialog', layer = '', onClose = null, canClose = null,
+} = {}) {
   const uid = `cr-dialog-${++dialogCount}`;
 
   const element = el('div', layer ? `cr-dialog-scrim ${layer}` : 'cr-dialog-scrim');
@@ -180,6 +184,7 @@ export function createDialog(parent, { title = '', wide = false, className = '',
 
   function close() {
     if (element.hidden) return;
+    if (canClose && !canClose()) return;
     const index = stack.indexOf(record);
     const wasNewest = index === -1 || index === stack.length - 1;
     element.hidden = true;

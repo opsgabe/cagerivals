@@ -204,23 +204,27 @@ test('the version moved for the shape, and a different version still cannot join
 
 // ---- saved sliders ----
 
-test('saved sliders are kept per slot, clean, and a stock shape removes the slot', () => {
+test('saved sliders are kept per slot, clean; a stock main stays as {} and a stock blue is removed', () => {
   const storage = memoryStorage();
-  assert.equal(loadShape('red', storage), null);
-  assert.equal(saveShape('red', { neck: 2, arms: 0, build: 3 }, storage), true);
-  assert.equal(saveShape('online', { legs: -4 }, storage), true);
-  assert.deepEqual(loadShape('red', storage), { build: 3, neck: 2 });
-  assert.deepEqual(loadShape('online', storage), { legs: -4 });
-  assert.equal(loadShape('blue', storage), null);
-  assert.equal(storage.getItem(FIGHTERS_KEY), JSON.stringify({ red: { build: 3, neck: 2 }, online: { legs: -4 } }));
+  assert.equal(loadShape('main', storage), null);
+  assert.equal(saveShape('main', { neck: 2, arms: 0, build: 3 }, storage), true);
+  assert.equal(saveShape('blue', { legs: -4 }, storage), true);
+  assert.deepEqual(loadShape('main', storage), { build: 3, neck: 2 });
+  assert.deepEqual(loadShape('blue', storage), { legs: -4 });
+  assert.equal(storage.getItem(FIGHTERS_KEY), JSON.stringify({ main: { build: 3, neck: 2 }, blue: { legs: -4 } }));
 
-  assert.equal(saveShape('red', { arms: 0 }, storage), true);
-  assert.equal(loadShape('red', storage), null);
-  assert.equal(saveShape('online', null, storage), true);
-  assert.equal(storage.getItem(FIGHTERS_KEY), null, 'nothing left, nothing stored');
+  // M4: a stock main is the tombstone {}, so an older slot cannot come back through it.
+  assert.equal(saveShape('main', { arms: 0 }, storage), true);
+  assert.equal(loadShape('main', storage), null);
+  assert.equal(saveShape('blue', null, storage), true);
+  assert.equal(storage.getItem(FIGHTERS_KEY), JSON.stringify({ main: {} }), 'blue goes; main stays as the tombstone');
+  assert.equal(saveShape('main', null, storage), true);
+  assert.equal(storage.getItem(FIGHTERS_KEY), JSON.stringify({ main: {} }));
 
-  assert.equal(saveShape('red', { arms: 40 }, storage), false, 'a bad shape is not saved');
-  assert.equal(saveShape('green', { arms: 1 }, storage), false, 'only the three slots');
+  assert.equal(saveShape('main', { arms: 40 }, storage), false, 'a bad shape is not saved');
+  assert.equal(saveShape('green', { arms: 1 }, storage), false, 'only the two live slots');
+  assert.equal(saveShape('red', { arms: 1 }, storage), false, 'red is legacy: read, never written');
+  assert.equal(saveShape('online', { arms: 1 }, storage), false, 'so is online');
 });
 
 test('a bad save is dropped slot by slot, and broken storage never throws', () => {
@@ -229,11 +233,12 @@ test('a bad save is dropped slot by slot, and broken storage never throws', () =
   assert.equal(loadShape('red', storage), null);
   assert.deepEqual(loadShape('blue', storage), { legs: 2 });
   assert.equal(loadShape('online', storage), null);
-  assert.equal(loadShape('red', corruptStorage()), null);
-  assert.equal(loadShape('red', throwingStorage()), null);
-  assert.equal(saveShape('red', { arms: 1 }, throwingStorage()), false);
-  assert.equal(loadShape('red', null), null);
-  assert.equal(saveShape('red', { arms: 1 }, null), false);
+  assert.equal(loadShape('main', storage), null, 'both legacy slots are bad, so main is stock');
+  assert.equal(loadShape('main', corruptStorage()), null);
+  assert.equal(loadShape('main', throwingStorage()), null);
+  assert.equal(saveShape('main', { arms: 1 }, throwingStorage()), false);
+  assert.equal(loadShape('main', null), null);
+  assert.equal(saveShape('main', { arms: 1 }, null), false);
 });
 
 test('?screen=fight starts with the saved shapes for each corner, else the defaults', () => {
@@ -241,26 +246,36 @@ test('?screen=fight starts with the saved shapes for each corner, else the defau
   const storage = memoryStorage();
   const same = (list) => list.length === 2 && list.every((f, i) => f === roster.defaults[i]);
   assert.ok(same(savedFighters(roster, storage)), 'nothing saved: the defaults as they are');
-  saveShape('red', { arms: 4, legs: 3 }, storage);
-  saveShape('online', { build: 9 }, storage);
+  saveShape('main', { arms: 4, legs: 3 }, storage);
   const [red, blue] = savedFighters(roster, storage);
-  assert.deepEqual(red, { ...RED, shape: { arms: 4 } }, 'red wears its saved sliders, only the ones the module applies');
-  assert.deepEqual(blue, BLUE, 'blue has nothing saved; the online slot is not a corner');
+  assert.deepEqual(red, { ...RED, shape: { arms: 4 } }, 'the player wears the main slot, only the sliders the module applies');
+  assert.deepEqual(blue, BLUE, 'blue has nothing saved');
   saveShape('blue', { neck: -2, build: 10 }, storage);
   assert.deepEqual(savedFighters(roster, storage)[1], { ...BLUE, shape: { build: 10, neck: -2 } });
   assert.deepEqual(RED.shape, undefined, 'the roster itself is never changed');
 
+  // A body an older build saved for the offline corner is still worn, until main says otherwise (M3).
+  const old = memoryStorage();
+  old.setItem(FIGHTERS_KEY, JSON.stringify({ red: { build: 9 } }));
+  assert.deepEqual(savedFighters(roster, old)[0], { ...RED, shape: { build: 9 } });
+
   // A saved shape the module cannot apply leaves the corner stock, as the menu shows it.
   const withDefault = { ...roster, defaults: [{ ...RED, shape: { build: 2 } }, BLUE] };
-  saveShape('red', { legs: 5 }, storage);
+  saveShape('main', { legs: 5 }, storage);
   assert.deepEqual(savedFighters(withDefault, storage)[0], RED);
+
+  // The player's whole look takes the place of the first default, whatever is saved.
+  const mine = { ...RED, skin: '#4a2f22', shorts: '#e8e8e8' };
+  assert.equal(savedFighters(roster, storage, mine)[0], mine);
+  assert.deepEqual(savedFighters(roster, storage, mine)[1], { ...BLUE, shape: { build: 10, neck: -2 } });
+  assert.equal(savedFighters(ROSTER, storage, mine)[0], mine, 'a module without sliders still gets the look');
 
   // A module without sliders, broken storage or a bad save: the defaults.
   assert.equal(savedFighters(ROSTER, storage), ROSTER.defaults);
   assert.ok(same(savedFighters(roster, throwingStorage())));
   assert.ok(same(savedFighters(roster, corruptStorage())));
   assert.ok(same(savedFighters(roster, null)));
-  storage.setItem(FIGHTERS_KEY, JSON.stringify({ red: { arms: 99 } }));
+  storage.setItem(FIGHTERS_KEY, JSON.stringify({ main: { arms: 99 } }));
   assert.ok(same(savedFighters(roster, storage)));
   assert.equal(savedFighters({ shape: ['arms'] }, storage), undefined);
 });

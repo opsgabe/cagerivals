@@ -39,7 +39,8 @@ function defaultChannelFactory(name) {
  * @param {(fn: () => void, ms: number) => any} [options.setTimer]
  * @param {(id: any) => void} [options.clearTimer]
  * @param {string} [options.gameVersion]          only for tests of version checks
- * @param {EventTarget|null} [options.pageEvents] where 'pagehide' is heard; the window in a browser
+ * @param {EventTarget|null} [options.pageEvents] where 'pagehide' and 'visibilitychange' are heard; the window in a browser
+ * @param {() => boolean} [options.hidden]        true while the page is in the background: friends then see Away
  * @returns {import('./contract.js').GameService}
  */
 export function createGameService({
@@ -49,12 +50,19 @@ export function createGameService({
   channelFactory = defaultChannelFactory,
   now = () => Date.now(),
   random = Math.random,
-  setTimer = (fn, ms) => setTimeout(fn, ms),
+  // A timer that keeps nothing alive on its own where there is a way to say so (Node), so a script that made a service
+  // and forgot to dispose of it can still end.
+  setTimer = (fn, ms) => {
+    const timer = setTimeout(fn, ms);
+    timer?.unref?.();
+    return timer;
+  },
   clearTimer = (id) => clearTimeout(id),
   gameVersion,
   pageEvents = typeof globalThis.addEventListener === 'function' ? globalThis : null,
+  hidden = () => globalThis.document?.hidden === true,
 } = {}) {
   return createFakeService({
-    roster, storage, session, channelFactory, now, random, setTimer, clearTimer, gameVersion, pageEvents,
+    roster, storage, session, channelFactory, now, random, setTimer, clearTimer, gameVersion, pageEvents, hidden,
   });
 }

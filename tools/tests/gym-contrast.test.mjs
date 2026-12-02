@@ -138,9 +138,60 @@ describe('what sits over the 3D view has a backing (rule 3 and 7)', () => {
     assert.match(errorRule, /background:\s*var\(--cr-surface\)/);
   });
 
-  test('the top bar is solid', () => {
+  test('the Quick Match panel is on a solid surface and every word in it passes there; the search row\'s gold is on the 0.9 backing and passes over pure white', () => {
+    const panel = /\.cr-gym-quick\s*\{[^}]*\}/.exec(gymCss)[0];
+    assert.match(panel, /background:\s*var\(--cr-surface\)/, 'a panel over the scene is solid, like the error box');
+    for (const [name, color] of [['text', TEXT], ['dim', DIM]]) assert.ok(ratio(color, SURFACE) >= 4.5, `${name} on the panel`);
+    // The row says Searching in gold on the card's own 0.9 backing of the surface colour, as the chosen mode does.
+    const row = /\.cr-gym-search\s*\{[^}]*\}/.exec(gymCss)[0];
+    assert.match(row, /background:\s*rgba\(var\(--cr-surface-rgb\),\s*0\.9\)/);
+    assert.ok(ratio(GOLD, over(SURFACE, 0.9, [255, 255, 255])) >= 4.5, 'gold over a white scene');
+    assert.match(/\.cr-gym-search-words\s*\{[^}]*\}/.exec(gymCss)[0], /color:\s*var\(--cr-gold\)/);
+  });
+
+  test('the top bar is a scrim of the surface colour over the picture, at least 0.88, and its text passes over pure white (Lobby v2, D63)', () => {
     const barRule = /\.cr-gym-bar\s*\{[^}]*\}/.exec(gymCss)[0];
-    assert.match(barRule, /background:\s*var\(--cr-surface\)/);
+    assert.match(barRule, /background:\s*var\(--cr-gym-bar-backing\)/);
+    const tokens = /--cr-surface-rgb:\s*(\d+),\s*(\d+),\s*(\d+)/.exec(gymCss);
+    const bar = /--cr-gym-bar-backing:\s*rgba\(var\(--cr-surface-rgb\),\s*([0-9.]+)\)/.exec(gymCss);
+    assert.ok(tokens && bar, 'the bar backing is made from --cr-surface-rgb');
+    assert.deepEqual(tokens.slice(1).map(Number), SURFACE, '--cr-surface-rgb is the surface colour');
+    assert.ok(Number(bar[1]) >= 0.88, `opacity ${bar[1]}`);
+    const scrim = over(SURFACE, Number(bar[1]), [255, 255, 255]);
+    // The bar carries the text, dim and gold tokens (no error text: that is on its own solid box, above).
+    for (const [name, color] of [['text', TEXT], ['dim', DIM], ['gold', GOLD]]) assert.ok(ratio(color, scrim) >= 4.5, `${name} over a white scene: ${ratio(color, scrim).toFixed(2)}`);
+  });
+
+  test('on a phone (900 px and narrower) the bar is solid, so the room\'s banner cannot show through it as a ghost word', () => {
+    const compact = /@media \(max-width: 900px\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(gymCss);
+    assert.ok(compact, 'the 900 px block sets the root tokens');
+    assert.match(compact[1], /--cr-gym-bar-backing:\s*rgb\(var\(--cr-surface-rgb\)\)/);
+  });
+});
+
+describe('the party on a phone held sideways (Lobby v2 repair, D74 and D75)', () => {
+  const social = read('gym-social.css');
+
+  test('the side column is for a player alone: with a partner the strip is below, and the plate and the slots share a row from 840 px', () => {
+    assert.equal(social.match(/--cr-gym-strip: side;/g).length, 1, 'one place says side');
+    assert.match(social, /\.cr-gym\[data-tab="gym"\]:not\(\.is-friends-open\):not\(\.has-partner\) \{\s*--cr-gym-strip: side;/);
+    assert.match(social, /@media \(max-height: 500px\) and \(orientation: landscape\) and \(min-width: 840px\) \{[\s\S]*?\.cr-gym\.has-partner\[data-tab="gym"\]:not\(\.is-friends-open\) \.cr-party-gym \{[^}]*left: calc\(var\(--cr-soc-free-left\) \+ var\(--cr-pair-plate\)/);
+  });
+
+  test('a slot label has a short form a phone shows, the long form is not drawn there, and the name plate is as tall as a slot', () => {
+    assert.match(social, /\.cr-party-short \{\s*display: none;/);
+    assert.match(social, /\.cr-party-gym \.cr-party-long \{\s*display: none;/);
+    assert.match(social, /\.cr-party-gym \.cr-party-short \{\s*display: block;/);
+    assert.match(social, /\.cr-party-long,\s*\.cr-party-short \{[^}]*white-space: nowrap;/);
+    assert.match(social, /\.cr-gym-caption-row \{\s*min-height: var\(--cr-soc-slot-h\);/);
+  });
+
+  test('the friends handle is sized to its content: no fixed height, a width from a token, a gap under the bar from the panel\'s own top token', () => {
+    const handle = /\.cr-soc-handle \{[^}]*\}/.exec(social)[0];
+    assert.doesNotMatch(handle, /\n\s*height:/);
+    assert.match(handle, /width: var\(--cr-soc-handle-w\)/);
+    assert.match(handle, /top: var\(--cr-soc-top\)/);
+    assert.match(social, /--cr-soc-top: calc\(var\(--cr-gym-bar\) \+ var\(--cr-gym-gap\)\)/, 'the same gap the cards keep');
   });
 });
 

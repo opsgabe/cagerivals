@@ -24,6 +24,13 @@ import { checkShape, cleanShape } from '../../shell/fight-contract.js';
 // have a moment to hear the news and count down together.
 export const MATCH_START_DELAY_MS = 1500;
 
+// A Quick Match room (mode 'casual') starts by itself: this long after the second fighter joined, which is how long the
+// "Match found" panel shows, and then every CASUAL_RETRY_MS until both fighters are set. A room that has still not
+// started CASUAL_GIVE_UP_MS after the second fighter joined is abandoned (the fake's authority leaves it).
+export const CASUAL_START_DELAY_MS = 2000;
+export const CASUAL_RETRY_MS = 500;
+export const CASUAL_GIVE_UP_MS = 8000;
+
 const GRACE_MS = RECONNECT_GRACE_SECONDS * 1000;
 const TTL_MS = ROOM_CODE_TTL_MINUTES * 60 * 1000;
 const PICK_KEYS = ['model', 'height', 'weight', 'skin', 'shorts', 'gloves'];
@@ -83,12 +90,15 @@ function fighterProblems(room, member, roster) {
 }
 
 /**
- * A new room with its host in the red corner.
- * @param {{ code: string, host: { id: string, displayName: string }, rules: object, now: number, gameVersion: string }} options
+ * A new room with its host in the red corner. `mode` 'casual' is a Quick Match room; anything else is a private room.
+ * @param {{ code: string, host: { id: string, displayName: string }, rules: object, now: number, gameVersion: string, mode?: 'private'|'casual' }} options
  */
-export function createRoom({ code, host, rules, now, gameVersion }) {
+export function createRoom({
+  code, host, rules, now, gameVersion, mode = 'private',
+}) {
   return {
     code,
+    mode: mode === 'casual' ? 'casual' : 'private',
     revision: 1,
     // Which tab's reign this is: a takeover starts a new term. A snapshot
     // from an older term is ignored whatever its revision, so a host tab that
@@ -170,7 +180,7 @@ function finish(room, records, result, ctx) {
       memberId: m.id,
       record: {
         matchId: match.id,
-        mode: 'private',
+        mode: room.mode === 'casual' ? 'casual' : 'private',
         endedAt: ctx.now,
         myCorner: m.corner,
         opponentName: other?.displayName ?? 'Opponent',
@@ -359,6 +369,29 @@ export function practiceReady(room, ctx) {
   return transact(room, ctx, (draft) => {
     if (!practiceWantsReady(draft, ctx.roster)) return;
     practiceOf(draft).ready = true;
+  });
+}
+
+// --- a Quick Match room ----------------------------------------------------
+
+/**
+ * True when a casual room that has not had a match yet has both fighters present and is waiting for the authority to
+ * start it. (A room that went back to its lobby after a match that failed or was called off does not start again by itself.)
+ */
+export function casualWantsStart(room) {
+  return Boolean(room) && room.mode === 'casual' && room.status === 'lobby' && room.match === null
+    && room.members.length === ROOM_SIZE && room.members.every((m) => m.connection === 'connected' && !m.isPractice);
+}
+
+/**
+ * Starts a casual room: nobody confirms anything in a Quick Match, so readiness is implied and `start`'s own checks (two
+ * members, both fighters valid under the rules) are the only ones. A failure changes nothing (room: null).
+ */
+export function casualStart(room, ctx) {
+  return transact(room, ctx, (draft, records) => {
+    if (!casualWantsStart(draft)) return fail('WRONG_STATE');
+    for (const m of draft.members) m.ready = true;
+    return COMMANDS.start(draft, records, draft.hostId, {}, ctx);
   });
 }
 
