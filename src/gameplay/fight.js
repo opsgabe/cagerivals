@@ -12,7 +12,8 @@ import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
 } from '../characters/base-character.js';
 import { boneGain, shapeBody } from '../characters/body-shape.js';
-import * as sfx from '../audio/audio.js';
+import * as audio from '../audio/audio.js';
+import { SNAP_HZ, INTERP_DELAY, NET_KEYS, applyFighter, createSnapBuffer, encodeFighter } from './net-sync.js';
 import { keepInCage, keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { planRecovery, stepRecovery } from './round-recovery.js';
@@ -642,10 +643,19 @@ let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until t
 const listeners = new Set();
 let lastMessage = '';
 // Typed events for the page (fight-contract.js); the dev page only reads 'message'.
-const emit = (type, fields = {}) => { for (const cb of listeners) cb({ type, ...fields }); };
+// Online play (host-authoritative, see net-sync.js). net is the transport while a fight is online: the host runs the fight and
+// the guest only draws it. netFx collects what the host did this tick (sounds, sparks, messages, events) so the guest plays it
+// too. remoteKeys are the guest's held keys, driving fighters[1] on the host.
+let net = null, netFx = null, netKeys = null, netBuffer = null, netState = null, netSeq = 0;
+const remoteKeys = new Set();
+const guestRole = () => net?.role === 'guest';
+const NO_ECHO = new Set(['unlock', 'toggleMute']);
+const sfx = {};
+for (const [name, fn] of Object.entries(audio)) sfx[name] = typeof fn === 'function' && !NO_ECHO.has(name) ? (...a) => { netFx?.push(['s', name, a]); return fn(...a); } : fn;
+const emit = (type, fields = {}) => { netFx?.push(['e', type, fields]); for (const cb of listeners) cb({ type, ...fields }); };
 // callout: a short result word for the strike just thrown or refused (MISS, GRAZE, COOLDOWN ...), which the page's HUD shows
 // as a small line; every other message is the dev page's own text (the page has events for those).
-const say = (text, sub = '', callout = false) => { if (text + sub === lastMessage) return; lastMessage = text + sub; for (const cb of listeners) cb(callout ? { type: 'message', text, sub, callout } : { type: 'message', text, sub }); };
+const say = (text, sub = '', callout = false) => { if (text + sub === lastMessage) return; lastMessage = text + sub; netFx?.push(['m', text, sub, callout]); for (const cb of listeners) cb(callout ? { type: 'message', text, sub, callout } : { type: 'message', text, sub }); };
 const sparks = [];
 // Hit-registration trace for tools/strike-harness.mjs: the fight reports each press and what became of it to one
 // callback, set through window.cageRivals.setTrace. It is null in the game, so it costs nothing there.
@@ -699,7 +709,7 @@ function resetFight() {
     Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0, recover: null });
     toSpawn(f, i);
   });
-  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; queued = null; clinchUntil = 0; pressIn = 0; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; clearQueued(); clinchUntil = 0; pressIn = 0; flash('FIGHT!');
   clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
@@ -710,7 +720,7 @@ function resetFight() {
 function endRound({ round, last }) {
   const stats = Object.fromEntries(Object.entries(roundStats).map(([k, v]) => [k, v.map(n => Math.round(n * 10) / 10)]));
   history.push(stats); roundStats = emptyStats();
-  keys.clear(); queued = null;
+  keys.clear(); clearQueued();
   let saved = null;
   fighters.forEach((f, i) => {
     Object.assign(f, { counter: null, defense: null, dodge: null, check: null, blocking: false, sprinting: false, intent: 'stay', parryUntil: 0 });
@@ -747,7 +757,7 @@ function endRound({ round, last }) {
 }
 // The bell after the break: back on their spawn spots, mid-action cleared, health and stamina kept.
 function startRound(round) {
-  keys.clear(); queued = null;
+  keys.clear(); clearQueued();
   fighters.forEach((f, i) => {
     if (f.recover) { f.hp = f.recover.health; f.stamina = f.recover.stamina; f.recover = null; }
     Object.assign(f, midAction(), { whiff: 0, intent: 'stay' }); toSpawn(f, i);
@@ -1000,6 +1010,7 @@ function sparkMaterials() {
 }
 // pos: contact point; dir: the shot's direction (optional), the streaks spray back off it and out to the sides.
 function spark(pos, blocked, power = blocked ? 0.4 : 0.7, dir = null) {
+  netFx?.push(['k', [pos.x, pos.y, pos.z], !!blocked, power, dir ? [dir.x, dir.y, dir.z] : null]);
   sparkMaterials();
   const p = THREE.MathUtils.clamp(power, 0, 1), lerp = THREE.MathUtils.lerp;
   const color = blocked ? SPARK_COLORS.blocked : SPARK_COLORS.hit;
@@ -1283,6 +1294,7 @@ function rock(def, att, contact, scale) {
 
 // ---------- Knockdowns ----------
 const opponentOf = f => (f === fighters[0] ? fighters[1] : fighters[0]);
+const isCpu = f => f !== fighters[0] && !f.remote; // the CPU thinks, mashes and gets up for them
 
 function knockDown(f, by) {
   f.blocking = false; f.locomotion = null; f.sprinting = false;
@@ -1366,8 +1378,8 @@ function updateGround(G, dt) {
     if (G.burst && G.burst.t >= GNP.every * GNP.punches + GNP.end) G.burst = null;
   }
   // The CPU mashes at a random, human-ish rate.
-  if (top !== fighters[0] && Math.random() < G.rate.top * dt) groundMash(top);
-  if (bottom !== fighters[0] && Math.random() < G.rate.bottom * dt) groundMash(bottom);
+  if (isCpu(top) && Math.random() < G.rate.top * dt) groundMash(top);
+  if (isCpu(bottom) && Math.random() < G.rate.bottom * dt) groundMash(bottom);
   // A full or empty meter is judged before it drifts back, or a press that fills it would be undone first.
   if (G.c >= 1 && !G.burst) return groundAndPound(G);
   if (G.c <= 0) { emit('groundEscape', { fighter: fighters.indexOf(bottom) }); return leaveGround(G, 'ESCAPED!'); }
@@ -1387,7 +1399,7 @@ function mash(f) {
 function updateDown(f, dt) {
   const d = f.down;
   d.t += dt;
-  if (f !== fighters[0] && Math.random() < d.cpuRate * dt) mash(f);
+  if (isCpu(f) && Math.random() < d.cpuRate * dt) mash(f);
   const left = Math.max(0, KNOCKDOWN.count - d.t);
   if (d.progress < 1) d.progress = Math.max(0, d.progress - KNOCKDOWN.decay * dt); // a full meter stays full
   if (d.progress >= 1) {
@@ -1927,7 +1939,7 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && guarding(f); f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
+    if (input) { const K = input === true ? keys : input; mz = (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0); mx = (K.has('KeyA') ? 1 : 0) - (K.has('KeyD') ? 1 : 0); f.blocking = K.has('Space') && guarding(f); f.guard = K.has('ShiftLeft') || K.has('ShiftRight') ? 'body' : 'high'; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (!guarding(f)) f.blocking = false; }
   }
   if (locked || f.dodge || f.check) f.blocking = false;
@@ -1944,7 +1956,7 @@ function updateFighter(f, opp, dt, input) {
     : null;
   if (f.down) updateDown(f, dt);
   if (f.ground?.top === f) updateGround(f.ground, dt);
-  const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
+  const wantsSprint = !opp.down && (input ? (input === true ? keys : input).has('ShiftLeft') || (input === true ? keys : input).has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
   if (!f.sprinting && (f.locomotion === 'stepLeft' || f.locomotion === 'stepRight')) {
@@ -3262,12 +3274,13 @@ function simulate(dt) {
     if (resting()) climbRecovery(dt);
     for (const f of fighters) if (f.move?.control) tally('controlSeconds', f, dt);
     if (!walking && !over && !resting()) updateClinch(you, cpu, dt);
-    if (!over && !walking && !resting() && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    if (!over && !walking && !resting() && !cpu.move?.locked && !cpu.remote) cpuThink(cpu, you, dt);
     updateCounter(you); updateCounter(cpu);
     if (walking) walkIn(you, cpu, dt); else updateFighter(you, cpu, dt, true);
-    updateFighter(cpu, you, dt, false);
+    updateFighter(cpu, you, dt, cpu.remote ? remoteKeys : false);
     for (const f of fighters) yieldToBody(f, opponentOf(f), dt);
     if (!walking) updateQueued(you); // after both moves have ended or advanced: a waiting press starts in the frame it can
+    if (cpu.remote) updateQueued(cpu);
     stepHead(you, cpu, dt); stepHead(cpu, you, dt);
     applyPosture(cpu, you, dt);
     if (!walking) applyPosture(you, cpu, dt);
@@ -3349,14 +3362,14 @@ function separateBodies(a, b, dir) {
 //          Q/E/R still throw with Space held (the guard drops for the strike and comes back after)
 //   X held + Q/E/R in the opponent's wind-up: read it and counter (without X the key throws the strike pressed)
 //   P  practice mode: the CPU stands still, blocks, slips or backs up (cycles; off again after "back")
-function strikeFor(code) {
-  const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
+function strikeFor(code, K = keys) {
+  const shift = K.has('ShiftLeft') || K.has('ShiftRight'), v = K.has('KeyV'), low = K.has('KeyS');
   switch (code) {
     case 'KeyQ': return v ? 'leadElbow' : shift ? 'hook' : low ? 'bodyJab' : 'jab';
     case 'KeyE': return v ? 'rearElbow' : shift ? 'rearHook' : low ? 'bodyCross' : 'cross';
     case 'KeyR': return v ? 'knee' : shift ? 'overhand' : low ? 'bodyHook' : 'uppercut';
-    case 'KeyF': return v ? 'leadKnee' : shift ? 'spinKick' : keys.has('KeyW') ? 'frontKick'
-      : keys.has('KeyD') ? 'headKick' : keys.has('KeyA') ? 'thighKick' : low ? 'calfKick' : 'bodyKick';
+    case 'KeyF': return v ? 'leadKnee' : shift ? 'spinKick' : K.has('KeyW') ? 'frontKick'
+      : K.has('KeyD') ? 'headKick' : K.has('KeyA') ? 'thighKick' : low ? 'calfKick' : 'bodyKick';
   }
   return null;
 }
@@ -3372,7 +3385,8 @@ const BUFFER = { maxWait: 1.5, refused: 0.4 };
 const REFUSAL_GAP = 1, GASSED_NOTICE = 1.5;
 const REFUSAL_TEXT = { cooldown: 'COOLDOWN', stamina: 'LOW STAMINA', exhausted: 'GASSED OUT!', opponent_down: 'OPPONENT DOWN', down: 'GET UP FIRST', busy: 'TOO LATE', opponent_getting_up: 'TOO LATE' };
 const refusalShown = {};
-let queued = null, gassedAt = -Infinity; // queued: { name, at, id, cause, since } in sim time (id: the press, for the trace)
+let gassedAt = -Infinity; // each fighter's waiting press is f.queued: { name, at, id, cause, since } in sim time (id: the press, for the trace)
+const clearQueued = () => { for (const f of fighters) f.queued = null; };
 const gettingUp = f => f.move === GET_UP || f.move === STAND_UP;
 // Why a strike cannot start for f right now, or null. Refusals are checked in the order the player would read them.
 function refusalFor(f, name) {
@@ -3411,8 +3425,8 @@ function pressStrike(f, name, id = 0) {
   }
   const cooldownLeft = why === 'cooldown' ? (f.cooldowns?.[name] ?? 0) - simTime : 0;
   if (why === 'busy' || why === 'opponent_getting_up' || why === 'stamina' || (why === 'cooldown' && cooldownLeft <= BUFFER.refused)) {
-    if (queued) trace('queue-drop', { id: queued.id, name: queued.name, reason: 'replaced', age: simTime - queued.at });
-    queued = { name, at: simTime, id, cause: why, since: why === 'busy' || why === 'opponent_getting_up' ? null : simTime };
+    if (f.queued) trace('queue-drop', { id: f.queued.id, name: f.queued.name, reason: 'replaced', age: simTime - f.queued.at });
+    f.queued = { name, at: simTime, id, cause: why, since: why === 'busy' || why === 'opponent_getting_up' ? null : simTime };
     trace('queued', { id, name, busy: f.move ? 'move' : f.dodge ? 'dodge' : f.check ? 'check' : why, cause: why });
     return;
   }
@@ -3421,17 +3435,17 @@ function pressStrike(f, name, id = 0) {
 }
 // Runs after both fighters have updated, so a press waiting for the end of a move starts in the frame it ends.
 function updateQueued(you) {
-  const q = queued;
+  const q = you.queued;
   if (!q) return;
   const drop = (reason, cause) => {
-    queued = null;
+    you.queued = null;
     trace('queue-drop', { id: q.id, name: q.name, reason, cause, age: simTime - q.at });
     if (reason === 'expired') refusalNotice(you, cause, q.id);
   };
   if (over || resting() || you.ko || you.down) return drop('cleared', q.cause);
   const why = refusalFor(you, q.name);
   if (!why) {
-    queued = null;
+    you.queued = null;
     if (startMove(you, q.name)) trace('start', { id: q.id, name: q.name, moveId: you.moveId, buffered: true });
     else { trace('no-start', { id: q.id, name: q.name, reason: 'stamina', buffered: true }); refusalNotice(you, 'stamina', q.id); }
     return;
@@ -3444,18 +3458,59 @@ function updateQueued(you) {
     q.cause = why; q.since ??= simTime; // whatever it waited for has ended; now the cooldown or stamina gets BUFFER.refused
     if (simTime - q.since > BUFFER.refused) drop('expired', why);
   } else {
-    queued = null; // gassed out, or the opponent went down while it waited
+    you.queued = null; // gassed out, or the opponent went down while it waited
     trace('no-start', { id: q.id, name: q.name, reason: why, buffered: true });
     refusalNotice(you, why, q.id);
   }
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
+// What one fight key does for `you` against `opp`, with K the keys held by that player. Local keys call this for fighters[0]; on the
+// host the guest's keys call it for fighters[1].
+function pressFor(you, opp, K, code) {
+  if (code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
+  if (code === 'Space' && you.move?.paired) tryDefendShot(you);
+  // Space + a direction dodges and Space + F checks; Space + Q/E/R drops the guard to throw.
+  if (K.has('Space') && DODGE_KEYS[code]) startDodge(you, DODGE_KEYS[code]);
+  else if (K.has('Space') && code === 'KeyF') startCheck(you);
+  else {
+    const strike = strikeFor(code, K);
+    const id = strike ? ++pressSeq : 0;
+    if (strike) trace('press', { id, key: code, name: strike });
+    // Holding the counter key (X) while a punch key is pressed in the opponent's wind-up reads it: defend and counter. Without it
+    // the key throws the strike pressed, whatever the opponent is doing.
+    const read = COUNTER.keys.includes(code) && K.has(COUNTER.modifier) && opp.move?.dmg && startCounter(you, opp);
+    if (strike && !read) pressStrike(you, strike, id);
+    else if (strike) trace('no-start', { id, name: strike, reason: 'became_counter' });
+  }
+  if (code === 'KeyC') attemptTakedown(you, opp);
+}
+// A key the guest pressed or released, as the host sees it.
+function remoteKey(code, down) {
+  if (fighters.length !== 2 || !NET_KEYS.has(code)) return;
+  if (!down) { remoteKeys.delete(code); return; }
+  if (over || resting()) return;
+  const you = fighters[1];
+  if (remoteKeys.has(code)) return;
+  remoteKeys.add(code);
+  if (you.intro) return;
+  if (code === 'Space' && you.down) mash(you);
+  if (code === 'Space' && you.ground) groundMash(you);
+  pressFor(you, fighters[0], remoteKeys, code);
+  netAcc = 1 / SNAP_HZ; // send the frame this press shows up in at once, not up to a snapshot interval later
+}
 function onKeyDown(e) {
   if (!inputOn) return; // the page has the fight paused or covered
   if (resting() && e.code !== 'KeyB' && e.code !== 'KeyM') return; // the break: fight keys do nothing
   keys.add(e.code);
   sfx.unlock();
   if (!started) return; // keys before the first update are ignored
+  if (guestRole()) { // the guest sends its keys to the host, which runs the fight
+    if (e.code === 'KeyM' && !e.repeat) { const muted = sfx.toggleMute(); flash(muted ? 'SOUND OFF' : 'SOUND ON'); }
+    if (e.code === 'KeyB' && !e.repeat) { const styles = Object.keys(CAMERA_STYLES); cameraStyle = styles[(styles.indexOf(cameraStyle) + 1) % styles.length]; flash(`CAMERA: ${cameraStyle.toUpperCase()}`); }
+    if (e.code === 'Space') e.preventDefault();
+    if (!e.repeat && NET_KEYS.has(e.code)) net.send('evt', { t: 'k', d: 1, c: e.code, n: ++netSeq });
+    return;
+  }
   if (fighters[0]?.intro) { if (e.code === 'Space' && !e.repeat) endWalkIn(fighters[0], fighters[1]); return; }
   if (e.code === 'KeyM' && !e.repeat) { const muted = sfx.toggleMute(); emit('mute', { muted }); flash(muted ? 'SOUND OFF' : 'SOUND ON'); }
   if (e.code === 'Space') e.preventDefault();
@@ -3469,32 +3524,54 @@ function onKeyDown(e) {
     emit('cameraStyle', { style: cameraStyle });
     flash(`CAMERA: ${cameraStyle.toUpperCase()}`);
   }
-  const you = fighters[0];
-  if (e.code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
-  if (e.code === 'Space' && you.move?.paired) tryDefendShot(you);
-  // Space + a direction dodges and Space + F checks; Space + Q/E/R drops the guard to throw.
-  if (keys.has('Space') && DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
-  else if (keys.has('Space') && e.code === 'KeyF') startCheck(you);
-  else {
-    const strike = strikeFor(e.code);
-    const id = strike ? ++pressSeq : 0;
-    if (strike) trace('press', { id, key: e.code, name: strike });
-    // Holding the counter key (X) while a punch key is pressed in the opponent's wind-up reads it: defend and
-    // counter. Without it the key throws the strike pressed, whatever the opponent is doing.
-    const read = COUNTER.keys.includes(e.code) && keys.has(COUNTER.modifier) && fighters[1].move?.dmg && startCounter(you, fighters[1]);
-    if (strike && !read) pressStrike(you, strike, id);
-    else if (strike) trace('no-start', { id, name: strike, reason: 'became_counter' });
-  }
-  if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
-  if (e.code === 'Enter' && !shellMode) resetFight();
-  if (e.code === (shellMode ? 'KeyO' : 'KeyP')) {
+  pressFor(fighters[0], fighters[1], keys, e.code);
+  if (e.code === 'Enter' && !shellMode && !net) resetFight();
+  if (e.code === (shellMode ? 'KeyO' : 'KeyP') && !net) {
     practice = PRACTICE[(PRACTICE.indexOf(practice) + 1) % PRACTICE.length];
     fighters[1].blocking = false; fighters[1].intent = 'stay';
     flash(practice ? `PRACTICE: ${practice.toUpperCase()}` : 'PRACTICE OFF');
   }
 }
-const onKeyUp = e => keys.delete(e.code);
-const onBlur = () => keys.clear();
+const onKeyUp = e => { keys.delete(e.code); if (guestRole() && NET_KEYS.has(e.code)) net.send('evt', { t: 'k', d: 0, c: e.code, n: ++netSeq }); };
+const onBlur = () => { if (guestRole()) for (const c of keys) if (NET_KEYS.has(c)) net.send('evt', { t: 'k', d: 0, c, n: ++netSeq }); keys.clear(); };
+
+// ---------- Online ----------
+// Host: runs the real fight, fighters[1] is the guest's (remote), and every 1/SNAP_HZ s it sends both poses, the fight state and
+// what happened (sounds, sparks, messages). Guest: runs nothing; draws the host's poses slightly in the past and plays what the
+// host reports. Cosmetic layers computed from the pose (the head spring) are not sent: the guest draws the sent pose only.
+let netAcc = 0, netSeen = 0, snapsSent = 0;
+function sendSnapshot(fight) {
+  const grappling = fighters.some(f => f.move?.locked);
+  net.send('snap', { ts: performance.now() / 1000, n: ++snapsSent, f: fighters.map((f, i) => encodeFighter(f, netKeys[i])), st: fight.getState(), g: grappling ? 1 : 0 });
+  if (netFx.length) { net.send('evt', { t: 'fx', l: netFx }); netFx = []; }
+}
+function onNetMessage(kind, msg) {
+  if (!net) return;
+  if (net.role === 'host') {
+    if (kind === 'evt' && msg.t === 'k' && msg.n > netSeen) { netSeen = msg.n; remoteKey(msg.c, !!msg.d); }
+  } else if (kind === 'snap') {
+    netBuffer?.push(msg, performance.now() / 1000); netState = msg.st;
+  } else if (msg.t === 'hello') {
+    netKeys = msg.keys;
+  } else if (msg.t === 'fx') {
+    for (const e of msg.l) {
+      if (e[0] === 's') audio[e[1]]?.(...e[2]);
+      else if (e[0] === 'e') emit(e[1], e[2]);
+      else if (e[0] === 'm') say(e[1], e[2], e[3]);
+      else if (e[0] === 'k') spark(V(...e[1]), e[2], e[3], e[4] ? V(...e[4]) : null);
+    }
+  }
+}
+function guestFrame(dt) {
+  simTime += dt;
+  const [you, other] = fighters;
+  const s = netBuffer.sample(performance.now() / 1000);
+  if (s && netKeys) {
+    fighters.forEach((f, i) => { applyFighter(f, netKeys[i], s.a.f[i], s.b.f[i], s.k); f.shorts?.tick(dt); });
+    fighters.forEach(f => poseBody(f));
+  }
+  broadcastCamera(you, other, dt, !!s?.a.g);
+}
 
 // ---------- The fight contract ----------
 // createFight({ scene, arena, fighters, camera?, rules? }) puts two fighters in the arena's cage and returns
@@ -3521,7 +3598,10 @@ export const DEFAULT_FIGHTERS = [
 ];
 
 // shell: true when the arena's page hosts the fight (it owns Enter and P; practice moves to O).
-export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam, shell = false, rules = null } = {}) {
+export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FIGHTERS, camera: cam, shell = false, rules = null, net: transport = null } = {}) {
+  net = transport; netKeys = null; netState = null; netFx = null; netAcc = 0; netSeen = 0; snapsSent = 0; remoteKeys.clear();
+  netBuffer = net?.role === 'guest' ? createSnapBuffer({ delay: INTERP_DELAY, adaptive: { hz: SNAP_HZ } }) : null;
+  const dropNet = net ? [net.onMessage(onNetMessage), net.onClose(() => { emit('netClosed'); flash('OPPONENT DISCONNECTED'); })].filter(Boolean) : [];
   if (scene) throw new Error('createFight: dispose the current fight first');
   const roundClock = createRoundClock(rules); // throws on bad rules, before anything is set up
   scene = target;
@@ -3545,6 +3625,10 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   Promise.all(picks.map(buildFighter)).then(loaded => {
     if (disposed) { for (const f of loaded) { scene?.remove(f.root); f.shorts?.dispose(); } return; }
     fighters = loaded;
+    if (net) {
+      netKeys = loaded.map(f => Object.keys(f.bones));
+      if (net.role === 'host') { loaded[1].remote = true; netFx = []; net.send('evt', { t: 'hello', keys: netKeys }); }
+    }
     resetFight();
     phase = 'fight';
   }).catch(err => { phase = 'error'; console.error(err); say('Could not load fighters', err.message); });
@@ -3554,6 +3638,11 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     update(dt) {
       if (fighters.length !== 2) return;
       updateSparks(dt); // real time: hit-stop and slow motion don't hold the sparks
+      if (guestRole()) { // nothing is simulated here: draw what the host sent
+        if (!started) { started = true; warmSparks(); emit('start'); }
+        if (netKeys) guestFrame(Math.min(dt, 0.05));
+        return;
+      }
       if (!started) { started = true; warmSparks(); emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
       // Hit-stop: hold the frame for an instant on contact.
       if (hitStop > 0) { hitStop -= dt; return; }
@@ -3561,8 +3650,13 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const k = slowMo > 0 ? COUNTER.slowMo : 1;
       slowMo = Math.max(0, slowMo - dt);
       simulate(Math.min(dt, 0.05) * k);
+      if (net?.role === 'host' && netKeys && net.open) {
+        netAcc += dt;
+        if (netAcc >= 1 / SNAP_HZ) { netAcc = Math.min(netAcc - 1 / SNAP_HZ, 1 / SNAP_HZ); sendSnapshot(fight); } // keep the remainder: a reset would lose a frame's time each snapshot
+      }
     },
     getState() {
+      if (guestRole() && netState) return netState;
       if (fighters.length === 2) {
         phase = decided ? 'over' : fighters.some(f => f.ko) ? (simTime - overAt > KO_HOLD ? 'over' : 'ko')
           : resting() ? 'break' : fighters.some(f => f.down) ? 'knockdown' : 'fight';
@@ -3589,14 +3683,16 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       };
     },
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
-    reset: () => fighters.length === 2 && resetFight(),
-    restart: () => fighters.length === 2 && resetFight(),
-    setInputEnabled(on) { inputOn = !!on; if (!inputOn) { keys.clear(); queued = null; } },
+    reset: () => fighters.length === 2 && !guestRole() && resetFight(),
+    restart: () => fighters.length === 2 && !guestRole() && resetFight(),
+    setInputEnabled(on) { inputOn = !!on; if (!inputOn) { keys.clear(); clearQueued(); } },
     dispose() {
       disposed = true;
       removeEventListener('keydown', onKeyDown);
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onBlur);
+      for (const off of dropNet) off();
+      net = null; netFx = null; netBuffer = null; netState = null; netKeys = null; remoteKeys.clear();
       for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); }
       for (const sp of sparks) removeSpark(sp);
       disposeSparkMaterials();
@@ -3610,6 +3706,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   window.cageRivals = {
     fight, aim: AIM, fighters: () => fighters, knockOut, knockDown, startMove, startCounter, setPractice: m => { practice = m; }, lastOutcome: () => lastOutcome, startDodge, startParry, startCheck, attemptTakedown, takedownChance, keys, mash, groundMash, setTrace: fn => { tracer = fn; },
     alive: ALIVE, defendShot, // the defence and head switches; defendShot(defender, attacker) turns a shot in progress into the exchange
+    netInfo: () => ({ role: net?.role ?? null, buffered: netBuffer?.size ?? 0, sent: snapsSent, remote: !!fighters[1]?.remote }), remoteKey,
     contact: CONTACT, // the contact-realism switches (set a pass to false for the old behaviour)
     footwork, variety, // the variety switches (set to 0 / false for the old fight), for checks in the console
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
