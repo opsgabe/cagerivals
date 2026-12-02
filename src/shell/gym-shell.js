@@ -44,7 +44,7 @@ const MIGRATED = 'Your fighter now uses the body you set for online rooms. Your 
 
 export function createGymShell({
   ui, container, renderer, scene, postFx, tier, governor, roster, service, menu,
-  onIdentity = () => {}, go, fight, sparring = () => fight(), tour, settings, controls, retry,
+  onIdentity = () => {}, go, fight, sparring = () => fight(), internet = null, tour, settings, controls, retry,
 }) {
   const features = gymFeatures(service);
   // Quick Match is a row of the mode card only where the service has the flag and the namespace (D96); none has either yet.
@@ -251,7 +251,7 @@ export function createGymShell({
   gym.onFighterRetry(() => stage.retry());
   // Quick Match looks for an opponent and falls back to a labelled CPU (gym-quick-shell.js); Escape ends a search. Created here, after the
   // gym exists, so its visibility listener comes after the stage's.
-  const quick = hasQuick ? createQuickShell({ service, gym, sparring }) : null;
+  const quick = hasQuick ? createQuickShell({ service, gym, sparring, internet }) : null;
   gym.onDismiss(() => quick?.escape() ?? false);
   // A room already open returns to its lobby; a party of two makes (or is told it may not make) its own room; else the hub.
   gym.onFight((mode) => {

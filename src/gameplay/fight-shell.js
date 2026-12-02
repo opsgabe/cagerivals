@@ -47,9 +47,9 @@ const toConfig = (c, i) => ({
 });
 
 // rules ({ rounds, roundSeconds, breakSeconds }, optional) go straight through; bad ones reject.
-export function createFight({ scene, arena, fighters = roster.defaults, camera, rules }) {
+export function createFight({ scene, arena, fighters = roster.defaults, camera, rules, net = null }) {
   let fight;
-  try { fight = createRawFight({ scene, arena, camera, fighters: fighters.map(toConfig), shell: true, rules }); } catch (err) { return Promise.reject(err); }
+  try { fight = createRawFight({ scene, arena, camera, fighters: fighters.map(toConfig), shell: true, rules, net }); } catch (err) { return Promise.reject(err); }
   return new Promise((resolve, reject) => {
     const wait = () => {
       let state;

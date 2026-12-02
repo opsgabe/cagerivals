@@ -7,14 +7,17 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { memoryStore } = require('../api/_store.js');
 const { handle } = require('../api/signal.js');
+const { handle: handleMatch } = require('../api/match.js');
 
 const root = path.resolve(import.meta.dirname, '..');
 const port = Number(process.argv[2] ?? 8800);
-const signal = handle(memoryStore());
+const store = memoryStore();
+const signal = handle(store), match = handleMatch(store);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.fbx': 'application/octet-stream', '.glb': 'application/octet-stream', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.svg': 'image/svg+xml' };
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/api/signal') return signal(req, res);
+  if (url.pathname === '/api/match') return match(req, res);
   if (url.pathname === '/api/ice') return require('../api/ice.js')(req, res);
   if (url.pathname === '/__blank') { res.setHeader('Content-Type', 'text/html'); return res.end('<!doctype html><title>blank</title>'); }
   let file = path.join(root, decodeURIComponent(url.pathname));

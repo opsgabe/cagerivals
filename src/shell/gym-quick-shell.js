@@ -46,6 +46,7 @@ export function createQuickShell({
   service,
   gym,
   sparring,
+  internet = null, // { quick(seconds), play({ room, role, name }) }: when there is one, a search also looks for a player on another computer
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
@@ -59,6 +60,7 @@ export function createQuickShell({
   let armedFor = null; // the startedAt of the search the timers belong to
   let last = matchmaking.current();
   let noticed = null; // the notice already said (a revision of it)
+  let netSearch = null; // the search for a player on another computer, while one runs
 
   function clearTimers() {
     if (fallbackTimer !== null) clearTimer(fallbackTimer);
@@ -73,11 +75,36 @@ export function createQuickShell({
     if (local === 'sparring') return;
     local = 'sparring';
     clearTimers();
+    stopNetSearch();
     gym.setQuick({
       status: 'sparring', title: SPARRING_NAME, line, hint: '', honesty: '',
     });
     matchmaking.cancel();
     sparring(SPARRING_NAME);
+  }
+
+  function stopNetSearch() {
+    netSearch?.cancel();
+    netSearch = null;
+  }
+
+  // A player on another computer answered: the local search is over and the fight starts over the internet. Kept as 'sparring'
+  // so the rest of this file leaves the card alone until the Gym is shown again.
+  function startNetSearch() {
+    if (!internet) return;
+    const search = internet.quick(QUICK_MATCH_FALLBACK_SECONDS - 1);
+    netSearch = search;
+    search.found.then((pair) => {
+      if (netSearch !== search || !pair) return; // cancelled, or nobody: the CPU fallback goes on as before
+      netSearch = null;
+      local = 'sparring';
+      clearTimers();
+      matchmaking.cancel();
+      gym.setQuick({
+        status: 'found', title: 'Match found', line: 'Connecting to your opponent...', hint: '', honesty: HONESTY_LINE,
+      });
+      internet.play({ ...pair, name: service.identity?.get?.().displayName || 'You' });
+    });
   }
 
   function searching(state) {
@@ -141,12 +168,14 @@ export function createQuickShell({
     const result = await matchmaking.find();
     // A refusal says what to do next (leave the party, leave the room); nothing was started.
     if (!result.ok) gym.setError(result.error.message);
+    else startNetSearch();
   }
 
   async function cancel() {
     if (local === 'sparring') return false;
     const status = matchmaking.current().status;
     if (status !== 'searching' && status !== 'found') return false;
+    stopNetSearch();
     await matchmaking.cancel();
     return true;
   }
@@ -161,6 +190,7 @@ export function createQuickShell({
       }
     } else if (matchmaking.current().status === 'searching') {
       // Something else took the screen (Practice, the online hub, a fight): the search is not wanted any more.
+      stopNetSearch();
       matchmaking.cancel();
     }
   });
@@ -172,6 +202,7 @@ export function createQuickShell({
     escape() {
       const status = matchmaking.current().status;
       if (local === 'sparring' || (status !== 'searching' && status !== 'found')) return false;
+      stopNetSearch();
       matchmaking.cancel();
       return true;
     },

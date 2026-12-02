@@ -10,6 +10,7 @@ import { INTERP_DELAY, createSnapBuffer } from '../../src/gameplay/net-buffer.js
 const require = createRequire(import.meta.url);
 const { memoryStore } = require('../../api/_store.js');
 const { handle } = require('../../api/signal.js');
+const { handle: handleMatch } = require('../../api/match.js');
 
 const snap = (ts, id = ts) => ({ ts, id });
 
@@ -86,4 +87,36 @@ test('relay: messages expire', async () => {
   await call(h, 'POST', { room: 'ABC346', role: 'host', send: [{ a: 1 }] });
   t = 11 * 60 * 1000;
   assert.deepEqual((await call(h, 'POST', { room: 'ABC346', role: 'guest' })).body.msgs, []);
+});
+
+test('quick play: two players are paired with opposite roles, a third waits', async () => {
+  const h = handleMatch(memoryStore());
+  assert.deepEqual((await call(h, 'POST', { id: 'player-one' })).body, { ok: true, paired: false });
+  assert.deepEqual((await call(h, 'POST', { id: 'player-one' })).body, { ok: true, paired: false }); // asking again does not pair you with yourself
+  const two = (await call(h, 'POST', { id: 'player-two' })).body;
+  assert.equal(two.paired, true); assert.equal(two.role, 'guest'); assert.match(two.room, /^[A-HJKMNP-RT-Y346789]{6}$/);
+  const one = (await call(h, 'POST', { id: 'player-one' })).body;
+  assert.deepEqual({ ...one }, { ok: true, paired: true, room: two.room, role: 'host' });
+  assert.equal((await call(h, 'POST', { id: 'player-three' })).body.paired, false);
+});
+
+test('quick play: someone who stopped asking is not paired, bad ids are refused', async () => {
+  let t = 0;
+  const h = handleMatch(memoryStore(() => t), () => t);
+  await call(h, 'POST', { id: 'player-one' });
+  t = 11000;
+  assert.equal((await call(h, 'POST', { id: 'player-two' })).body.paired, false);
+  assert.equal((await call(h, 'POST', { id: 'x' })).status, 400);
+  assert.equal((await call(h, 'GET')).status, 405);
+});
+
+test('quick play client: asks until paired, gives up when nobody answers, stops when cancelled', async () => {
+  const { createInternetMatch } = await import('../../src/shell/internet-match.js');
+  const make = (answers) => createInternetMatch({ flow: {}, hud: {}, pauseMenu: {}, resultPanel: {}, getChoice: () => ({}), exit() {},
+    fetchImpl: async () => ({ json: async () => answers.shift() ?? { ok: true, paired: false } }) });
+  assert.deepEqual(await make([{ ok: true, paired: false }, { ok: true, paired: true, room: 'ABC346', role: 'host' }]).quick(5).found, { room: 'ABC346', role: 'host' });
+  assert.equal(await make([{ ok: false }]).quick(5).found, null); // the relay refused
+  assert.equal(await make([]).quick(0).found, null); // out of time after one ask
+  const s = make([]).quick(5); s.cancel();
+  assert.equal(await s.found, null);
 });

@@ -53,6 +53,7 @@ import * as fightSource from './shell/fight-source.js';
 import { checkControls, checkEvent, checkFight, checkRoster, checkState } from './shell/fight-contract.js';
 import { createScreenFlow } from './shell/screen-flow.js';
 import { createOnlineMatch } from './shell/online-match.js';
+import { createInternetMatch } from './shell/internet-match.js';
 import { createGameService } from './services/index.js';
 import { GAME_VERSION, parseRoomCode } from './services/contract.js';
 import { BREAK_SECONDS, ROUND_SECONDS } from './services/config.js';
@@ -404,6 +405,7 @@ const gymShell = createGymShell({
   go: (name) => showLanding(name),
   fight: () => startOfflineFight(menu.getChoices()),
   sparring: (name) => startOfflineFight(menu.getChoices(), name),
+  internet: { quick: (seconds) => internetMatch.quick(seconds), play: (options) => internetMatch.play(options) },
   tour: () => flow.toTour(),
   settings: (button) => settings.open(button),
   controls: (button) => openControls(button),
@@ -507,7 +509,7 @@ const pauseMenu = createPauseMenu(ui, {
   onSettings: (button) => settings.open(button),
   onControls: (button) => openControls(button),
   // The pause menu has already asked; online, leaving is a forfeit.
-  onLeave: () => (onlineMatch.active ? onlineMatch.leaveMatch('online') : flow.toMenu()),
+  onLeave: () => (internetMatch.active ? leaveInternet() : onlineMatch.active ? onlineMatch.leaveMatch('online') : flow.toMenu()),
 });
 
 const resultPanel = createResultPanel(ui, {
@@ -524,7 +526,8 @@ const resultPanel = createResultPanel(ui, {
     showLanding('setup');
   },
   onMenu() {
-    if (onlineMatch.active) onlineMatch.askLeave();
+    if (internetMatch.active) leaveInternet();
+    else if (onlineMatch.active) onlineMatch.askLeave();
     else flow.toMenu();
   },
   onLobby: () => onlineMatch.backToLobby(),
@@ -569,6 +572,10 @@ function presentFight() {
     fightCast.names = [match.myName, match.oppName];
     shownRecords = [formatRecord(records.get(match.myId).private), match.oppId ? formatRecord(records.get(match.oppId).private) : ''];
     scorebug.setBout(boutName(match.loadout));
+  } else if (internetMatch.active) {
+    fightCast.corners = ['red', 'blue'];
+    fightCast.names = internetMatch.names;
+    scorebug.setBout(boutName(flow.lastChoices));
   } else {
     // The same words as the HUD and the fight: the player against the CPU.
     fightCast.corners = ['red', 'blue'];
@@ -602,7 +609,7 @@ function onFightEvent(event) {
     roundBreak.hide();
     referee.reset();
     // A rematch skips the walkout, so refresh names and records here.
-    if (!flow.online || onlineMatch.presentation) presentFight();
+    if (!flow.online || onlineMatch.presentation || internetMatch.active) presentFight();
     if (!flow.online) offlineMatchId = `offline-${Date.now().toString(36)}-${++offlineCount}`;
   } else if (event?.type === 'roundStart') {
     roundBreak.hide();
@@ -912,6 +919,35 @@ const onlineMatch = createOnlineMatch({
       else if (landing.isGym()) gym.setNotice(message);
     },
   },
+});
+
+
+// ---- Play over the internet: Quick Play across computers and join-by-code (src/shell/internet-match.js) ----
+const internetMatch = createInternetMatch({
+  flow, hud, pauseMenu, resultPanel,
+  getChoice: () => gymShell.lookChoice(),
+  exit(name, message) {
+    internetMatch.leave();
+    landing.set(name);
+    if (flow.screen !== 'menu') flow.toMenu();
+    else showLanding(name);
+    if (message) gym.setNotice(message);
+  },
+});
+function leaveInternet() {
+  internetMatch.leave();
+  flow.toMenu();
+  showLanding('gym');
+}
+const playerName = () => service.identity.get().displayName || 'You';
+onlineHub.onInternetHost(async () => {
+  const room = internetMatch.newCode();
+  onlineHub.setInternetLine(`Your code is ${room}. Send it to your opponent. Waiting for them...`);
+  if (!(await internetMatch.play({ room, role: 'host', name: playerName() }))) onlineHub.setInternetLine('');
+});
+onlineHub.onInternetJoin(async (room) => {
+  onlineHub.setInternetLine(`Joining ${room}...`);
+  if (!(await internetMatch.play({ room, role: 'guest', name: playerName() }))) onlineHub.setInternetLine('');
 });
 
 let lastRoom = null;

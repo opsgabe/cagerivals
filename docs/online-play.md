@@ -57,7 +57,8 @@ belongs to the guest. (`ice=none` skips the STUN server: one machine needs none.
    messages in the memory of one serverless instance, which is fine to test but loses joins when Vercel runs two.
 2. **TURN, optional.** STUN alone connects most home networks. A strict network needs a TURN relay: set `TURN_URL`
    (comma separated), `TURN_USERNAME` and `TURN_CREDENTIAL` in the same place. Never put them in the repository.
-3. **The lobby.** The Gym's room screens (`src/services`, `src/shell/online-match.js`, arena's code) still run on the local fake
+3. **Quick Play and codes (done).** The Gym's Quick Match also looks for a player on another computer through `api/match.js` (the CPU still steps in after 8 seconds), and the Online hub has *Play over the internet*: *Host a match* shows a code, *Join match* takes it. `src/shell/internet-match.js` connects, swaps fighters and starts the fight. There are no rooms, ratings, records or rematch vote on this path; the guest plays the blue corner.
+4. **The lobby, not done.** The Gym's room screens (`src/services`, `src/shell/online-match.js`, arena's code) still run on the local fake
    service. Starting a match from a room needs: the host's page to pass `net: await createPeerTransport(...).ready` to `createFight`
    when the match starts, the guest's page to do the same with `role: 'guest'`, and the forfeit (`RECONNECT_GRACE_SECONDS`) when
    the link drops (`fight.onEvent` reports `netClosed`). That is a change to arena's files and goes through an issue.

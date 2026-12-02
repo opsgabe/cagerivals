@@ -277,7 +277,7 @@ export function createScreenFlow({
   // then [this player, opponent]: index 0 is always the one played here. An
   // online fight may start from any screen, since a rematch the room agreed
   // replaces the fight on the result screen; the old fight is disposed first.
-  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null, rules = null } = {}) {
+  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null, rules = null, net = null } = {}) {
     if (!onlineOptions && (screen === 'walkout' || screen === 'fight' || screen === 'result')) return;
     rememberTour();
     // Unpaused first, so an open menu closes before its fight is replaced.
@@ -329,7 +329,7 @@ export function createScreenFlow({
       }, () => {});
     });
     loading = loading
-      .then(() => (id === loadId ? timeLimit(createFight(rules ? { scene, arena, fighters: choices, rules } : { scene, arena, fighters: choices })) : null))
+      .then(() => (id === loadId ? timeLimit(createFight({ scene, arena, fighters: choices, ...(rules ? { rules } : {}), ...(net ? { net } : {}) })) : null))
       .then((made) => {
         if (id === loadId) adopt(made);
         // Otherwise the player left while it was loading.

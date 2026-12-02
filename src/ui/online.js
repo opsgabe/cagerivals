@@ -35,12 +35,14 @@ let hubCount = 0;
 // the field leaves its letters as typed instead of turning them upper case.
 const looksLikeLink = (text) => /[:/?.=]/.test(text);
 
-export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
+export function createOnlineHub(parent, { onCreate, onJoin, onBack, onInternetHost, onInternetJoin } = {}) {
   const uid = `cr-online-${++hubCount}`;
-  const channels = { create: channel(), join: channel(), back: channel() };
+  const channels = { create: channel(), join: channel(), back: channel(), netHost: channel(), netJoin: channel() };
   if (onCreate) channels.create.add(onCreate);
   if (onJoin) channels.join.add(onJoin);
   if (onBack) channels.back.add(onBack);
+  if (onInternetHost) channels.netHost.add(onInternetHost);
+  if (onInternetJoin) channels.netJoin.add(onInternetJoin);
 
   const element = el('div', 'cr-online');
   element.hidden = true;
@@ -100,6 +102,35 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
 
   privateSection.append(privateTitle, privateText, createButton, form);
 
+  // ---- Play over the internet: a code, no rooms; two computers, straight to the fight ----
+
+  const netSection = el('section', 'cr-online-section cr-online-internet');
+  const netTitle = el('h3', 'cr-online-section-title', 'Play over the internet');
+  const netText = el('p', 'cr-online-section-text', 'Host a match and send the code, or type the code a friend sent. Works between two computers.');
+  const netHost = button('cr-btn-primary cr-online-net-host', 'Host a match');
+  const netForm = el('form', 'cr-online-join');
+  netForm.noValidate = true;
+  const netRow = el('div', 'cr-online-join-row');
+  const netInput = el('input', 'cr-online-input');
+  netInput.type = 'text'; netInput.autocomplete = 'off'; netInput.spellcheck = false; netInput.placeholder = 'ABC346'; netInput.maxLength = 6;
+  netInput.setAttribute('aria-label', 'Match code');
+  const netJoin = el('button', 'cr-btn cr-online-join-button', 'Join match');
+  netJoin.type = 'submit';
+  netRow.append(netInput, netJoin);
+  netForm.append(netRow);
+  const netLine = el('p', 'cr-online-section-text');
+  netLine.setAttribute('role', 'status');
+  netLine.hidden = true;
+  netSection.append(netTitle, netText, netHost, netForm, netLine);
+  netInput.addEventListener('input', () => { netInput.value = netInput.value.toUpperCase(); });
+  netHost.addEventListener('click', () => { if (!busy && !element.hidden) channels.netHost.emit(netHost); });
+  netForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const code = parseRoomCode(netInput.value);
+    if (!code) { netLine.textContent = ERRORS.BAD_CODE; netLine.hidden = false; return; }
+    if (!busy && !element.hidden) channels.netJoin.emit(code);
+  });
+
   // ---- Service errors, status and the way back ----
 
   // Errors from the service (no such room, expired, full...) sit under the
@@ -118,7 +149,7 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
   status.append(statusKind, statusText);
   footer.append(backButton, status);
 
-  column.append(head, privateSection, errorText, footer);
+  column.append(head, privateSection, netSection, errorText, footer);
   element.append(column);
   parent.append(element);
 
@@ -281,6 +312,11 @@ export function createOnlineHub(parent, { onCreate, onJoin, onBack } = {}) {
       setError('');
       if (!element.hidden && !busy) joinButton.focus({ preventScroll: true });
     },
+
+    // A line under the internet section (the code to share, where the connection stands); empty text hides it.
+    setInternetLine(text) { netLine.textContent = text ? String(text) : ''; netLine.hidden = !text; },
+    onInternetHost: (cb) => channels.netHost.add(cb),
+    onInternetJoin: (cb) => channels.netJoin.add(cb),
 
     // The button the action came from goes along, for focus return.
     onCreate: (cb) => channels.create.add(cb),
