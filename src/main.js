@@ -18,6 +18,7 @@ import { createPostFx } from './arena/post-fx.js';
 import { TARGET_FPS, chooseTier, createGovernor } from './quality.js';
 import { createFight } from './gameplay/fight.js';
 import { createHud } from './ui/hud.js';
+import { createOnlinePanel } from './ui/online-panel.js';
 
 const container = document.getElementById('stage');
 const hint = document.getElementById('hint');
@@ -64,6 +65,7 @@ let savedPreset = lighting.preset;
 let savedMode = arena.mode;
 function setPlaying(on) {
   if (on === playing) return;
+  if (!on && fight.online) return; // online the fight must keep running: no free camera until you leave
   playing = on;
   cameraRig.controls.enabled = !on;
   hud.setVisible(on);
@@ -150,6 +152,7 @@ function refreshUi() {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? '')) return; // typing a room code
   const key = event.key.toLowerCase();
   const index = Number(event.key) - 1;
   if (key === 'p') setPlaying(!playing);
@@ -169,6 +172,13 @@ arena.peopleReady.then(() => {
 setMode(params.get('mode') === 'fight' ? 'fight' : 'walkout');
 if (params.get('fight') !== '0') setPlaying(true);
 refreshUi();
+
+// Two players online: the fight is shown from play mode while connected.
+createOnlinePanel({
+  root: document.getElementById('online'),
+  fight,
+  onOnline: (on) => { if (on) { setPlaying(true); refreshUi(); } },
+});
 
 // One line of scene statistics in the console: once when the building is
 // drawn and again when the people have joined it.

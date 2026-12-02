@@ -430,8 +430,26 @@ function updateWeights(f, dt) {
 }
 
 // ---------- Game state ----------
-const keys = new Set();
+const keys = new Set(); // keys held on this computer; online, the other player's are in their fighter's own set
 let fighters = [], over = false, shake = 0, showHitboxes = false, simTime = 0;
+
+// ---------- Online play ----------
+// Two players, one on each computer. The host (red corner, fighters[0]) runs the referee: it alone decides hits,
+// takedowns, knockdowns and knockouts, and sends each decision to the guest (blue corner, fighters[1]), who
+// replays it exactly. Both computers run the full fight from both players' key presses, so each player's own
+// moves start the instant they press, with no waiting for the network. The host also sends a small snapshot
+// 30 times a second (health, stamina, positions, strikes in progress) that the guest eases toward.
+let net = null;          // { role: 'host' | 'guest', send(msg), rtt() } while online
+let localIndex = 0;      // which fighter this computer controls
+let snapTimer = 0;
+const SNAPSHOT_EVERY = 1 / 30;
+const isLocal = f => f === fighters[localIndex];
+const isHuman = f => !!net || f === fighters[0];
+const authority = () => !net || net.role === 'host';
+const indexOf = f => fighters.indexOf(f);
+const netEvent = msg => { if (net?.role === 'host') net.send(msg); };
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyC', 'KeyV']);
+const bindKeys = () => fighters.forEach((f, i) => { f.keys = i === localIndex ? keys : new Set(); });
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
 let lastMessage = '';
@@ -464,7 +482,7 @@ function exhaust(f) {
   if (f.exhausted) return;
   f.exhausted = true; f.stamina = 0;
   f.staminaCap = Math.max(STAMINA.minCap, f.staminaCap - STAMINA.exhaustCut);
-  if (f === fighters[0]) flash('GASSED OUT!');
+  if (isLocal(f)) flash('GASSED OUT!');
 }
 // Spend stamina on an action; too tired (less than half the cost left) means it doesn't happen.
 function spend(f, cost) {
@@ -564,15 +582,14 @@ function knockOut(att, def, alreadyDown, impact) {
   }
   sfx.crowdSwell(1.4, 2.5);
   setTimeout(() => sfx.bell(3), 700);
-  const you = att === fighters[0];
   clearTimeout(flashTimer);
-  say(you ? 'KO! YOU WIN' : 'KO! YOU LOSE', 'Enter rematch');
+  say(isLocal(att) ? 'KO! YOU WIN' : 'KO! YOU LOSE', authority() ? 'Enter rematch' : 'The host starts the rematch');
 }
 
 // Sweep the active strike's sphere along this frame's path; the first hurtbox it touches takes the hit.
 function checkStrike(att, def) {
   const mv = att.move;
-  if (!mv?.limb || att.hitDone) return;
+  if (!authority() || !mv?.limb || att.hitDone) return; // online, only the host decides hits
   const now = strikerPosition(att, mv.limb);
   const from = att.strikePrev ?? now;
   att.strikePrev = now;
@@ -588,54 +605,75 @@ function checkStrike(att, def) {
   resolveHit(att, def, contact);
 }
 
+const MOVE_NAME = new Map(Object.entries(MOVES).map(([name, mv]) => [mv, name]));
+// Decide what a landed strike does (offline, or the host online), apply it, and send the decision to the guest.
 function resolveHit(att, def, contact) {
   const mv = att.move, zone = ZONE[contact.zone];
-  const you = att === fighters[0] || def === fighters[0];
+  const hit = { a: indexOf(att), d: indexOf(def), mv: MOVE_NAME.get(mv), zone: contact.zone, box: contact.box.name, point: contact.point.toArray() };
   // Parry: a hand strike met inside the parry window is slapped aside and the attacker is left open.
-  if (mv.straight && simTime < (def.parryUntil ?? 0)) {
+  if (mv.straight && simTime < (def.parryUntil ?? 0)) hit.kind = 'parry';
+  // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
+  else if (def.check && contact.zone === 'leg' && mv.target === 'leg') hit.kind = 'checked';
+  else {
+    hit.kind = 'landed';
+    // Landed on a raised guard. High guard: the gloves, or the forearms and elbows over the chest (a head shot
+    // that drops onto a blocking fighter's chest is smothered). Body guard: elbows down over the ribs and stomach.
+    hit.guarded = def.blocking && (contact.zone === 'arm'
+      || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
+        : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
+    hit.dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (hit.guarded ? 0.15 : zone.dmg);
+    const clean = !hit.guarded && contact.zone !== 'arm';
+    const gassed = def.exhausted || def.stamina - mv.dmg * (hit.guarded ? 0.4 : zone.stamina) <= 0; // this hit can empty the tank
+    hit.result = def.hp - hit.dmg <= 0 ? 'ko' : clean && gassed ? 'down' : '';
+  }
+  applyHit(hit);
+  // The guest copies the outcome, including the exact health and stamina it leaves.
+  netEvent({ t: 'hit', ...hit, hp: [att.hp, def.hp], st: [att.stamina, def.stamina] });
+}
+
+// Carry out a decided hit. Runs on the deciding computer and, online, again on the guest from the host's message.
+function applyHit(hit) {
+  const att = fighters[hit.a], def = fighters[hit.d], mv = MOVES[hit.mv], zone = ZONE[hit.zone];
+  const point = V().fromArray(hit.point);
+  const you = isLocal(att) || isLocal(def);
+  if (hit.kind === 'parry') {
     def.parryUntil = 0;
     setMove(att, PARRIED);
-    sfx.hit('arm', 0.2, true); spark(contact.point, true);
+    sfx.hit('arm', 0.2, true); spark(point, true);
     if (you) flash('PARRY!');
     return;
   }
-  // Checked: a leg kick that meets a lifted shin. The defender barely feels it, the kicker's shin pays.
-  if (def.check && contact.zone === 'leg' && mv.target === 'leg') {
+  if (hit.kind === 'checked') {
     def.hp = Math.max(0, def.hp - mv.dmg * 0.1);
     att.legDamage += mv.dmg * 0.6;
     setMove(att, HITS.leg);
-    sfx.hit('leg', 0.4, true); spark(contact.point, true);
-    att.lastHit = { zone: 'leg', box: contact.box.name, dmg: 0, clean: false };
+    sfx.hit('leg', 0.4, true); spark(point, true);
+    att.lastHit = { zone: 'leg', box: hit.box, dmg: 0, clean: false };
     if (you) flash('CHECKED!');
     return;
   }
-  // Landed on a raised guard. High guard: the gloves, or the forearms and elbows over the chest (a head shot
-  // that drops onto a blocking fighter's chest is smothered). Body guard: elbows down over the ribs and stomach.
-  const guarded = def.blocking && (contact.zone === 'arm'
-    || (def.guard === 'body' ? mv.target === 'body' && contact.zone === 'body'
-      : mv.target === 'head' && contact.box.name !== 'abdomen' && contact.zone === 'body'));
+  const { guarded, dmg } = hit;
   const toAtt = V().subVectors(att.root.position, def.root.position).setY(0).normalize();
-  const dmg = mv.dmg * massFactor(att, def) * fatigue(att) * (guarded ? 0.15 : zone.dmg);
   def.hp = Math.max(0, def.hp - dmg);
   def.stamina = Math.max(0, def.stamina - mv.dmg * (guarded ? 0.4 : zone.stamina));
   if (def.stamina <= 0) exhaust(def);
-  const clean = !guarded && contact.zone !== 'arm';
-  if (clean && contact.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
+  const clean = !guarded && hit.zone !== 'arm';
+  if (clean && hit.zone === 'leg') def.legDamage += dmg; // chopped legs slow the footwork
   // Knocked back over about a tenth of a second (see KNOCK_RATE), not moved in one frame.
   def.knock.addScaledVector(toAtt, -((clean ? 0.18 : 0.08) + (mv.push ?? 0)) * Math.min(1.6, att.mass / def.mass));
-  spark(contact.point, !clean);
-  sfx.hit(contact.zone, dmg / 12, !clean);
+  spark(point, !clean);
+  sfx.hit(hit.zone, dmg / 12, !clean);
   shake = clean ? 0.05 : 0.02;
   if (clean && mv.heavy) camPunch = 0.9; // broadcast-style quick punch-in on big shots
-  att.lastHit = { zone: contact.zone, box: contact.box.name, dmg, clean };
-  if (def.hp <= 0) return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
-  if (clean && def.exhausted) return knockDown(def, att);
+  att.lastHit = { zone: hit.zone, box: hit.box, dmg, clean };
+  if (hit.result === 'ko') return knockOut(att, def, false, 0.6 + mv.dmg * 0.07 * massFactor(att, def)); // ~1-1.6 m/s: the legs go, they don't fly
+  if (hit.result === 'down') return knockDown(def, att);
   if (def.dodge) holdPose(def, 0.15); // caught mid-slip or mid-duck: ease out of it rather than pop upright
   def.dodge = null;
   if (guarded) setMove(def, HITS.guard);
-  else if (contact.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
-  else if (contact.zone === 'body') setMove(def, HITS.body);
-  else if (contact.zone === 'leg') setMove(def, HITS.leg);
+  else if (hit.zone === 'head') setMove(def, mv.heavy ? HITS.headHeavy : HITS.headLight);
+  else if (hit.zone === 'body') setMove(def, HITS.body);
+  else if (hit.zone === 'leg') setMove(def, HITS.leg);
   // An unguarded arm hit is absorbed without a flinch.
 }
 
@@ -652,6 +690,14 @@ function knockDown(f, by) {
   setTimeout(() => sfx.fall(4), 550); // the clip's back hits the canvas about here
 }
 
+function getUpFromKnockdown(f) {
+  f.down = null;
+  f.exhausted = false;
+  f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
+  setMove(f, GET_UP, 0.3);
+  if (!over) say('');
+}
+
 function mash(f) {
   if (!f.down || f.down.t < 0.6) return; // let the fall land first
   f.down.progress = Math.min(1, f.down.progress + 1 / KNOCKDOWN.presses);
@@ -660,21 +706,20 @@ function mash(f) {
 function updateDown(f, dt) {
   const d = f.down;
   d.t += dt;
-  if (f !== fighters[0] && Math.random() < d.cpuRate * dt) mash(f);
+  if (!net && f !== fighters[0] && Math.random() < d.cpuRate * dt) mash(f);
   const left = Math.max(0, KNOCKDOWN.count - d.t);
   if (d.progress < 1) d.progress = Math.max(0, d.progress - KNOCKDOWN.decay * dt); // a full meter stays full
-  if (d.progress >= 1) {
-    f.down = null;
-    f.exhausted = false;
-    f.stamina = Math.min(f.staminaCap, KNOCKDOWN.staminaAfter);
-    setMove(f, GET_UP, 0.3);
-    if (!over) say('');
-  } else if (left <= 0) {
+  // Online, the host decides when the count ends; the guest only shows it.
+  if (authority() && d.progress >= 1) {
+    getUpFromKnockdown(f);
+    netEvent({ t: 'up', i: indexOf(f) });
+  } else if (authority() && left <= 0) {
     f.down = null;
     knockOut(d.by, f, true);
+    netEvent({ t: 'counted', i: indexOf(f) });
   } else if (!over) {
     const bar = '■'.repeat(Math.round(d.progress * 10)).padEnd(10, '□');
-    const who = f === fighters[0] ? 'MASH SPACE TO GET UP!' : 'CPU IS DOWN!';
+    const who = isLocal(f) ? 'MASH SPACE TO GET UP!' : net ? 'OPPONENT IS DOWN!' : 'CPU IS DOWN!';
     say(String(Math.ceil(left)), `${who} ${bar}`);
   }
 }
@@ -693,12 +738,22 @@ function takedownChance(att, def) {
 
 const fence = (p, margin) => { const r = Math.hypot(p.x, p.z), m = LIMIT - margin; if (r > m) { p.x *= m / r; p.z *= m / r; } return p; };
 
-function attemptTakedown(att, def) {
-  if (busy(att) || def.ko || def.move?.immune || def.down) return;
-  if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
-  if (!ready(att, 'takedown')) return;
-  const finishes = Math.random() < takedownChance(att, def);
-  if (!spend(att, COST.takedown)) return;
+// decided: the host's decision, replayed on the guest ({ finishes, sprawled }); online, only the host decides.
+function attemptTakedown(att, def, decided = null) {
+  let finishes, sprawled;
+  if (decided) {
+    ({ finishes, sprawled } = decided);
+    spend(att, COST.takedown);
+  } else {
+    if (!authority()) return; // the guest's C key reaches the host, which decides
+    if (busy(att) || def.ko || def.move?.immune || def.down) return;
+    if (att.root.position.distanceTo(def.root.position) > TD_RANGE) return;
+    if (!ready(att, 'takedown')) return;
+    finishes = Math.random() < takedownChance(att, def);
+    if (!spend(att, COST.takedown)) return;
+    sprawled = def.blocking;
+    netEvent({ t: 'td', a: indexOf(att), d: indexOf(def), finishes, sprawled });
+  }
   useCooldown(att, 'takedown');
   // Line the pair up so the attacker's drive ends on top of the victim's hips.
   const dir = V().subVectors(def.root.position, att.root.position).setY(0).normalize();
@@ -718,7 +773,6 @@ function attemptTakedown(att, def) {
   const yaw = Math.atan2(dir.x, dir.z);
   att.pair = { from: att.root.position.clone(), to: attTo, yaw, t: 0 };
   def.pair = { from: def.root.position.clone(), to: defTo, yaw: yaw + Math.PI, t: 0 };
-  const sprawled = def.blocking;
   if (def.dodge || def.check) holdPose(def, 0.15);
   def.blocking = false; def.dodge = null; def.check = null;
   const length = att.td.settle / TD_SPEED;
@@ -879,7 +933,8 @@ function turnTowards(f, yaw, dt) {
   f.root.rotation.y += THREE.MathUtils.clamp(step, -dt * TURN_RATE, dt * TURN_RATE);
 }
 
-function updateFighter(f, opp, dt, input) {
+function updateFighter(f, opp, dt) {
+  const K = isHuman(f) ? f.keys : null; // a player's held keys; null for the CPU
   if (f.ragdoll) { f.ragdoll.step(dt); return; }
   const toOpp = V().subVectors(opp.root.position, f.root.position).setY(0);
   const dist = toOpp.length(); toOpp.normalize();
@@ -896,7 +951,7 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { mz = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0); mx = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0); f.blocking = keys.has('Space') && !f.move; f.guard = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 'body' : 'high'; }
+    if (K) { mz = (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0); mx = (K.has('KeyA') ? 1 : 0) - (K.has('KeyD') ? 1 : 0); f.blocking = K.has('Space') && !f.move; f.guard = K.has('ShiftLeft') || K.has('ShiftRight') ? 'body' : 'high'; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (f.move) f.blocking = false; }
   }
   if (locked || f.dodge || f.check) f.blocking = false;
@@ -910,7 +965,7 @@ function updateFighter(f, opp, dt, input) {
     ? (Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 'stepFwd' : 'stepBack') : (mx > 0 ? 'stepLeft' : 'stepRight'))
     : null;
   if (f.down) updateDown(f, dt);
-  const wantsSprint = !opp.down && (input ? keys.has('ShiftLeft') || keys.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
+  const wantsSprint = !opp.down && (K ? K.has('ShiftLeft') || K.has('ShiftRight') : f.intent === 'in' && dist > 2.5);
   f.sprinting = !!f.locomotion && wantsSprint && !f.exhausted && f.stamina > 0;
   if (f.sprinting) f.locomotion = RUN_OF[f.locomotion];
   // Tired legs: steps get slower and heavier as stamina drains, not only once fully gassed.
@@ -1272,9 +1327,9 @@ function simulate(dt) {
   simTime += dt;
   if (fighters.length === 2) {
     const [you, cpu] = fighters;
-    if (!over && !cpu.move?.locked) cpuThink(cpu, you, dt);
-    updateFighter(you, cpu, dt, true);
-    updateFighter(cpu, you, dt, false);
+    if (!net && !over && !cpu.move?.locked) cpuThink(cpu, you, dt);
+    updateFighter(you, cpu, dt);
+    updateFighter(cpu, you, dt);
       applyIK(you, cpu, dt);
     applyIK(cpu, you, dt);
     checkStrike(you, cpu);
@@ -1286,6 +1341,7 @@ function simulate(dt) {
     const grappling = you.move?.locked || cpu.move?.locked;
     if (d < MIN_GAP && !you.ko && !cpu.ko && !grappling) { you.root.position.addScaledVector(sep, -(MIN_GAP - d) / 2); cpu.root.position.addScaledVector(sep, (MIN_GAP - d) / 2); }
     broadcastCamera(you, cpu, dt, grappling);
+    if (net?.role === 'host' && (snapTimer += dt) >= SNAPSHOT_EVERY) { snapTimer = 0; net.send(snapshot()); }
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i]; s.t += dt;
@@ -1303,7 +1359,7 @@ function simulate(dt) {
 //   F  body kick  · W front kick · D head kick · A thigh kick · S calf kick · Shift spinning back kick · V lead knee
 //   C  takedown
 //   Space: hold high guard (+Shift body guard), tap to parry; +A/D slip, +S pull back, +W duck, +F check kick
-function strikeFor(code) {
+function strikeFor(code, keys) {
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = keys.has('KeyV'), low = keys.has('KeyS');
   switch (code) {
     case 'KeyQ': return v ? 'leadElbow' : shift ? 'hook' : low ? 'bodyJab' : 'jab';
@@ -1315,12 +1371,27 @@ function strikeFor(code) {
   return null;
 }
 const DODGE_KEYS = { KeyA: 'left', KeyD: 'right', KeyS: 'back', KeyW: 'down' };
+// A gameplay key pressed by fighter f (this computer's player, or online the other player, from a message).
+function pressKey(f, code) {
+  if (code === 'Space' && f.down) mash(f);
+  if (code === 'Space' && !f.down) startParry(f); // every guard starts with a parry window
+  if (f.keys.has('Space')) {
+    if (DODGE_KEYS[code]) startDodge(f, DODGE_KEYS[code]);
+    if (code === 'KeyF') startCheck(f);
+  } else {
+    const strike = strikeFor(code, f.keys);
+    if (strike) startMove(f, strike);
+  }
+  if (code === 'KeyC') attemptTakedown(f, opponentOf(f));
+}
+// Typing a room code must not throw punches.
+const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '');
 function onKeyDown(e) {
+  if (typing(e)) return;
   keys.add(e.code);
   sfx.unlock();
   if (e.code === 'KeyM' && !e.repeat) flash(sfx.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
   if (e.code === 'Space') e.preventDefault();
-  if (e.code === 'Space' && !e.repeat && fighters[0]?.down) mash(fighters[0]);
   if (fighters.length !== 2 || e.repeat) return;
   if (e.code === 'KeyH') { showHitboxes = !showHitboxes; for (const f of fighters) f.debug.group.visible = showHitboxes; }
   if (e.code === 'KeyB') {
@@ -1328,20 +1399,86 @@ function onKeyDown(e) {
     cameraStyle = styles[(styles.indexOf(cameraStyle) + 1) % styles.length];
     flash(`CAMERA: ${cameraStyle.toUpperCase()}`);
   }
-  const you = fighters[0];
-  if (e.code === 'Space' && !you.down) startParry(you); // every guard starts with a parry window
-  if (keys.has('Space')) {
-    if (DODGE_KEYS[e.code]) startDodge(you, DODGE_KEYS[e.code]);
-    if (e.code === 'KeyF') startCheck(you);
-  } else {
-    const strike = strikeFor(e.code);
-    if (strike) startMove(you, strike);
-  }
-  if (e.code === 'KeyC') attemptTakedown(fighters[0], fighters[1]);
-  if (e.code === 'Enter') resetFight();
+  if (e.code === 'Enter' && authority()) { resetFight(); netEvent({ t: 'reset' }); }
+  if (!GAME_KEYS.has(e.code)) return;
+  net?.send({ t: 'kd', c: e.code });
+  pressKey(fighters[localIndex], e.code);
 }
-const onKeyUp = e => keys.delete(e.code);
-const onBlur = () => keys.clear();
+function onKeyUp(e) {
+  if (!keys.delete(e.code)) return;
+  if (GAME_KEYS.has(e.code)) net?.send({ t: 'ku', c: e.code });
+}
+function onBlur() {
+  if ([...keys].some(code => GAME_KEYS.has(code))) net?.send({ t: 'clear' });
+  keys.clear();
+}
+
+// ---------- Online messages ----------
+// Host → guest, 30 times a second. Strikes in progress are included so a strike the guest missed (or started
+// when the host did not) is put right.
+function snapshot() {
+  return {
+    t: 'snap',
+    f: fighters.map(f => ({
+      x: f.root.position.x, z: f.root.position.z, r: f.root.rotation.y,
+      hp: f.hp, st: f.stamina, cap: f.staminaCap, ex: f.exhausted, leg: f.legDamage,
+      mv: f.move?.limb ? MOVE_NAME.get(f.move) : '', mt: f.t,
+    })),
+  };
+}
+const POSITION_SLACK = { moving: 0.3, still: 0.04, theirs: 0.03 }; // metres
+function applySnapshot(snap) {
+  const late = (net.rtt() || 100) / 1000;
+  snap.f.forEach((s, i) => {
+    const f = fighters[i];
+    Object.assign(f, { hp: s.hp, stamina: s.st, staminaCap: s.cap, exhausted: s.ex, legDamage: s.leg });
+    // Strikes: start one of the other player's that this computer missed (never this player's own: the host's
+    // copy of those runs half a ping behind, so it would throw them twice); cancel one the host never threw.
+    const mine = isLocal(f);
+    const name = f.move?.limb ? MOVE_NAME.get(f.move) : '';
+    if (!mine && s.mv && s.mv !== name && !f.move && !f.ko && !f.down && s.mt < MOVES[s.mv].hit) {
+      setMove(f, MOVES[s.mv]);
+      f.t = s.mt;
+      f.actions[MOVES[s.mv].anim].time += s.mt * STRIKE_SPEED;
+    } else if (!s.mv && name && f.t > (mine ? late + 0.15 : 0.15)) {
+      holdPose(f, 0.12);
+      f.move = null;
+    }
+    // Positions: ease toward the host's. The host applies this player's own keys half a ping late, so its copy
+    // of them trails a little: only a real disagreement is corrected.
+    if (f.ragdoll || f.ko || f.pair || f.move?.locked || f.down) return;
+    const dx = s.x - f.root.position.x, dz = s.z - f.root.position.z, err = Math.hypot(dx, dz);
+    // While this player is moving, the host's copy trails by half a ping; once they stand still it must agree.
+    const slack = !mine ? POSITION_SLACK.theirs : f.locomotion || f.move || f.dodge ? POSITION_SLACK.moving : POSITION_SLACK.still;
+    if (err > 1.5) { f.root.position.x = s.x; f.root.position.z = s.z; f.knock.set(0, 0, 0); } // far out: jump
+    else if (err > slack) f.knock.add(V(dx, 0, dz).multiplyScalar((err - slack) / err * 0.5));
+    if (!mine) f.root.rotation.y += wrapAngle(s.r - f.root.rotation.y) * 0.3;
+  });
+}
+function receive(msg) {
+  if (!net || fighters.length !== 2) return;
+  const other = fighters[1 - localIndex];
+  switch (msg.t) {
+    case 'kd': other.keys.add(msg.c); pressKey(other, msg.c); break;
+    case 'ku': other.keys.delete(msg.c); break;
+    case 'clear': other.keys.clear(); break;
+  }
+  if (net.role !== 'guest') return;
+  // Decisions from the host.
+  switch (msg.t) {
+    case 'hit': {
+      applyHit(msg);
+      msg.hp.forEach((hp, k) => { fighters[k === 0 ? msg.a : msg.d].hp = hp; });
+      msg.st.forEach((st, k) => { fighters[k === 0 ? msg.a : msg.d].stamina = st; });
+      break;
+    }
+    case 'td': attemptTakedown(fighters[msg.a], fighters[msg.d], msg); break;
+    case 'up': if (fighters[msg.i].down) getUpFromKnockdown(fighters[msg.i]); break;
+    case 'counted': { const f = fighters[msg.i]; const by = f.down?.by ?? opponentOf(f); f.down = null; knockOut(by, f, true); break; }
+    case 'reset': resetFight(); break;
+    case 'snap': applySnapshot(msg); break;
+  }
+}
 
 // ---------- The fight contract ----------
 // createFight({ scene, arena, fighters, camera? }) puts two fighters in the arena's cage and returns
@@ -1350,6 +1487,7 @@ const onBlur = () => keys.clear();
 //   onEvent(cb)   cb({ type: 'message', text, sub }) for on-screen messages; text '' clears; returns an unsubscribe
 //   camera        the broadcast camera to render with during the fight (the page keeps its aspect up to date)
 //   dispose()     remove the fighters and the keyboard listeners
+//   goOnline({ role, send, rtt }) / goOffline() / receive(msg)   two-player play over a connection (src/net/)
 // arena: { bounds: { inradius, floorY }, spawnPoints: { red, blue } } as createArena returns. Without one,
 // the fight uses its old 6.47 m cage at floor height 0.
 // fighters: two { name, model, height, weight, skin, shorts, gloves }; index 0 is the player, 1 the CPU.
@@ -1378,6 +1516,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
   Promise.all(picks.map(buildFighter)).then(loaded => {
     if (disposed) { for (const f of loaded) { scene?.remove(f.root); } return; }
     fighters = loaded;
+    bindKeys();
     resetFight();
     phase = 'fight';
   }).catch(err => { phase = 'error'; console.error(err); say('Could not load fighters', err.message); });
@@ -1391,13 +1530,31 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       return {
         phase, round: 1, timeLeft: null, winner: winner ? fighters.indexOf(winner) : null,
         fighters: fighters.map((f, i) => ({
-          name: picks[i].name ?? (i ? 'CPU' : 'You'), height: f.height, mass: f.mass,
+          name: net ? (i === localIndex ? 'You' : 'Opponent') : picks[i].name ?? (i ? 'CPU' : 'You'), height: f.height, mass: f.mass,
           health: f.hp, stamina: f.stamina, maxStamina: f.staminaCap, exhausted: f.exhausted,
         })),
       };
     },
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     reset: () => fighters.length === 2 && resetFight(),
+    // role 'host' plays red (fighters[0]), 'guest' blue. send(msg) delivers a message to the other computer in
+    // order; rtt() is the round trip in milliseconds. The host restarts the fight for both.
+    goOnline({ role, send, rtt }) {
+      net = { role, send, rtt };
+      localIndex = role === 'guest' ? 1 : 0;
+      keys.clear();
+      bindKeys();
+      if (fighters.length === 2) resetFight(); // both start from the corners; the host's reset message repeats it
+      netEvent({ t: 'reset' });
+    },
+    goOffline() {
+      net = null; localIndex = 0;
+      keys.clear();
+      bindKeys();
+      if (fighters.length === 2) resetFight();
+    },
+    receive,
+    get online() { return net ? net.role : null; },
     dispose() {
       disposed = true;
       removeEventListener('keydown', onKeyDown);
