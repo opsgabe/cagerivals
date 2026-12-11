@@ -5,6 +5,12 @@ strike there is tuned to its clip (`MOVES`: `hit`, `dur`, `limb`, and the extens
 pairs are fitted in `TD_PAIRS`. Swapping a clip under a tuned entry changes when and where it lands, so new clips are added
 beside the old ones and only take over after the strike harness (`docs/strike-harness.md`) and `tools/tests/` pass with them.
 
+The fight loads its clips from one packed file, `assets/animations/fight-clips.bin` (`src/characters/clip-pack.js`): the same
+float32 tracks FBXLoader makes from each FBX, so the clips are identical, in one 2.8 MB download (2 MB compressed) instead of
+63 files, and without parsing them (about 1 s on a desktop). After adding or changing a fight clip, run
+`node tools/pack-clips.mjs`; `tools/tests/clip-pack.test.mjs` fails until the pack matches the FBX files. A clip missing from
+the pack still loads from its FBX.
+
 ## Second set (2026-11-20)
 
 113 clips from the Mixamo mirror in `docs/CREDITS.md`. Ten are now wired in as add-ons (next section); the rest are not used yet.

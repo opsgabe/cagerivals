@@ -7,6 +7,7 @@ import {
 import { Ragdoll } from '../characters/ragdoll.js';
 import { leatherNormalMap } from '../characters/leather.js';
 import { curlFist, gloveGeometry, handFrame } from '../characters/glove.js';
+import { loadClipPack } from '../characters/clip-pack.js';
 import { buildShorts, hidePaintedShorts } from '../characters/fight-shorts.js';
 import {
   BODIES, HAIRSTYLES, HAIR_COLORS, KIT_TO_MIXAMO, OUTFITS, SKIN_TONES, bindRetarget, loadBody, retarget,
@@ -253,6 +254,8 @@ for (const [base, list] of Object.entries(VARIANTS)) {
     if (COOLDOWN[base]) COOLDOWN[v.key] = COOLDOWN[base];
   }
 }
+// Every clip file the fight plays, for tools/pack-clips.mjs (the pack loadClips reads them from).
+export const FIGHT_CLIPS = [...new Set(Object.values(CLIPS))];
 // Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
 // around or under the parrying hand, so they can't be parried, only blocked, slipped or ducked.
 const PARRY_WINDOW = 0.15;
@@ -329,11 +332,12 @@ manager.setURLModifier(url => {
 });
 const loader = new FBXLoader(manager);
 let clipsPromise;
-const loadClips = () => clipsPromise ??= Promise.all(Object.entries(CLIPS).map(async ([key, path]) => {
+const loadClips = () => clipsPromise ??= loadClipPack(`${ASSETS}animations/fight-clips.bin`).then(pack => Promise.all(Object.entries(CLIPS).map(async ([key, path]) => {
+  if (pack.has(path)) return [key, pack.get(path)()];
   const fbx = await loader.loadAsync(`${ASSETS}animations/${path}.fbx`);
   if (!fbx.animations[0]) throw new Error(`${path}: no animation in file`);
   return [key, fbx.animations[0]];
-})).then(Object.fromEntries);
+}))).then(Object.fromEntries);
 
 const boneKey = b => b.name.replace(/^mixamorig:?/, '');
 
