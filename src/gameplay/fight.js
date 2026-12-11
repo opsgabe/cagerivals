@@ -493,6 +493,7 @@ async function buildFighter(cfg) {
     hidePaintedShorts(look.mesh.material, look.mesh, cfg.shorts ?? '#1a1a1a');
     shorts = buildShorts({ bones: look.bones, body: look.mesh, color: cfg.shorts ?? '#1a1a1a' });
     look.obj.add(shorts.group);
+    shorts.hold(true); // the build below samples clips for bone positions only: the cloth solves once, when first drawn
   }
 
   // Bind pose faces +Z: remember which local axis is "forward" for the look-at bones.
@@ -548,6 +549,7 @@ async function buildFighter(cfg) {
     left: new FootPlanter(bones.LeftUpLeg, bones.LeftLeg, bones.LeftFoot, f.footGround + FLOOR),
     right: new FootPlanter(bones.RightUpLeg, bones.RightLeg, bones.RightFoot, f.footGround + FLOOR),
   };
+  shorts?.hold(false);
   return f;
 }
 
