@@ -445,13 +445,13 @@ function limbsOf(body, r, unit) {
 }
 
 // Signed distance from (x, y, z) to a tapered capsule: axis a + ab * t, round caps, radius rad[] at evenly spaced stations.
-// Leaves the unit vector away from the axis in HIT.
-const HIT = { nx: 0, ny: 0, nz: 0 };
+// Leaves the vector away from the axis and its length in HIT (the caller divides, for the few points it pushes).
+const HIT = { dx: 0, dy: 0, dz: 0, d: 0 };
 function clearance(x, y, z, a, ab, len2, rad) {
   const t = ((x - a.x) * ab.x + (y - a.y) * ab.y + (z - a.z) * ab.z) / len2, tc = t < 0 ? 0 : t > 1 ? 1 : t;
   const dx = x - (a.x + ab.x * tc), dy = y - (a.y + ab.y * tc), dz = z - (a.z + ab.z * tc), d = Math.sqrt(dx * dx + dy * dy + dz * dz);
   const f = tc * (rad.length - 1), lo = Math.min(rad.length - 2, Math.floor(f)), rr = rad[lo] + (rad[lo + 1] - rad[lo]) * (f - lo);
-  HIT.nx = d > 1e-9 ? dx / d : 0; HIT.ny = d > 1e-9 ? dy / d : 0; HIT.nz = d > 1e-9 ? dz / d : 0;
+  HIT.dx = dx; HIT.dy = dy; HIT.dz = dz; HIT.d = d;
   return d - rr;
 }
 
@@ -474,7 +474,12 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
     seen.add(key); ea.push(a); eb.push(b);
     el.push(Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]) * scale);
   }
-  const ne = ea.length;
+  // The edges the stretch limit can move (not both ends held), as flat typed arrays: vertex offsets, the longest each may get,
+  // and which ends give way. YIELD: the vertices that give way to a leg.
+  const movable = [...ea.keys()].filter(k => !(fixed[ea[k]] && fixed[eb[k]])), nm = movable.length;
+  const EA = Int32Array.from(movable, k => ea[k] * 3), EB = Int32Array.from(movable, k => eb[k] * 3), EMAX = Float64Array.from(movable, k => el[k] * STRETCH);
+  const WA = Uint8Array.from(movable, k => (fixed[ea[k]] ? 0 : 1)), WB = Uint8Array.from(movable, k => (fixed[eb[k]] ? 0 : 1));
+  const YIELD = Int32Array.from({ length: nv }, (_, i) => i).filter(i => yield_[i]);
   // welded vertices: the same place and the same weights (the side seam's two edges, the seat's midline wall)
   const cell = 0.0015 * unit, grid = new Map(), parent = Int32Array.from({ length: nv }, (_, i) => i);
   const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
@@ -605,12 +610,11 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
       c.reach2 = (Math.sqrt(c.len2) / 2 + Math.max(...c.rad) + MARGIN + 0.02) ** 2;
     }
     for (let it = 0; it < ITERATIONS; it++) {
-      for (let k = 0; k < ne; k++) {
-        const a = ea[k] * 3, b = eb[k] * 3, max = el[k] * STRETCH;
+      for (let k = 0; k < nm; k++) {
+        const a = EA[k], b = EB[k], max = EMAX[k];
         const dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (l <= max) continue;
-        const wa = fixed[ea[k]] ? 0 : 1, wb = fixed[eb[k]] ? 0 : 1;
-        if (wa + wb === 0) continue;
+        const wa = WA[k], wb = WB[k];
         const f = (l - max) / l / (wa + wb);
         X[a] += dx * f * wa; X[a + 1] += dy * f * wa; X[a + 2] += dz * f * wa;
         X[b] -= dx * f * wb; X[b + 1] -= dy * f * wb; X[b + 2] -= dz * f * wb;
@@ -621,12 +625,15 @@ function clothMotion({ geo, rest, index, NR, NC, bandRows, skeleton, bi, seams, 
         x = (x - sx) / g.length; y = (y - sy) / g.length; z = (z - sz) / g.length;
         for (const i of g) { X[i * 3] = S[i * 3] + x; X[i * 3 + 1] = S[i * 3 + 1] + y; X[i * 3 + 2] = S[i * 3 + 2] + z; }
       }
-      for (const c of caps) for (let i = 0; i < nv; i++) {
-        if (!yield_[i]) continue;                  // the band stays round the waist, the thigh passes in front of it
-        const x = X[i * 3], y = X[i * 3 + 1], z = X[i * 3 + 2];
-        if ((x - c.c.x) ** 2 + (y - c.c.y) ** 2 + (z - c.c.z) ** 2 > c.reach2) continue;
-        const s = clearance(x, y, z, c.a, c.ab, c.len2, c.rad), push = c.lim[i] - s;
-        if (push > 0) { X[i * 3] += HIT.nx * push; X[i * 3 + 1] += HIT.ny * push; X[i * 3 + 2] += HIT.nz * push; }
+      for (const c of caps) {
+        const cx = c.c.x, cy = c.c.y, cz = c.c.z, reach2 = c.reach2, lim = c.lim, a = c.a, ab = c.ab, len2 = c.len2, rad = c.rad;
+        for (let j = 0; j < YIELD.length; j++) {
+          const i = YIELD[j];                      // the band stays round the waist, the thigh passes in front of it
+          const x = X[i * 3], y = X[i * 3 + 1], z = X[i * 3 + 2];
+          if ((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 > reach2) continue;
+          const push = lim[i] - clearance(x, y, z, a, ab, len2, rad);
+          if (push > 0 && HIT.d > 1e-9) { const d = HIT.d; X[i * 3] += HIT.dx / d * push; X[i * 3 + 1] += HIT.dy / d * push; X[i * 3 + 2] += HIT.dz / d * push; }
+        }
       }
     }
     pos.array.set(X); pos.needsUpdate = true;
