@@ -3263,7 +3263,13 @@ function updateClinch(you, cpu, dt) {
   if (was && !now) { cpu.intent = 'out'; cpu.think = Math.min(cpu.think, 0.4); pressIn = -CLINCH.rest; }
 }
 
+// The shorts cloth solves on every matrix update of its fighter (fight-shorts.js): held through the step, it solves once, in
+// the render's update, for the pose the step ends with (the step's own updates are only for reading bone positions).
 function simulate(dt) {
+  for (const f of fighters) f.shorts?.hold(true);
+  try { simulateStep(dt); } finally { for (const f of fighters) f.shorts?.hold(false); }
+}
+function simulateStep(dt) {
   simTime += dt;
   if (fighters.length === 2) {
     const [you, cpu] = fighters;

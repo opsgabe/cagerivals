@@ -400,9 +400,11 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   // The cloth's motion: skin it to the bones, keep it from stretching far, and hold it off the legs.
   const cloth = clothMotion({ geo, rest, index, NR, NC, bandRows: BAND_ROWS, skeleton: r.skeleton, bi, seams, limbs: body ? limbsOf(body, r, unit) : [], unit, legRows: weighted ? ROWS.leg : 0 });
   // It moves with the frame's matrix update, after the bones' (the group is added to the body's object after them), so it
-  // is ready before the renderer uploads the vertices: a render hook would show the cloth one frame late.
+  // is ready before the renderer uploads the vertices: a render hook would show the cloth one frame late. While held (hold),
+  // matrix updates in the middle of a game step leave the cloth alone: only the pose the frame ends with is drawn.
   const updateMatrixWorld = group.updateMatrixWorld;
-  group.updateMatrixWorld = function (force) { updateMatrixWorld.call(this, force); cloth.update(); };
+  let held = false;
+  group.updateMatrixWorld = function (force) { updateMatrixWorld.call(this, force); if (!held) cloth.update(); };
 
   // Tuck the body in under the cloth so skin can't push through it in deep hip bends.
   const restore = tuck && body ? tuckBody(body, r, frame, { yTop: yBand, yLow: yHem + M(CUT.slit) + M(0.03), depth: M(0.012) }) : null;
@@ -410,6 +412,7 @@ export function buildShorts({ bones, kitBones, body, color = '#c0182b', trim, ma
   return {
     group, mesh, triangles: index.length / 3,
     update(force) { if (body) mesh.visible = inside.visible = body.visible; cloth.update(force === true); },
+    hold(on) { held = on; },
     tick: cloth.tick,                               // seconds of game time since the last frame: the hem swings in these
     dispose() {
       group.removeFromParent(); geo.dispose(); mat.dispose(); inMat.dispose(); map.dispose();
