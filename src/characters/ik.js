@@ -10,11 +10,37 @@ const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
 const ab = new THREE.Vector3(), cb = new THREE.Vector3(), axis = new THREE.Vector3();
 const t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
 
+const _t = new THREE.Vector3(), _s = new THREE.Vector3();
+// A world rotation or position read straight from matrixWorld, for a caller that has just brought it up to date. Reading this
+// way gives exactly what getWorldQuaternion / getWorldPosition give, without their walk up every parent on each call.
+export const worldQuat = (o, q) => (o.matrixWorld.decompose(_t, q, _s), q);
+export const worldPos = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
+
 export function rotateWorld(bone, delta) {
-  bone.getWorldQuaternion(_wq); bone.parent.getWorldQuaternion(_pq);
-  bone.quaternion.copy(_pq.invert().multiply(_q.copy(delta).multiply(_wq)));
+  bone.updateWorldMatrix(true, false); // one walk brings the bone and its parent up to date
+  rotateFresh(bone, delta);
+}
+// rotateWorld for a bone whose matrixWorld (and its parent's) is already up to date.
+export function rotateFresh(bone, delta) {
+  turnWorld(bone, delta);
   bone.updateMatrixWorld(true);
 }
+// rotateFresh without bringing the bones under `bone` up to date: for several turns in a row on one chain, after which the
+// caller updates the top bone's subtree once (rotateWorld's own walk up keeps each turn exact in between).
+function turnWorld(bone, delta) {
+  worldQuat(bone, _wq); worldQuat(bone.parent, _pq);
+  bone.quaternion.copy(_pq.invert().multiply(_q.copy(delta).multiply(_wq)));
+}
+export function rotateWorldDeferred(bone, delta) {
+  bone.updateWorldMatrix(true, false);
+  turnWorld(bone, delta);
+}
+// True when `chain` (top first) is a line of parents down to `end`, so one walk from `end` brings all of them up to date.
+const inLine = (end, ...chain) => {
+  let o = end;
+  for (let i = chain.length - 1; i >= 0; i--) { while (o && o !== chain[i]) o = o.parent; if (!o) return false; }
+  return true;
+};
 
 export function setWorldQuaternion(bone, q) {
   bone.parent.getWorldQuaternion(_pq);
@@ -30,7 +56,11 @@ export function setWorldQuaternion(bone, q) {
 export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null, elbow = null, elbowWeight = 1) {
   if (weight <= 0.001) return;
   _qu.copy(upper.quaternion); _ql.copy(lower.quaternion);
-  upper.getWorldPosition(A); lower.getWorldPosition(B); end.getWorldPosition(C);
+  // Bring the three bones up to date once (one walk, for a limb that is one line of parents); each turn below then
+  // updates the bones under the turned one, so every read can come straight from matrixWorld.
+  end.updateWorldMatrix(true, false);
+  if (!inLine(end, upper, lower)) { upper.updateWorldMatrix(true, false); lower.updateWorldMatrix(true, false); }
+  worldPos(upper, A); worldPos(lower, B); worldPos(end, C);
   const lab = A.distanceTo(B), lbc = B.distanceTo(C);
   const lat = clamp(A.distanceTo(target), Math.abs(lab - lbc) + 1e-4, (lab + lbc) * 0.999);
   ab.subVectors(A, B); cb.subVectors(C, B);
@@ -41,17 +71,17 @@ export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null
     if (!poleHint) return;
     axis.crossVectors(poleHint, ab);
   }
-  rotateWorld(lower, _d.setFromAxisAngle(axis.normalize(), wanted - current));
-  end.getWorldPosition(C);
-  rotateWorld(upper, _d.setFromUnitVectors(t1.subVectors(C, A).normalize(), t2.subVectors(target, A).normalize()));
+  rotateFresh(lower, _d.setFromAxisAngle(axis.normalize(), wanted - current));
+  worldPos(end, C);
+  rotateFresh(upper, _d.setFromUnitVectors(t1.subVectors(C, A).normalize(), t2.subVectors(target, A).normalize()));
   if (elbow) {
-    lower.getWorldPosition(B); end.getWorldPosition(C);
+    worldPos(lower, B); worldPos(end, C);
     t1.subVectors(C, A).normalize();
     ab.subVectors(B, A); ab.addScaledVector(t1, -ab.dot(t1));
     cb.copy(elbow); cb.addScaledVector(t1, -cb.dot(t1));
     if (ab.lengthSq() > 1e-8 && cb.lengthSq() > 1e-8) {
       axis.crossVectors(ab, cb);
-      rotateWorld(upper, _d.setFromAxisAngle(t1, Math.atan2(axis.dot(t1), ab.dot(cb)) * elbowWeight));
+      rotateFresh(upper, _d.setFromAxisAngle(t1, Math.atan2(axis.dot(t1), ab.dot(cb)) * elbowWeight));
     }
   }
   if (weight < 1) {
@@ -64,14 +94,15 @@ export function twoBoneIK(upper, lower, end, target, weight = 1, poleHint = null
 // Turn `bone` so its local forward axis points at `target`, limited to `maxAngle` radians.
 export function lookAt(bone, target, localForward, maxAngle, weight) {
   if (weight <= 0.001) return;
-  bone.getWorldQuaternion(_wq);
+  bone.updateWorldMatrix(true, false);
+  worldQuat(bone, _wq);
   t1.copy(localForward).applyQuaternion(_wq);
-  bone.getWorldPosition(A);
+  worldPos(bone, A);
   t2.subVectors(target, A).normalize();
   _d.setFromUnitVectors(t1, t2);
   const angle = 2 * Math.acos(Math.min(1, Math.abs(_d.w)));
   const limit = angle > maxAngle ? maxAngle / angle : 1;
-  rotateWorld(bone, _keep.copy(IDENTITY).slerp(_d, limit * weight));
+  rotateFresh(bone, _keep.copy(IDENTITY).slerp(_d, limit * weight));
 }
 
 const STEP_DIST = 0.2, STEP_TIME = 0.26, STEP_HEIGHT = 0.06, OVERSHOOT = 0.1;

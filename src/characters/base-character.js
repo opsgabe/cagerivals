@@ -187,7 +187,16 @@ export function bindRetarget(src, dst) {
     }
     return { src: src[s], dst: dst[d], K: srcRest.clone().invert().multiply(align).multiply(dstRest) };
   });
-  const r = { pairs, hipsSrc: src.Hips, hipsDst: dst.pelvis };
+  const r = { pairs, hipsSrc: src.Hips, hipsDst: dst.pelvis, done: new Set() };
+  // retarget's quick path needs every driver bone under the driver's hips, each body bone once, and parents before their
+  // children; any other rig keeps the walking path.
+  const under = o => { while (o && o !== r.hipsSrc) o = o.parent; return !!o; };
+  const order = new Map(pairs.map((p, i) => [p.dst, i]));
+  r.quick = order.size === pairs.length && pairs.every((p, i) => {
+    if (!under(p.src)) return false;
+    for (let o = p.dst.parent; o; o = o.parent) if ((order.get(o) ?? -1) > i) return false;
+    return true;
+  });
   // Pose the body like the driver's rest pose, then give the driver the body's proportions, measured in that
   // shared pose: each bone along a limb gets the body's length (keeping its direction, so the clips, which only
   // rotate bones, pose it the same), and each limb's attachment point (shoulder, thigh, finger base) moves to
@@ -209,9 +218,42 @@ export function bindRetarget(src, dst) {
   return r;
 }
 
-const _w = new THREE.Quaternion(), _p = new THREE.Quaternion(), _v = new THREE.Vector3();
+const _w = new THREE.Quaternion(), _p = new THREE.Quaternion(), _v = new THREE.Vector3(), _t = new THREE.Vector3(), _s = new THREE.Vector3();
+// Brings `o` and its parents up to date, stopping at `stop` or at the first one already done this pass.
+function fresh(o, done, stop) {
+  if (!o || o === stop || done.has(o)) return;
+  fresh(o.parent, done, stop);
+  o.updateWorldMatrix(false, false);
+  done.add(o);
+}
 // Copy the driver's current pose onto the visible body (parents first, so each bone sees its parent's new pose).
+// The same matrices getWorldQuaternion would make, made once: the driver is only read here, so one pass brings all of it
+// up to date, and on the body each parent is brought up to date only back to the first bone already done this pass,
+// instead of walking to the root for every bone.
 export function retarget(r) {
+  if (!r.quick) return retargetWalking(r);
+  const done = r.done, stop = r.hipsDst.parent;
+  stop.updateWorldMatrix(true, false);
+  r.hipsSrc.updateWorldMatrix(true, true);
+  r.hipsDst.position.copy(stop.worldToLocal(_v.setFromMatrixPosition(r.hipsSrc.matrixWorld)));
+  done.clear();
+  for (const { src, dst, K } of r.pairs) {
+    src.matrixWorld.decompose(_t, _w, _s); _w.multiply(K);
+    fresh(dst.parent, done, stop);
+    dst.parent.matrixWorld.decompose(_t, _p, _s);
+    dst.quaternion.copy(_p.invert().multiply(_w));
+    dst.updateWorldMatrix(false, false);
+    done.add(dst);
+  }
+  finish(r.hipsDst, done);
+}
+// Then the bones no pair moved (twist and end bones), and everything under them; the ones done above are already current.
+function finish(o, done) {
+  if (!done.has(o)) return o.updateWorldMatrix(false, true, true);
+  for (const c of o.children) finish(c, done);
+}
+// retarget as it was, for a rig the quick path cannot take (see bindRetarget): each read walks up every parent.
+function retargetWalking(r) {
   r.hipsDst.parent.updateWorldMatrix(true, false);
   r.hipsDst.position.copy(r.hipsDst.parent.worldToLocal(r.hipsSrc.getWorldPosition(_v)));
   for (const { src, dst, K } of r.pairs) {

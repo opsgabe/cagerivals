@@ -7,7 +7,7 @@
 // the thumb, and the middle of the palm. The hand's triangles are subdivided once and curved (so the facets
 // round off), and every edge of the leather is cut along a smooth line through them, then rolled down to a thin lip.
 import * as THREE from 'three';
-import { rotateWorld } from './ik.js';
+import { rotateFresh, worldPos } from './ik.js';
 
 // Metres. pad: knuckles, back: back of the hand (both thinning to `thin` round the sides and the palm),
 // thin: leather alone, cuff: the wrist wrap, rim: the edge of every opening, which rolls down to it over `round`.
@@ -322,24 +322,27 @@ export function handFrame(hand, out = {}) {
 // lengths from the wrist (toward the index finger, toward the back of the hand, along the hand).
 export const FIST = { bend: [90, 95, 45] };
 export const THUMB = [[0.35, -0.42, 0.61], [0.11, -0.5, 0.81], [-0.12, -0.53, 0.9]];
-const _frame = {}, _d0 = v3(), _d1 = v3(), _q = new THREE.Quaternion();
+const _frame = {}, _d0 = v3(), _d1 = v3(), _a = v3(), _b = v3(), _ax = v3(), _q = new THREE.Quaternion();
 export function curlFist(hand) {
+  // The fingers and thumb hang under the wrist, so one pass brings them all up to date, and each turn below (rotateFresh)
+  // keeps the bones under it so: positions come straight from matrixWorld instead of a walk to the root for each one.
+  hand.wrist.updateWorldMatrix(true, true);
   const h = handFrame(hand, _frame);
   for (const n of FINGERS) {
     const k1 = hand.finger(n, 1);
     if (!k1) continue;
     // Each finger hinges across its own line from the wrist (the outer fingers fan out), or it curls out of the glove.
-    const line = k1.getWorldPosition(v3()).sub(h.wrist), axis = line.addScaledVector(h.back, -line.dot(h.back)).cross(h.back).normalize();
+    const line = worldPos(k1, _ax).sub(h.wrist), axis = line.addScaledVector(h.back, -line.dot(h.back)).cross(h.back).normalize();
     for (const k of [1, 2, 3]) {
       const b = hand.finger(n, k), next = hand.finger(n, k + 1);
       if (!b || !next) continue;
       const from = k === 1 ? hand.wrist : b.parent;
-      _d0.copy(b.getWorldPosition(_d1)).sub(from.getWorldPosition(v3())).normalize();
-      _d1.copy(next.getWorldPosition(v3())).sub(b.getWorldPosition(v3())).normalize();
+      _d0.copy(worldPos(b, _d1)).sub(worldPos(from, _a)).normalize();
+      _d1.copy(worldPos(next, _a)).sub(worldPos(b, _b)).normalize();
       // Set the whole direction, not just the bend about the axis: a joint the clip twists sideways would
       // otherwise keep following the clip (and the last joint can end up folded back).
       _d0.addScaledVector(axis, -_d0.dot(axis)).normalize().applyAxisAngle(axis, -THREE.MathUtils.degToRad(FIST.bend[k - 1]));
-      rotateWorld(b, _q.setFromUnitVectors(_d1, _d0));
+      rotateFresh(b, _q.setFromUnitVectors(_d1, _d0));
     }
   }
   const index = hand.left ? 1 : -1;
@@ -348,8 +351,8 @@ export function curlFist(hand) {
     if (!b || !next) break;
     const [x, y, z] = THUMB[k - 1];
     _d0.copy(h.wrist).addScaledVector(h.across, index * x * h.len).addScaledVector(h.back, y * h.len).addScaledVector(h.fwd, z * h.len)
-      .sub(b.getWorldPosition(_d1)).normalize();
-    _d1.copy(next.getWorldPosition(v3())).sub(b.getWorldPosition(v3())).normalize();
-    rotateWorld(b, _q.setFromUnitVectors(_d1, _d0));
+      .sub(worldPos(b, _d1)).normalize();
+    _d1.copy(worldPos(next, _a)).sub(worldPos(b, _b)).normalize();
+    rotateFresh(b, _q.setFromUnitVectors(_d1, _d0));
   }
 }

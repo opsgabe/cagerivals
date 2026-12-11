@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { FootPlanter, lookAt, rotateWorld, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
+import { FootPlanter, lookAt, rotateWorld, rotateWorldDeferred, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
 import {
   HURTBOXES, STRIKERS, TRAILS, closestSegments, createDebug, hurtboxEnds, hurtboxRadius, strikerPosition, sweepStrike, trailPoints, updateDebug,
 } from './hitboxes.js';
@@ -2408,6 +2408,7 @@ function defenceMotion(f, opp, dt, forward) {
 // rock). Drawn on the visible body after the retarget, so none of it changes where a hit lands (the hitboxes read the hitbox rig);
 // ALIVE.autoDefend draws it on the hitbox rig too, before the IK, so strikes really miss. 'turn' angles the lead shoulder when circling.
 const HEAD = { k: 110, zeta: 0.7, share: { Spine1: 0.22, Spine2: 0.3, Neck: 0.3, Head: 0.18 }, slip: 0.16, after: 0.12, afterTime: 0.5, bob: 0.035, hit: 0.9, lead: 0.2 };
+const HEAD_TOP = Object.keys(HEAD.share)[0]; // the top of the chain HEAD.share turns
 function stepHead(f, opp, dt) {
   const h = f.head ??= { a: V(), v: V(), t: 0, after: 0, afterDir: 1, strike: false };
   h.t += dt;
@@ -2450,12 +2451,14 @@ function applyHead(f, kit) {
   let bones = f.bones;
   if (kit) bones = f.kitHead ??= Object.fromEntries(Object.keys(HEAD.share).map(n => [n, f.retargeter.pairs.find(p => p.src.name.replace(/^mixamorig:?/, '') === n).dst]));
   const forward = V(0, 0, 1).applyQuaternion(f.root.quaternion), pitch = V().crossVectors(UP, forward).normalize();
+  // HEAD.share runs down one chain (spine to head), so the arms and fingers under it are brought up to date once, at the end.
   for (const [n, share] of Object.entries(HEAD.share)) {
     const b = bones[n];
-    rotateWorld(b, _hq.setFromAxisAngle(UP, h.a.x * share));
-    rotateWorld(b, _hq.setFromAxisAngle(pitch, h.a.y * share));
-    rotateWorld(b, _hq.setFromAxisAngle(forward, h.a.z * share));
+    rotateWorldDeferred(b, _hq.setFromAxisAngle(UP, h.a.x * share));
+    rotateWorldDeferred(b, _hq.setFromAxisAngle(pitch, h.a.y * share));
+    rotateWorldDeferred(b, _hq.setFromAxisAngle(forward, h.a.z * share));
   }
+  bones[HEAD_TOP].updateMatrixWorld(true);
 }
 
 // Slip/pull: bend the spine off the centre line and sink the hips, rising in and out over DODGE.dur.
