@@ -3265,12 +3265,13 @@ function updateClinch(you, cpu, dt) {
   if (was && !now) { cpu.intent = 'out'; cpu.think = Math.min(cpu.think, 0.4); pressIn = -CLINCH.rest; }
 }
 
-// The shorts cloth solves on every matrix update of its fighter (fight-shorts.js): held through the step, it solves once, in
-// the render's update, for the pose the step ends with (the step's own updates are only for reading bone positions).
-function simulate(dt) {
+// The shorts cloth solves on every matrix update of its fighter (fight-shorts.js): held through a step (the host's or the
+// guest's), it solves once, in the render's update, for the pose the step ends with (the step's own updates only read bones).
+function clothHeld(step, dt) {
   for (const f of fighters) f.shorts?.hold(true);
-  try { simulateStep(dt); } finally { for (const f of fighters) f.shorts?.hold(false); }
+  try { step(dt); } finally { for (const f of fighters) f.shorts?.hold(false); }
 }
+function simulate(dt) { clothHeld(simulateStep, dt); }
 function simulateStep(dt) {
   simTime += dt;
   if (fighters.length === 2) {
@@ -3655,7 +3656,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       updateSparks(dt); // real time: hit-stop and slow motion don't hold the sparks
       if (guestRole()) { // nothing is simulated here: draw what the host sent
         if (!started) { started = true; warmSparks(); emit('start'); }
-        if (netKeys) guestFrame(Math.min(dt, 0.05));
+        if (netKeys) clothHeld(guestFrame, Math.min(dt, 0.05));
         return;
       }
       if (!started) { started = true; warmSparks(); emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
