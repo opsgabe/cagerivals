@@ -36,8 +36,8 @@ test('a buffered press starts in the frame the move ends, even a 0.1 s second pr
 
 test('a press that hits a cooldown about to end waits for it; one with a long cooldown is refused at once with a message', () => {
   lab.prepare({ seed: 3, range: 0.8, practice: 'still' });
-  // overhand: 0.6 s long when it lands (PUNCH_SPEED), 1.0 s cooldown. A press at 0.45 s is busy (past the recovery cancel, which
-  // does not open for a strike still cooling down), then meets 0.4 s of cooldown.
+  // overhand: 0.65 s long when it lands (PUNCH_SPEED), 1.0 s cooldown. A press at 0.45 s is busy (past the recovery cancel, which
+  // does not open for a strike still cooling down), then meets 0.35 s of cooldown.
   const a = lab.record(() => {
     lab.chord('overhand');
     lab.run(0.45);

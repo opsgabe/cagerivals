@@ -83,14 +83,15 @@ test('a jab on a fighter standing still rocks him without stopping him in a hit 
   assert.equal(take(true, 'cross').anim, 'hitHeadHeavy', 'a cross keeps its reaction');
 });
 
-test('punches are a quarter faster (PUNCH_SPEED 1.25): a jab lands at 0.12 s; an elbow keeps its timing', () => {
+const PUNCH_SPEED = 1.15; // fight.js
+test(`punches are thrown ${PUNCH_SPEED} times as fast: a jab lands at 0.13 s; an elbow keeps its timing`, () => {
   lab.prepare({ seed: 5, range: 0.8, practice: 'still' });
   hooks.startMove(you, 'jab');
-  assert.ok(Math.abs(you.move.hit - 0.15 / 1.25) < 1e-9 && Math.abs(you.move.dur - 0.4 / 1.25) < 1e-9, `jab hit ${you.move.hit}, dur ${you.move.dur}`);
-  assert.ok(Math.abs(you.actions[you.move.anim].timeScale - 1.5 * 1.25) < 1e-9, 'its clip plays a quarter faster too');
+  assert.ok(Math.abs(you.move.hit - 0.15 / PUNCH_SPEED) < 1e-9 && Math.abs(you.move.dur - 0.4 / PUNCH_SPEED) < 1e-9, `jab hit ${you.move.hit}, dur ${you.move.dur}`);
+  assert.ok(Math.abs(you.actions[you.move.anim].timeScale - 1.5 * PUNCH_SPEED) < 1e-9, 'its clip plays as much faster too');
   let frames = 0;
   for (; frames < 60 && !you.hitDone; frames++) lab.step();
-  assert.ok(Math.abs(frames * lab.dt - 0.12) <= lab.dt + 1e-9, `it connects after ${(frames * lab.dt).toFixed(3)} s`);
+  assert.ok(Math.abs(frames * lab.dt - 0.15 / PUNCH_SPEED) <= lab.dt + 1e-9, `it connects after ${(frames * lab.dt).toFixed(3)} s`);
   lab.run(1);
   hooks.startMove(you, 'leadElbow');
   assert.equal(you.move.hit, 0.2, 'an elbow keeps its hit time');

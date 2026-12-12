@@ -257,7 +257,7 @@ for (const [base, list] of Object.entries(VARIANTS)) {
 }
 // Punches (variants included) are thrown PUNCH_SPEED times as fast as the timings above: they land and recover that much sooner,
 // and setMove plays the clip that much faster to match. Elbows, knees and kicks keep theirs.
-const PUNCH_SPEED = 1.25;
+const PUNCH_SPEED = 1.15;
 for (const mv of Object.values(MOVES)) if (/Hand$/.test(mv.limb ?? '')) { mv.hit /= PUNCH_SPEED; mv.dur /= PUNCH_SPEED; mv.clipSpeed = STRIKE_SPEED * PUNCH_SPEED; }
 // Every clip file the fight plays, for tools/pack-clips.mjs (the pack loadClips reads them from).
 export const FIGHT_CLIPS = [...new Set(Object.values(CLIPS))];
