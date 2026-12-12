@@ -1663,7 +1663,7 @@ function pushFence(f) {
 // target behind it or a bad clip switch, which no real motion does (a punch turns at most about 46 degrees a frame). With POP.tight
 // on, the first POP.frames frames after a clip switch that is not a strike use POP.deg instead. Smooth fast motion (each frame close
 // to the last) is never held. Fingers and toes are left alone. Strike results move a little with it (docs/clip-harness.md).
-const POP = { deg: (25 * Math.PI) / 180, hard: (32 * Math.PI) / 180, grow: 1.2, frames: 3, tight: false };
+const POP = { deg: (25 * Math.PI) / 180, hard: (32 * Math.PI) / 180, grow: 1.2, frames: 3, tight: false, strike: (60 * Math.PI) / 180 };
 const POP_SKIP = /Hand(Thumb|Index|Middle|Ring|Pinky)|Toe|Eye|Jaw/, _popTo = new THREE.Quaternion();
 // Inertialization: when a clip changes (play), the new clip plays from its first frame as always, and the difference between the
 // pose the fighter was in and the new clip's first pose (a rotation per body bone and the hips' position) is added back and
@@ -1761,6 +1761,22 @@ function limitPops(f) {
   }
   f.popPrev = next;
   f.bones.Hips.updateMatrixWorld(true);
+}
+// The striking arm as drawn: limitPops leaves it alone so the hit is judged on the solved arm, and this runs after the strike
+// check, so what lands is unchanged. The hook's clip carries the fist down by the hip while the IK lifts it to the head, and the
+// blend of the two arm poses flipped the arm half a turn in a frame; a real punch turns a joint at most about 46 degrees a frame.
+function smoothStrikeArm(f) {
+  const chain = HAND_CHAINS[f.move?.limb], prev = f.armPrev?.id === f.moveId ? f.armPrev : null;
+  if (!CONTACT.pops || !chain || f.ragdoll) { f.armPrev = null; return; }
+  const next = { id: f.moveId };
+  let moved = false;
+  for (const name of chain) {
+    const q = f.bones[name].quaternion, was = prev?.[name], angle = was ? was.angleTo(q) : 0;
+    if (angle > POP.strike) { _popTo.copy(q); q.copy(was).slerp(_popTo, POP.strike / angle); moved = true; }
+    next[name] = q.clone();
+  }
+  f.armPrev = next;
+  if (moved) { f.bones[chain[0]].updateMatrixWorld(true); retarget(f.retargeter); } // the drawn body copies the driver rig
 }
 // Self-collision: a glove the clip or the guard leaves inside the fighter's own chest, belly, head or neck (a lead hook's forearm
 // across the chest, an uppercut's hand through the ribs) is brought out to the skin by the hand's IK chain, with the radii scaled
@@ -3368,6 +3384,7 @@ function simulateStep(dt) {
     pushLimbs(you, cpu); pushLimbs(cpu, you);
     pushFence(you); pushFence(cpu);
     pushSelf(you); pushSelf(cpu);
+    smoothStrikeArm(you); smoothStrikeArm(cpu);
     updateDebug(you, you.move?.limb);
     updateDebug(cpu, cpu.move?.limb);
     const sep = V().subVectors(cpu.root.position, you.root.position);
