@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { FootPlanter, lookAt, rotateWorld, rotateWorldDeferred, setWorldQuaternion, twoBoneIK } from '../characters/ik.js';
+import { skinDepth } from '../characters/skin-contact.js';
 import {
   HURTBOXES, STRIKERS, TRAILS, closestSegments, createDebug, hurtboxEnds, hurtboxRadius, strikerPosition, sweepStrike, trailPoints, updateDebug,
 } from './hitboxes.js';
@@ -1183,7 +1184,7 @@ function checkStrike(att, def) {
     // would be through it by then: the guard is an obstacle for the whole swing, the first thing it touches stops it.
     if (!isLegStrike(mv) && def.blocking && !voided && !att.contact) {
       const guard = sweepStrike(from, now, STRIKERS[mv.limb].r, def, mv.target, null, 'arm');
-      if (guard) { guard.early = true; guard.t = att.t; guard.dir = now.clone().sub(from); att.contact = guard; }
+      if (guard && touches(att, def, guard)) { guard.early = true; guard.t = att.t; guard.dir = now.clone().sub(from); att.contact = guard; }
     }
     return;
   }
@@ -1194,7 +1195,8 @@ function checkStrike(att, def) {
       const k = (end - tPrev) / (att.t - tPrev);
       to = from.clone().lerp(now, k); trailTo = trailFrom.map((p, i) => p.clone().lerp(trailNow[i], k));
     }
-    const contact = sweepStrike(from, to, STRIKERS[mv.limb].r, def, mv.target, { r: TRAILS[mv.limb].r, from: trailFrom, to: trailTo });
+    let contact = sweepStrike(from, to, STRIKERS[mv.limb].r, def, mv.target, { r: TRAILS[mv.limb].r, from: trailFrom, to: trailTo });
+    if (contact && !touches(att, def, contact)) contact = null;
     if (!contact) { if (att.contact && (!att.contact.early || att.t >= mv.hit)) return resolveContact(att, def); }
     // A rising body or head kick chambers over the legs and belly on the way up: lower parts brushed before the
     // moment of impact don't count, the kick lands where the foot arrives.
@@ -1208,6 +1210,16 @@ function checkStrike(att, def) {
   if (!late) return;
   if (att.contact) return resolveContact(att, def);
   att.hitDone = true; att.whiff = WHIFF_RECOVERY; report(att, 'MISS'); // whiffed: stuck overextended, open to a counter
+}
+// A strike counts only once the skin the player sees touches: the hit capsules stand up to 8 cm off the visible belly, and a
+// knee whose thigh capsule brushed it landed with 6.4 cm of air (clip harness, fight:bot0). TOUCH is the air still allowed (m)
+// between the nearest sampled skin points; a limb the radial test has inside the skin may show up to twice that between samples
+// (skinDepth thins both skins: a knee 2.8 cm into the shoulders read 1.2 cm, at 20 frames a second).
+const TOUCH = 0.01, _touchA = V(), _touchB = V();
+function touches(att, def, contact) {
+  hurtboxEnds(def, contact.box, _touchA, _touchB);
+  const skin = skinDepth(att, att.move.limb, def, contact.box.name, _touchA, _touchB);
+  return !skin || skin.gap <= TOUCH || (skin.depth > 0 && skin.gap <= 2 * TOUCH);
 }
 function resolveContact(att, def) {
   const mv = att.move, contact = att.contact;
@@ -1602,7 +1614,14 @@ const ALIVE = { defence: true, reactive: true, afterThrow: true, hitFollow: true
 // Contact stops limbs: a strike aims past the skin (AIM) so that it registers, and the clip then drives the glove, foot or elbow on
 // through the body it hit. Once the hit has been decided (resolveContact leaves att.pin), the striking limb is brought back out to
 // the target's surface for as long as the clip holds it inside, over STOP.ramp frames so it never snaps. Knees are left to the clip.
-const STOP = { ramp: 1, slack: 0.004 };
+// The surface is the visible skin (skinDepth): the glove, shin or elbow the player sees stops on the face or body the player sees,
+// STOP.touch into it (a glove presses in, it does not hover). It is only pushed out, never drawn in past where the clip has it.
+// The hit capsules only say when to look: within STOP.near of them (the visible skin stands up to 8 cm off them). STOP.passes:
+// more looks catch other parts of the limb still inside after a push: a body kick's foot wraps through the belly, inside on both
+// sides of it, and took five pushes to clear 8.4 cm (more passes only run while it is still inside). Every push keeps to the side
+// the strike landed on (pin.out): taking whichever side was deepest, the foot came out the front on one frame and the side on the
+// next, a 61 degree shin pop (body kick into a guard); kept to that side, the shin turns at most 12 degrees a frame.
+const STOP = { ramp: 1, slack: 0.004, touch: 0.003, near: 0.08, passes: 6 };
 // How far the visible skin stands out past each hurtbox (metres): the 90th percentile of the skin's distance from the capsule
 // axis minus the hurtbox radius, from `node tools/clip-harness.mjs --calibrate` (docs/clip-harness.md). A limb stops on the skin.
 const SKIN = { head: 0.007, neck: 0.028, chest: 0.015, abdomen: 0.01, shoulders: 0.027, upperArmL: 0.022, upperArmR: 0.022, forearmL: 0.01, forearmR: 0.01, gloveL: 0, gloveR: 0, thighL: 0.015, thighR: 0.015, shinL: 0.019, shinR: 0.019 };
@@ -1799,17 +1818,20 @@ function stopLimb(att) {
   hurtboxEnds(def, pin.box, _stopA, _stopB);
   const radius = hurtboxRadius(def, pin.box, def.blocking) + (SKIN[pin.box.name] ?? 0) + STRIKERS[limb].r;
   const { dist } = closestSegments(S, S, _stopA, _stopB, _stopC1, _stopC2);
-  const depth = radius - dist;
-  if (depth <= STOP.slack) { pin.n = 0; return; }
-  const out = _stopC1.sub(_stopC2); // from the capsule's axis to the limb
-  if (out.lengthSq() < 1e-10) return;
-  out.normalize().multiplyScalar(depth);
-  const weight = Math.min(1, (pin.n = (pin.n ?? 0) + 1) / STOP.ramp);
+  if (radius - dist <= -STOP.near) { pin.n = 0; return; }
   const bones = chain.map(n => att.bones[n]);
-  if (HAND_CHAINS[limb]) fistIK(att, limb, bones, S.clone().add(out), weight);
-  else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(out), weight, DOWN);
-  att.obj.updateMatrixWorld(true);
-  retarget(att.retargeter);
+  for (let pass = 0; pass < STOP.passes; pass++) {
+    const skin = skinDepth(att, limb, def, pin.box.name, _stopA, _stopB);
+    if (!skin || skin.depth <= STOP.touch) { if (!pass) pin.n = 0; return; }
+    if (!pin.out) pin.out = skin.out.clone();
+    else skin.out.copy(pin.out);
+    const out = skin.out.multiplyScalar(skin.depth - STOP.touch);
+    const weight = pass ? 1 : Math.min(1, (pin.n = (pin.n ?? 0) + 1) / STOP.ramp);
+    if (HAND_CHAINS[limb]) fistIK(att, limb, bones, strikerPosition(att, limb, _stopS).add(out), weight);
+    else twoBoneIK(bones[0], bones[1], bones[2], bones[2].getWorldPosition(V()).add(out), weight, DOWN);
+    att.obj.updateMatrixWorld(true);
+    retarget(att.retargeter);
+  }
 }
 const _qBlend = new THREE.Quaternion();
 function snapshotPose(f) {

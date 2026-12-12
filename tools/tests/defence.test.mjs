@@ -43,7 +43,9 @@ test('a shot already lifted cannot be defended, and the old cut is still there b
 function headAfter(alive) {
   Object.assign(hooks.alive, alive);
   lab.prepare({ seed: 3, range: 0.8, practice: 'still' });
-  hooks.startMove(you, 'jab'); lab.run(0.3); hooks.startMove(you, 'cross'); lab.run(1.2);
+  // One jab, which lands clean either way: a hit has to touch the head the player sees, so a follow-up cross that the layer's
+  // snap-back takes the visible head away from misses with it on and grazes with it off, and the two rigs part for that reason.
+  hooks.startMove(you, 'jab'); lab.run(1.5);
   return { driver: cpu.bones.Head.getWorldPosition(new THREE.Vector3()), spring: cpu.head?.a.length() ?? 0 };
 }
 const LAYER_OFF = { reactive: false, afterThrow: false, hitFollow: false, bob: false, turn: false, autoDefend: false };
