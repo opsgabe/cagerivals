@@ -69,4 +69,7 @@ belongs to the guest. (`ice=none` skips the STUN server: one machine needs none.
 - The guest does not see the head and upper-body weave (a cosmetic layer computed from the pose on each side): it draws the sent pose.
 - A guest on a very slow connection (over 250 ms round trip) sees the fight about a quarter of a second late; nothing in this design
   lowers that.
-- There is no rematch or reconnect yet: the match ends when the link drops.
+- There is no rematch, and a lost link is not rebuilt: a drop that does not come back by itself within `RECONNECT_GRACE_SECONDS`
+  (20 s) ends the match. A link that fails before it opens (no route between the two networks, which a TURN relay fixes) ends the
+  wait at once with a message, and a Quick Play host waits for the link as long as the guest does (30 s), not the 5 minutes a code
+  host waits for a friend.

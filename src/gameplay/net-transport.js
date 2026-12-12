@@ -11,6 +11,8 @@
 // public address, and a TURN server behind strict firewalls. loadIceServers asks the deployed relay (api/ice.js) for them:
 // Google's public STUN always, plus a TURN relay when its address and key are set in the host's environment settings (never in
 // the repository). If the relay cannot be reached it falls back to the public STUN alone.
+import { RECONNECT_GRACE_SECONDS } from '../services/config.js';
+
 export const PUBLIC_STUN = [{ urls: 'stun:stun.l.google.com:19302' }];
 export async function loadIceServers(url = '/api/ice', fetchImpl = fetch) {
   try {
@@ -25,18 +27,22 @@ const POLL_MS = 350, CONNECT_TIMEOUT_MS = 30000;
 // replaces the backlog, so the link carries what it can and the delay stays bounded. 'evt' is reliable and is never dropped.
 export const SNAP_BACKLOG_BYTES = 12000;
 
-export function createPeerTransport({ signalUrl, room, role, iceServers = [], fetchImpl = fetch, RTC = globalThis.RTCPeerConnection, timeoutMs = CONNECT_TIMEOUT_MS }) {
+// ready rejects with err.code 'timeout' (nobody came in time) or 'failed' (the two found each other but no route between their
+// networks worked, which a TURN relay fixes). An open link that drops ('disconnected') is given graceMs to come back by itself
+// before it closes: a short network blip no longer ends the fight.
+export function createPeerTransport({ signalUrl, room, role, iceServers = [], fetchImpl = fetch, RTC = globalThis.RTCPeerConnection, timeoutMs = CONNECT_TIMEOUT_MS, graceMs = RECONNECT_GRACE_SECONDS * 1000 }) {
   if (!RTC) throw new Error('This browser has no WebRTC');
   const pc = new RTC({ iceServers });
   const handlers = new Set(), closers = new Set();
   const chans = {};
-  let closed = false, opened = false, outbox = [], pollTimer = null, haveRemote = false;
+  let closed = false, opened = false, outbox = [], pollTimer = null, haveRemote = false, graceTimer = null;
   const pendingIce = [];
 
-  let markOpen;
+  let markOpen, fail;
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { if (!opened) { close(); reject(new Error('Could not connect to the other player')); } }, timeoutMs);
+    const timer = setTimeout(() => fail('timeout'), timeoutMs);
     markOpen = () => { opened = true; clearTimeout(timer); resolve(transport); };
+    fail = (code) => { if (opened) return; clearTimeout(timer); close(); reject(Object.assign(new Error('Could not connect to the other player'), { code })); };
   });
   ready.catch(() => {});
 
@@ -48,7 +54,12 @@ export function createPeerTransport({ signalUrl, room, role, iceServers = [], fe
   };
 
   pc.onicecandidate = e => { if (e.candidate) outbox.push({ t: 'ice', c: e.candidate.toJSON() }); };
-  pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState) && opened) close(); };
+  pc.onconnectionstatechange = () => {
+    const state = pc.connectionState;
+    if (state === 'connected') { clearTimeout(graceTimer); graceTimer = null; } // back after a blip
+    else if (state === 'failed' || state === 'closed') { if (opened) close(); else fail('failed'); }
+    else if (state === 'disconnected' && opened && !graceTimer) graceTimer = setTimeout(close, graceMs);
+  };
 
   if (role === 'host') {
     wire(pc.createDataChannel('evt', { ordered: true }), 'evt');
@@ -90,7 +101,7 @@ export function createPeerTransport({ signalUrl, room, role, iceServers = [], fe
 
   function close() {
     if (closed) return;
-    closed = true; stopPolling();
+    closed = true; stopPolling(); clearTimeout(graceTimer);
     try { pc.close(); } catch { /* already closed */ }
     for (const f of closers) f();
   }

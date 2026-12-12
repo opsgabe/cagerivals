@@ -114,7 +114,7 @@ test('quick play client: asks until paired, gives up when nobody answers, stops 
   const { createInternetMatch } = await import('../../src/shell/internet-match.js');
   const make = (answers) => createInternetMatch({ flow: {}, hud: {}, pauseMenu: {}, resultPanel: {}, getChoice: () => ({}), exit() {},
     fetchImpl: async () => ({ json: async () => answers.shift() ?? { ok: true, paired: false } }) });
-  assert.deepEqual(await make([{ ok: true, paired: false }, { ok: true, paired: true, room: 'ABC346', role: 'host' }]).quick(5).found, { room: 'ABC346', role: 'host' });
+  assert.deepEqual(await make([{ ok: true, paired: false }, { ok: true, paired: true, room: 'ABC346', role: 'host' }]).quick(5).found, { room: 'ABC346', role: 'host', quick: true });
   assert.equal(await make([{ ok: false }]).quick(5).found, null); // the relay refused
   assert.equal(await make([]).quick(0).found, null); // out of time after one ask
   const s = make([]).quick(5); s.cancel();
@@ -138,4 +138,89 @@ test('transport: a snapshot is dropped while the channel has a backlog, events a
   assert.equal(t.send('snap', { n: 3 }), true);
   assert.deepEqual(sent.map(([l]) => l), ['snap', 'evt', 'snap']);
   t.close();
+});
+
+test('room codes: the relay, the pairing and the page use the alphabet in src/services/config.js', async () => {
+  const { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } = await import('../../src/services/config.js');
+  assert.equal(require('../../api/match.js').ALPHABET, ROOM_CODE_ALPHABET);
+  const h = handle(memoryStore());
+  for (let i = 0; i < ROOM_CODE_ALPHABET.length; i += ROOM_CODE_LENGTH) {
+    const room = ROOM_CODE_ALPHABET.slice(i, i + ROOM_CODE_LENGTH).padEnd(ROOM_CODE_LENGTH, 'A');
+    assert.equal((await call(h, 'POST', { room, role: 'host' })).status, 200, `the relay takes ${room}`);
+  }
+});
+
+test('quick play: a player whose ask crossed its pairing is taken out of the queue, so nobody else is paired with them', async () => {
+  const store = memoryStore(), h = handleMatch(store);
+  await call(h, 'POST', { id: 'player-one' });
+  const two = (await call(h, 'POST', { id: 'player-two' })).body;
+  // One's next ask ran in the moment between two taking the queue and leaving the news: it found neither and queued again.
+  await store.push('mm:queue', [JSON.stringify({ id: 'player-one', at: Date.now() })], 20);
+  assert.equal((await call(h, 'POST', { id: 'player-one' })).body.room, two.room);
+  assert.equal((await call(h, 'POST', { id: 'player-three' })).body.paired, false, 'three is not paired with one, who has gone to fight two');
+});
+
+// A stand-in for RTCPeerConnection: data channels the test opens by hand, an offer that never comes, and the last one made.
+class FakeRTC {
+  constructor() { FakeRTC.last = this; this.channels = []; }
+  createDataChannel(label) { const c = { label, readyState: 'open', send() {} }; this.channels.push(c); return c; }
+  createOffer() { return new Promise(() => {}); }
+  close() { this.closed = true; }
+  set(state) { this.connectionState = state; this.onconnectionstatechange(); }
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('transport: a link that fails before it opens gives up at once (failed); nobody coming in time is a timeout', async () => {
+  const { createPeerTransport } = await import('../../src/gameplay/net-transport.js');
+  const opts = { signalUrl: '/x', room: 'ABC346', role: 'host', RTC: FakeRTC, fetchImpl: () => new Promise(() => {}) };
+  const failed = createPeerTransport({ ...opts, timeoutMs: 300000 });
+  FakeRTC.last.set('failed');
+  await assert.rejects(failed.ready, (e) => e.code === 'failed');
+  assert.equal(FakeRTC.last.closed, true);
+  await assert.rejects(createPeerTransport({ ...opts, timeoutMs: 5 }).ready, (e) => e.code === 'timeout');
+});
+
+test('transport: an open link that drops and comes back within the grace stays open; one that stays down closes after it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createPeerTransport } = await import('../../src/gameplay/net-transport.js');
+  const net = createPeerTransport({ signalUrl: '/x', room: 'ABC346', role: 'host', RTC: FakeRTC, fetchImpl: () => new Promise(() => {}), graceMs: 20000 });
+  const pc = FakeRTC.last;
+  pc.channels.forEach((c) => c.onopen());
+  await net.ready;
+  let closes = 0;
+  net.onClose(() => { closes += 1; });
+  pc.set('disconnected'); t.mock.timers.tick(15000); pc.set('connected'); t.mock.timers.tick(30000);
+  assert.equal(net.open, true, 'a blip that came back keeps the fight going');
+  pc.set('disconnected'); t.mock.timers.tick(19999);
+  assert.equal(closes, 0);
+  t.mock.timers.tick(2);
+  assert.equal(net.open, false); assert.equal(closes, 1, 'gone for the whole grace: the link closes and the fight ends');
+});
+
+test('internet match: a Quick Play host waits for the link as long as a guest, a code host five minutes, and a failed link says so', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createInternetMatch } = await import('../../src/shell/internet-match.js');
+  const realFetch = globalThis.fetch, realRTC = globalThis.RTCPeerConnection;
+  globalThis.fetch = () => Promise.reject(new Error('offline')); // no relay: the ICE list falls back and signalling retries
+  globalThis.RTCPeerConnection = FakeRTC;
+  try {
+    const start = async (args) => {
+      const exits = [];
+      createInternetMatch({ flow: {}, hud: {}, pauseMenu: {}, resultPanel: {}, getChoice: () => ({}), exit: (to, why) => exits.push(why) }).play(args);
+      await flush();
+      return { exits, pc: FakeRTC.last };
+    };
+    const quickHost = await start({ room: 'ABC346', role: 'host', quick: true });
+    const codeHost = await start({ room: 'ABC347', role: 'host' });
+    const failing = await start({ room: 'ABC348', role: 'guest' });
+    failing.pc.set('failed'); await flush();
+    assert.match(failing.exits[0] ?? '', /networks could not connect/);
+    t.mock.timers.tick(30001); await flush();
+    assert.match(quickHost.exits[0] ?? '', /Quick Play/, 'the Quick Play host gives up with the guest, after 30 s');
+    assert.deepEqual(codeHost.exits, [], 'a code host is still waiting for a friend to type the code');
+    t.mock.timers.tick(270000); await flush();
+    assert.match(codeHost.exits[0] ?? '', /Nobody joined with your code/);
+  } finally {
+    globalThis.fetch = realFetch; globalThis.RTCPeerConnection = realRTC;
+  }
 });

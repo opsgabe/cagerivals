@@ -8,7 +8,7 @@
 'use strict';
 const { memoryStore, storeFromEnv } = require('./_store.js');
 
-const WAIT_SECONDS = 10, ALPHABET = 'ABCDEFGHJKMNPRTUVWXY346789'; // ROOM_CODE_ALPHABET
+const WAIT_SECONDS = 10, ALPHABET = 'ABCDEFGHJKMNPQRTUVWXY346789'; // ROOM_CODE_ALPHABET in src/services/config.js (tools/tests/net.test.mjs checks)
 const ID = /^[A-Za-z0-9_-]{8,40}$/;
 const shared = { store: null };
 
@@ -30,7 +30,13 @@ function handle(store, now = () => Date.now()) {
     try {
       // Someone paired with us since the last ask?
       const told = await store.drain(`mm:to:${id}`);
-      if (told.length) return send(200, { ok: true, paired: true, ...JSON.parse(told[told.length - 1]) });
+      if (told.length) {
+        // An ask that crossed the pairing (it found neither the news nor the queue) put this player back in the queue: take that
+        // entry out, or a third player is paired with someone who has already gone and waits for nobody.
+        const queue = await store.drain('mm:queue'), keep = queue.filter(s => JSON.parse(s).id !== id);
+        if (keep.length) await store.push('mm:queue', keep, WAIT_SECONDS * 2);
+        return send(200, { ok: true, paired: true, ...JSON.parse(told[told.length - 1]) });
+      }
       // Take the whole queue (one atomic step), pair with the first other player still asking, put the rest back.
       const queue = (await store.drain('mm:queue')).map(s => JSON.parse(s)).filter(e => now() - e.at < WAIT_SECONDS * 1000);
       const other = queue.find(e => e.id !== id);
@@ -54,3 +60,4 @@ module.exports = async (req, res) => {
   return handle(shared.store)(req, res);
 };
 module.exports.handle = handle;
+module.exports.ALPHABET = ALPHABET;
