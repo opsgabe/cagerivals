@@ -1641,7 +1641,7 @@ function pushLimbs(f, o) {
 // fence) is bent back inside with the same IK chains, instead of the whole fighter being slid. Roots are not touched.
 const _fence = { x: 0, z: 0 }, _fenceP = V();
 function pushFence(f) {
-  if (!CONTACT.cage || f.ragdoll || f.ground) return;
+  if (!CONTACT.cage || f.ragdoll || f.ground || f.intro) return; // the walk-in starts out in the aisle, outside the fence by design
   let moved = false;
   for (const limb of PUSH_LIMBS) {
     if (f.move?.limb === limb && (!f.hitDone || f.pin?.move === f.move)) continue;
