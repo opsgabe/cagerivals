@@ -11,6 +11,7 @@ export const METRICS = [
   { key: 'hip', label: 'hip jump', unit: 'cm', get: r => r.hip, at: () => '', limit: 3 },
   { key: 'hw', label: 'hip snap in the world (step change)', unit: 'cm', get: r => r.hw, at: () => '', limit: 3 },
   { key: 'sl', label: 'planted foot slide', unit: 'cm', get: r => r.sl, at: () => '', limit: 1 },
+  { key: 'gap', label: 'air between strike and target at hit', unit: 'cm', get: r => r.gap?.cm, at: r => r.gap?.at, limit: 1 },
 ];
 
 const fmt = v => (Number.isFinite(v) ? (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)) : '-');

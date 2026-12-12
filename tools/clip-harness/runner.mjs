@@ -18,6 +18,10 @@ const SELF_BOXES = new Set(['chest', 'abdomen', 'head', 'neck']);
 const FENCE_REGIONS = ['handL', 'handR', 'gloveL', 'gloveR', 'footL', 'footR', 'head'];
 const FENCE_JOINTS = ['LeftForeArm', 'RightForeArm', 'LeftLeg', 'RightLeg']; // elbows and knees (driver rig joints)
 const FINGER = /Hand(Thumb|Index|Middle|Ring|Pinky)|Toe|Eye|Jaw/;
+// The visible skin that lands for each striker (fight.js MOVES limb): a kick lands with the foot or the shin above it, a knee with the
+// knee's shin and thigh. Its gap to the other fighter's skin on the frame a hit registers is what the player sees in the hit-stop.
+const STRIKE_SKIN = { LeftHand: ['gloveL'], RightHand: ['gloveR'], LeftFoot: ['footL', 'shinL'], RightFoot: ['footR', 'shinR'],
+  LeftForeArm: ['forearmL'], RightForeArm: ['forearmR'], LeftLeg: ['shinL', 'thighL'], RightLeg: ['shinR', 'thighR'] };
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 const cageDepth = (x, z) => {
@@ -68,6 +72,7 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
   };
 
   let stamp = 0;
+  const hits = []; // [fighter, limb] of the hits registered this frame (play sets the trace)
   function measureFrame(sc, t) {
     const rows = [];
     stamp++;
@@ -133,15 +138,32 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
       if (T.current !== null && key !== T.current) { T.switchAt = t; T.switchWhat = `${T.current}>${key}`; }
       T.current = key;
 
-      // e. a planted foot that moves
+      // e. a planted foot that moves: its ankle and its ball both (a foot turning on either one is a pivot, not a slide)
       let slide = 0;
       ['left', 'right'].forEach((side, k) => {
-        const foot = f.feet[side], pos = f.bones[side === 'left' ? 'LeftFoot' : 'RightFoot'].getWorldPosition(new THREE_V());
+        const foot = f.feet[side], S = side === 'left' ? 'Left' : 'Right';
+        const pos = [f.bones[`${S}Foot`].getWorldPosition(new THREE_V()), f.bones[`${S}ToeBase`].getWorldPosition(new THREE_V())];
         const planted = foot.weight > 0.95 && !!foot.lock && !foot.step && !f.ko && !f.down;
-        if (planted && T.planted[k] && T.foot[k]) slide = Math.max(slide, Math.hypot(pos.x - T.foot[k].x, pos.z - T.foot[k].z) * 100);
+        if (planted && T.planted[k] && T.foot[k]) slide = Math.max(slide, Math.min(...pos.map((p, i) => Math.hypot(p.x - T.foot[k][i].x, p.z - T.foot[k][i].z))) * 100);
         T.planted[k] = planted; T.foot[k] = pos;
       });
       row.sl = r1(slide);
+
+      // f. air between the striking skin and the other fighter's skin on the frame a hit registers (min over every vertex of the
+      // striking skin: the 70 sampled points missed the one touching, and read 1.7 cm for a shin 0.9 cm off the belly)
+      for (const [who, limb] of hits) {
+        if (who !== w || !STRIKE_SKIN[limb]) continue;
+        const target = Object.keys(models[1 - w].regions).filter(n => n !== 'other');
+        let gap = Infinity, at = '';
+        for (const region of STRIKE_SKIN[limb]) {
+          const all = new Float32Array((m.regions[region]?.all.length ?? 0) * 3), n = m.points(region, all, 'all');
+          for (let i = 0; i < n; i++) {
+            const d = models[1 - w].skinDistance(target, [all[i * 3], all[i * 3 + 1], all[i * 3 + 2]], stamp);
+            if (d < gap) { gap = d; at = `${region} ${f.move?.anim ?? ''}`; }
+          }
+        }
+        row.gap = { cm: r1(gap * 100), at };
+      }
       rows.push(row);
     }
     return rows;
@@ -154,12 +176,15 @@ export async function openLab({ fighters, variety = 'off', contact = 'on', witho
     sc.setup();
     resetTracking();
     for (let i = 0; i < 2; i++) { fight.update(dt); measureFrame(sc, -1 - i); } // seeds the previous-frame state
+    hooks.setTrace(ev => { if (ev.type === 'hit') hits.push([ev.fighter, fs[ev.fighter].move?.limb]); });
     const t0 = performance.now();
     for (let i = 0; i < sc.frames; i++) {
       sc.drive?.(i);
+      hits.length = 0;
       fight.update(dt);
       for (const row of measureFrame(sc, i)) out.push(row);
     }
+    hooks.setTrace(null); hits.length = 0;
     return performance.now() - t0;
   }
 
@@ -229,6 +254,7 @@ export function buildScenarios(lab, { reduced = true, seed = 1 } = {}) {
       at(pinned, ROOT_LIMIT - 0.1); at(other, ROOT_LIMIT - 1.1);
       pinned.root.rotation.y = Math.atan2(other.root.position.x - pinned.root.position.x, other.root.position.z - pinned.root.position.z);
       other.root.rotation.y = pinned.root.rotation.y + Math.PI;
+      for (const f of [you, cpu]) for (const foot of Object.values(f.feet)) { foot.lock = null; foot.step = null; } // as the game's own move to a spot does (toSpawn)
     }, i => {
       if (who === 'you') { if (i === 0) send('keydown', 'KeyS'); if (i === secs(2)) send('keyup', 'KeyS'); }
       const pool = reduced ? STRIKES_REDUCED : STRIKES;

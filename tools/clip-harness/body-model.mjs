@@ -132,7 +132,7 @@ export function buildBodyModel(THREE, f, { HURTBOXES, hurtboxEnds, hurtboxRadius
       return Math.sqrt(best);
     },
     // World points of a region's sampled skin into `out`; returns how many.
-    points: (region, out) => (regions[region] ? world(region, 'pick', out) : 0),
+    points: (region, out, which = 'pick') => (regions[region] ? world(region, which, out) : 0), // 'all': every vertex (out sized for it)
     has: region => !!regions[region],
   };
   return model;

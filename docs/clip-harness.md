@@ -42,7 +42,7 @@ only a guide here. `--calibrate` prints how far they differ from the skin:
 | bone past the fence | hand, glove, foot or head skin, or an elbow or knee joint, past the fence panels (octagon, inradius 4.57 m), in cm | 0.5 cm |
 | pose pop | the largest per-frame rotation of any body joint (fingers and toes left out), in degrees, with the clip switch in the last two frames that caused it | 25 degrees |
 | hip jump | the hips' movement in the root's frame in one frame, in cm | 3 cm |
-| planted foot slide | a foot the foot planter holds (`FootPlanter.weight` above 0.95, locked, not stepping) that moves in the world, in cm per frame | 1 cm |
+| planted foot slide | a foot the foot planter holds (`FootPlanter.weight` above 0.95, locked, not stepping) that moves in the world, in cm per frame: the least of its ankle's and its ball's move, so a foot turning on either is not counted | 1 cm |
 
 Every measurement is per fighter per frame; a row says which fighter, the state (standing, moving, striking, hit, takedown, ground,
 getting up, down, knockout), the clip playing (`f.current`) and the move (`f.move.anim`).
