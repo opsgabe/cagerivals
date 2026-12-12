@@ -28,7 +28,8 @@ function firstFrames(inertia, frames = 5) {
 }
 
 test('a switch turns the joints less in its first frames, and the offset is gone within a second', () => {
-  const off = firstFrames(false), on = firstFrames(true);
+  // 4 frames: the same stretch of the jab as 5 before PUNCH_SPEED (1.25); after it the faster arm itself turns more than the switch
+  const off = firstFrames(false, 4), on = firstFrames(true, 4);
   assert.equal(off.live, false, 'with the switch off nothing is added back');
   assert.ok(on.live, 'with it on an offset is decaying after the switch');
   assert.ok(on.worst <= off.worst + 1e-6, `largest turn ${(on.worst * 57.3).toFixed(1)} with, ${(off.worst * 57.3).toFixed(1)} without (degrees in a frame)`);

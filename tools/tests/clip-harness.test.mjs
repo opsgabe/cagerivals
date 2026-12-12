@@ -70,16 +70,17 @@ test('the report counts frames over each limit and names the worst one', () => {
   assert.match(compare(rows, rows), /pose pop/);
 });
 
-test('a run against the real fight repeats exactly and measures a jab landing on a still opponent', async () => {
+// (a cross: a jab on a fighter standing still is only a flinch, with no reaction clip, since feel.flinch)
+test('a run against the real fight repeats exactly and measures a cross landing on a still opponent', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'clip-harness-'));
   try {
-    const run = out => new Promise((resolve, reject) => execFile(process.execPath, [HARNESS, '--only', 'strike:jab@0.9/still', '--out', join(dir, out)], { maxBuffer: 1 << 24 }, err => (err ? reject(err) : resolve())));
+    const run = out => new Promise((resolve, reject) => execFile(process.execPath, [HARNESS, '--only', 'strike:cross@0.9/still', '--out', join(dir, out)], { maxBuffer: 1 << 24 }, err => (err ? reject(err) : resolve())));
     await run('a.jsonl'); await run('b.jsonl');
     const a = readFileSync(join(dir, 'a.jsonl'), 'utf8'), b = readFileSync(join(dir, 'b.jsonl'), 'utf8');
     assert.equal(a, b, 'the same run twice gives the same rows');
     const lines = a.trim().split('\n').map(l => JSON.parse(l)), rows = lines.filter(l => !l.meta);
     assert.ok(lines[0].meta.calibration.length === 2, 'both fighters were fitted to their skin');
     assert.ok(rows.length > 150 && rows.every(r => Number.isFinite(r.x.cm) && Number.isFinite(r.fn.cm)), 'every frame has finite measurements');
-    assert.ok(rows.some(r => r.st === 'striking') && rows.some(r => r.st === 'hit'), 'the jab and the reaction both showed up');
+    assert.ok(rows.some(r => r.st === 'striking') && rows.some(r => r.st === 'hit'), 'the cross and the reaction both showed up');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

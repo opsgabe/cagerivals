@@ -39,7 +39,9 @@ test('two strikes in flight at the same time both land, and each fighter reacts 
 
 test('a strike that took a hit in the trade window and then misses still plays the reaction to that hit', async () => {
   const runner = await createRunner();
-  const t = trade(runner, 'headKick', 'cross', 0, 1.2); // the kick lands on the CPU, whose cross is already in its window and falls short
+  // the kick lands on the CPU, whose cross is already in its window and falls short (started 0.05 s late, so it reaches its hit at
+  // 0.25 s as it did before PUNCH_SPEED)
+  const t = trade(runner, 'headKick', 'cross', 0.05, 1.2);
   assert.equal(t.results[0], 'LANDED');
   assert.equal(t.w.recs.find(r => r.slot === 1).result, 'WHIFF', 'the cross misses');
   assert.ok(t.w.recs.find(r => r.slot === 1).traded, 'after taking the kick');
@@ -49,7 +51,7 @@ test('a strike that took a hit in the trade window and then misses still plays t
 
 test('a strike still in its early wind-up is stopped by a hit; the hit lands', async () => {
   const runner = await createRunner();
-  const t = trade(runner, 'headKick', 'jab', 0, 1.0); // the jab lands at 0.15 s, the kick has 0.2 s before it can touch
+  const t = trade(runner, 'headKick', 'jab', 0, 1.0); // the jab lands at 0.12 s, the kick has more than 0.2 s before it can touch
   assert.deepEqual(t.results, ['CANCELLED', 'LANDED']);
   assert.ok(t.w.recs[0].cancel.early < -0.1, `stopped before its hit window (${t.w.recs[0].cancel.early})`);
   runner.dispose();

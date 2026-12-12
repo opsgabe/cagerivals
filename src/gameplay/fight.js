@@ -14,6 +14,7 @@ import {
 } from '../characters/base-character.js';
 import { boneGain, shapeBody } from '../characters/body-shape.js';
 import * as audio from '../audio/audio.js';
+import { createContactShadow } from '../effects/contact-shadow.js';
 import { SNAP_HZ, INTERP_DELAY, NET_KEYS, applyFighter, createSnapBuffer, encodeFighter } from './net-sync.js';
 import { keepInCage, keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
@@ -254,6 +255,10 @@ for (const [base, list] of Object.entries(VARIANTS)) {
     if (COOLDOWN[base]) COOLDOWN[v.key] = COOLDOWN[base];
   }
 }
+// Punches (variants included) are thrown PUNCH_SPEED times as fast as the timings above: they land and recover that much sooner,
+// and setMove plays the clip that much faster to match. Elbows, knees and kicks keep theirs.
+const PUNCH_SPEED = 1.25;
+for (const mv of Object.values(MOVES)) if (/Hand$/.test(mv.limb ?? '')) { mv.hit /= PUNCH_SPEED; mv.dur /= PUNCH_SPEED; mv.clipSpeed = STRIKE_SPEED * PUNCH_SPEED; }
 // Every clip file the fight plays, for tools/pack-clips.mjs (the pack loadClips reads them from).
 export const FIGHT_CLIPS = [...new Set(Object.values(CLIPS))];
 // Seconds after tapping Space that a straight punch (jab/cross) gets deflected. Hooks and uppercuts come
@@ -643,6 +648,15 @@ let practice = null, lastOutcome = null, inputOn = true, slowMo = 0, hitStop = 0
 // burst of A/D steps uses the strafe clips; on plays the extra hit, break and victory clips; strikes lets a strike key throw a
 // range-fitting variant of itself (VARIANTS).
 const footwork = { circle: 0.5 }, variety = { on: true, strikes: true, victory: false }; // victory: the winner's other clips; off, because the win pose and the referee's raised hand are fitted to Victory (tools/tests/win-pose)
+// Combat feel, on top of the same controls (false gives the old fight back). cancel: the player cuts a connected punch's recovery
+// short (CANCEL); flinch: a jab or a graze rocks a fighter who is not in the middle of anything without stopping him in a hit clip
+// (FLINCH_DMG); stride: a punch thrown with a direction held keeps the fighter moving (STRIDE). cancel and stride are the players'
+// only, never the CPU's. guard: the hand not punching stays up at the guard (applyLimbs); shadow: a contact shadow under each
+// fighter (src/effects/contact-shadow.js).
+const feel = { cancel: true, flinch: true, stride: true, guard: true, shadow: true };
+const CANCEL = { after: 0.08 }; // seconds after the hit time before the rest of the recovery can be cut
+const FLINCH_DMG = 5; // strikes of at most this damage (the jabs) are a flinch
+const STRIDE = { speed: 0.5, ease: 10 }; // m/s while punching (walking is 0.6-1.1), and 1/s it eases in and out at
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until then (spacing.js); pressIn: seconds the player has pushed against the barrier
 // The page shows messages; the fight only reports them. text '' clears the current message.
@@ -701,7 +715,7 @@ function flash(text, callout = false) {
 
 // Whatever a fighter is in the middle of: cleared for a new fight and for every new round.
 const midAction = () => ({ poseBlend: null, counter: null, counterStrike: false, countered: null, knock: V(), restWeight: 1, move: null, t: 0, hitDone: false, blocking: false, think: 1, pair: null, vel: V(), velAvg: V(), squareWeight: 1, hipSquare: 1, locomotion: null,
-  sprinting: false, down: null, ground: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null });
+  sprinting: false, down: null, ground: null, dodge: null, lastHit: null, blockUntil: 0, defense: null, readMove: null, comboFrom: null, check: null, parryUntil: 0, guard: 'high', rock: null, drift: null, offGuard: null, lastRelaxed: 0 });
 const spawnOf = i => SPAWNS?.[i ? 'blue' : 'red'] ?? V(0, 0, i ? 2 : -2);
 function toSpawn(f, i) {
   const spawn = spawnOf(i);
@@ -811,8 +825,9 @@ function setMove(f, move, fade = 0.12) {
   f.move = move; f.moveId = (f.moveId ?? 0) + 1; f.t = 0; f.whiff = 0; f.counterStrike = false; f.hitDone = false; f.swung = false; f.contact = null; f.lunging = false; f.strikePrev = null; f.strikeT = null; f.trailPrev = null; f.aimPoint = null;
   const action = f.actions[move.anim], peak = f.peaks[move.anim];
   if (peak && move.limb) {
-    play(f, move.anim, true, STRIKE_SPEED, fade);
-    action.time = Math.max(0, peak.t - move.hit * STRIKE_SPEED);
+    const speed = move.clipSpeed ?? STRIKE_SPEED;
+    play(f, move.anim, true, speed, fade);
+    action.time = Math.max(0, peak.t - move.hit * speed);
   } else if (move.speed) {
     play(f, move.anim, true, move.speed, fade);
   } else {
@@ -840,7 +855,11 @@ function backingAway(f, opp) {
   const line = V().subVectors(opp.root.position, f.root.position).setY(0).normalize();
   return Math.max(0, opp.velAvg.dot(line));
 }
-const busy = f => f.ko || f.move || f.dodge || f.check || over;
+// Recovery cancel (feel.cancel): once a player's punch or elbow has connected (landed, grazed or met the guard; a whiff keeps its
+// full recovery, WHIFF_RECOVERY) and CANCEL.after has passed, the next strike, a slip, a check, a takedown or the guard can start.
+const armStrike = mv => !!(HAND_CHAINS[mv?.limb] || ELBOW_CHAINS[mv?.limb]);
+const cancellable = f => feel.cancel && !isCpu(f) && armStrike(f.move) && f.hitDone && !f.whiff && !f.pendingHit && f.t >= f.move.hit + CANCEL.after;
+const busy = f => f.ko || (f.move && !cancellable(f)) || f.dodge || f.check || over;
 // Variety: the break and the finish play other clips under the keys the fight already uses. While the fighters rest in
 // their corners 'idle' is wiping sweat, and the winner's 'win' is a random victory or fist pump. The clip under the key is
 // swapped and faded by hand (play() sees an unchanged key and leaves it alone), then swapped back when the state ends.
@@ -916,6 +935,7 @@ function refundStrike(f) {
 function startDodge(f, dir) {
   if (busy(f) || f.down) return;
   if (!spend(f, COST.dodge)) return denied(f, 'dodge');
+  f.move = null; // a strike still here is a recovery being cancelled (busy let it through)
   f.dodge = { dir, t: 0 };
   sfx.whiff();
 }
@@ -924,6 +944,7 @@ function startCheck(f) {
   if (busy(f) || f.down) return;
   if (!ready(f, 'check') || !spend(f, COST.check)) return denied(f, 'check');
   useCooldown(f, 'check');
+  f.move = null; // as in startDodge
   f.check = { t: 0 };
 }
 // Parry: a quick tap of Space that deflects a punch arriving in the next fraction of a second.
@@ -1064,6 +1085,11 @@ function drawSpark(s, dt) {
     });
   });
   pos.needsUpdate = true; col.needsUpdate = true;
+}
+// Contact shadows (feel.shadow), placed once the frame's pose is final: under the hips, the feet and the head. Not during the
+// walk-in: the walkway and the steps are below the cage floor the shadow lies on.
+function placeShadows() {
+  for (const f of fighters) (f.blob ??= createContactShadow(scene, FLOOR)).place([f.bones.Hips, f.bones.LeftFoot, f.bones.RightFoot, f.bones.Head], feel.shadow && !f.intro);
 }
 function updateSparks(dt) {
   for (let i = sparks.length - 1; i >= 0; i--) {
@@ -1270,6 +1296,10 @@ function resolveHit(att, def, contact) {
   }
   if (guarded || graze || contact.zone !== 'arm') refundStrike(def); // the reaction below replaces their strike
   def.dodge = null;
+  // feel.flinch: a jab (head or body) or a graze on a fighter who is not in the middle of anything is only the rock above, the
+  // head or body snapped along the punch, so he keeps his footwork and guard instead of stopping in a hit clip.
+  const light = reaction === GRAZED || (mv.dmg <= FLINCH_DMG && (reaction === HITS.headLight || reaction === HITS.body));
+  if (feel.flinch && !def.move && light) return;
   if (reaction) setMove(def, reaction);
   const alt = hitVariety(def, mv, contact, guarded || graze || !clean); if (alt) setMove(def, alt); // variety: another reaction clip for the same hit
 }
@@ -1945,7 +1975,7 @@ function updateFighter(f, opp, dt, input) {
 
   let mx = 0, mz = 0;
   if (!f.ko && !over && !locked) {
-    if (input) { const K = input === true ? keys : input; mz = (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0); mx = (K.has('KeyA') ? 1 : 0) - (K.has('KeyD') ? 1 : 0); f.blocking = K.has('Space') && guarding(f); f.guard = K.has('ShiftLeft') || K.has('ShiftRight') ? 'body' : 'high'; }
+    if (input) { const K = input === true ? keys : input; if (K.has('Space') && cancellable(f)) f.move = null; /* the guard cuts the recovery */ mz = (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0); mx = (K.has('KeyA') ? 1 : 0) - (K.has('KeyD') ? 1 : 0); f.blocking = K.has('Space') && guarding(f); f.guard = K.has('ShiftLeft') || K.has('ShiftRight') ? 'body' : 'high'; }
     else { mz = f.intent === 'in' ? 1 : f.intent === 'out' ? -1 : 0; mx = f.intent === 'circle' ? (f.circleDir ?? 1) : 0; if (!guarding(f)) f.blocking = false; }
   }
   if (locked || f.dodge || f.check) f.blocking = false;
@@ -2027,6 +2057,16 @@ function updateFighter(f, opp, dt, input) {
     const [dx, dz] = travelBetween(f.travel[k], before[i], a.time);
     moved.add(V(dx, 0, dz).applyQuaternion(objRotation).multiplyScalar(w));
   });
+  // feel.stride: a punch or an elbow thrown with W, A or D held keeps the player moving that way, eased in and out so it carries
+  // momentum; the planted feet step to keep up (applyPosture). Not back: S is also the body-shot key, and drifting away would pull
+  // the body shot out of reach. Kicks and knees stand still: they need the legs.
+  const sz = Math.max(mz, 0), striding = feel.stride && input && armStrike(f.move) && (sz || mx);
+  if (striding || f.drift) {
+    const want = striding ? V(mx, 0, sz).normalize().applyQuaternion(f.root.quaternion).multiplyScalar(STRIDE.speed * legs * agility * (f.exhausted ? 0.5 : 1)) : V();
+    f.drift = (f.drift ?? V()).lerp(want, 1 - Math.exp(-STRIDE.ease * dt));
+    moved.addScaledVector(f.drift, dt);
+    if (!striding && f.drift.lengthSq() < 1e-6) f.drift = null;
+  }
   // Near the fence, steps that would push into it are turned along it and angled back toward the centre,
   // so circling (A/D) slides you off the cage and out of the corner instead of pinning you there.
   // "Into the fence" is the normal of the flat the fighter is nearest to.
@@ -2662,7 +2702,7 @@ function applyLimbs(f, opp, dt) {
 
   // Strikes: pull the fist/foot onto the target around the moment of impact.
   if (mv?.limb && !opp.ko) {
-    const w = Math.exp(-(((f.t - mv.hit) / 0.13) ** 2));
+    const w = Math.exp(-(((f.t - mv.hit) / (0.13 * STRIKE_SPEED / (mv.clipSpeed ?? STRIKE_SPEED))) ** 2)); // a faster punch (PUNCH_SPEED) pulls over a shorter window
     // The strike commits to where the target was AIM_COMMIT before impact, so a late slip makes it miss.
     let target = f.aimPoint;
     const fist = !!HAND_CHAINS[mv.limb], punch = fist || !!ELBOW_CHAINS[mv.limb];
@@ -2692,14 +2732,26 @@ function applyLimbs(f, opp, dt) {
   // The resting guard and elbow tuck ease back in after a strike or hit reaction instead of snapping on.
   f.restWeight = THREE.MathUtils.clamp((f.restWeight ?? 1) + (mv ? -dt * 30 : dt * 5), 0, 1);
   const rest = smoothstep(f.restWeight, 0, 1);
-  const relaxed = POSTURE.guard * f.squareWeight * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f)) * rest;
-  if (relaxed > 0.001) { // tired fighters let the hands sag (tiredMotion), so the relaxed guard eases off
+  const relaxed = POSTURE.guard * f.squareWeight * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f)) * rest; // tired hands sag (tiredMotion)
+  const tiredGuard = POSTURE.guard * (1 - f.guardWeight) * (1 - 0.6 * tiredness(f));
+  // feel.guard: the resting guard is off through any strike (the body turns into it), so through a punch or an elbow the other
+  // hand is held up at the same spot by its own weight (f.offGuard). It takes over from the resting guard without a dip, and each
+  // hand eases on its own, so after a jab-cross the jab hand comes back to the chin as the cross goes out.
+  // The punching hand lets go at once (inertia carries it from the guard), or the guard would pull it back off the target.
+  const punching = armStrike(mv) ? (mv.limb.startsWith('Left') ? 'Left' : 'Right') : null;
+  const offHand = feel.guard && punching ? (punching === 'Left' ? 'Right' : 'Left') : null;
+  const og = f.offGuard ??= { Left: 0, Right: 0 };
+  for (const s of ['Left', 'Right']) og[s] = s === offHand ? Math.min(1, Math.max(og[s], f.lastRelaxed ?? 0) + dt * 10) : s === punching ? 0 : Math.max(0, og[s] - dt * 3);
+  f.lastRelaxed = relaxed;
+  if (relaxed > 0.001 || og.Left > 0.001 || og.Right > 0.001) {
     const head = B.Head.getWorldPosition(V());
     const toOpp = opp.bones.Head.getWorldPosition(V()).sub(head).setY(0).normalize();
     const side = V().crossVectors(UP, toOpp).normalize();
     for (const [s, k] of [['Left', 1], ['Right', -1]]) {
       const g = RELAXED_GUARD[s], at = head.clone().addScaledVector(toOpp, g.forward).addScaledVector(side, g.apart * k).setY(head.y - g.drop);
-      twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], at, relaxed, DOWN);
+      if (relaxed > 0.001) twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], at, relaxed, DOWN);
+      const w = tiredGuard * smoothstep(og[s], 0, 1);
+      if (w > 0.001) twoBoneIK(B[`${s}Arm`], B[`${s}ForeArm`], B[`${s}Hand`], at, w, DOWN);
     }
   }
   if (f.guardWeight > 0.001) {
@@ -3412,7 +3464,7 @@ function refusalFor(f, name) {
   if (over) return 'over';
   if (opp.down) return 'opponent_down';
   if (f.exhausted) return 'exhausted';
-  if (busy(f)) return 'busy';
+  if (busy(f) || (f.move && !ready(f, name))) return 'busy'; // a strike still cooling down does not cut a recovery: it waits for the end as before
   if (gettingUp(opp)) return 'opponent_getting_up'; // he is immune until he is up: wait instead of swinging through him
   if (!ready(f, name)) return 'cooldown';
   if (f.stamina < COST[name] * 0.5) return 'stamina';
@@ -3657,6 +3709,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       if (guestRole()) { // nothing is simulated here: draw what the host sent
         if (!started) { started = true; warmSparks(); emit('start'); }
         if (netKeys) clothHeld(guestFrame, Math.min(dt, 0.05));
+        placeShadows();
         return;
       }
       if (!started) { started = true; warmSparks(); emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); if (shellMode) startWalkIn(fighters[0]); }
@@ -3666,6 +3719,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       const k = slowMo > 0 ? COUNTER.slowMo : 1;
       slowMo = Math.max(0, slowMo - dt);
       simulate(Math.min(dt, 0.05) * k);
+      placeShadows();
       if (net?.role === 'host' && netKeys && net.open) {
         netAcc += dt;
         if (netAcc >= 1 / SNAP_HZ) { netAcc = Math.min(netAcc - 1 / SNAP_HZ, 1 / SNAP_HZ); sendSnapshot(fight); } // keep the remainder: a reset would lose a frame's time each snapshot
@@ -3709,7 +3763,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
       removeEventListener('blur', onBlur);
       for (const off of dropNet) off();
       net = null; netFx = null; netBuffer = null; netState = null; netKeys = null; remoteKeys.clear();
-      for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); }
+      for (const f of fighters) { f.mixer.stopAllAction(); scene.remove(f.root); scene.remove(f.debug.group); f.shorts?.dispose(); f.blob?.dispose(); }
       for (const sp of sparks) removeSpark(sp);
       disposeSparkMaterials();
       sparks.length = 0; fighters = []; listeners.clear(); keys.clear(); clearTimeout(flashTimer); tracer = null;
@@ -3724,9 +3778,9 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     alive: ALIVE, defendShot, // the defence and head switches; defendShot(defender, attacker) turns a shot in progress into the exchange
     netInfo: () => ({ role: net?.role ?? null, buffered: netBuffer?.size ?? 0, sent: snapsSent, remote: !!fighters[1]?.remote }), remoteKey,
     contact: CONTACT, // the contact-realism switches (set a pass to false for the old behaviour)
-    footwork, variety, // the variety switches (set to 0 / false for the old fight), for checks in the console
+    footwork, variety, feel, // the variety and combat-feel switches (set to 0 / false for the old fight), for checks in the console
     resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
-    step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } },
+    step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } placeShadows(); },
   };
   return fight;
 }
