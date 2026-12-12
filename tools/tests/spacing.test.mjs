@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CLINCH, FIGHT_GAP, MIN_GAP, PUSH, clinchPress, gapOf, gapPush, pushApart, walkStop } from '../../src/gameplay/spacing.js';
+import { CLINCH, FIGHT_GAP, KNEE_GAP, MIN_GAP, PUSH, clinchPress, gapOf, gapPush, pushApart, walkStop } from '../../src/gameplay/spacing.js';
 
 const DT = 1 / 60;
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
@@ -107,4 +107,15 @@ test('holding forward at the barrier starts a clinch after the press time, not b
 test('a clinch is short', () => {
   assert.ok(CLINCH.dur >= 1 && CLINCH.dur <= 2);
   assert.ok(CLINCH.press > 0.2 && CLINCH.press < 1);
+});
+
+test('a knee lowers the floor to KNEE_GAP, and only while it is thrown', () => {
+  assert.ok(KNEE_GAP < MIN_GAP);
+  assert.equal(gapOf(true, KNEE_GAP), KNEE_GAP);
+  assert.equal(gapPush(KNEE_GAP + 0.02, DT, true, KNEE_GAP), 0); // inside MIN_GAP, but the knee lets them stand there
+  assert.ok(near(gapPush(KNEE_GAP - 0.03, DT, true, KNEE_GAP), 0.03)); // below the knee's floor, restored at once
+  const [a, b] = pair(KNEE_GAP + 0.02);
+  pushApart(a, b, DT, { clinching: true, floor: KNEE_GAP });
+  assert.ok(near(dist(a, b), KNEE_GAP + 0.02));
+  assert.ok(near(gapPush(KNEE_GAP + 0.02, DT, true), MIN_GAP - KNEE_GAP - 0.02)); // without it, the usual floor
 });

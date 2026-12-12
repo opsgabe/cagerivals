@@ -21,7 +21,7 @@ import { keepInCage, keepInside, nearestNormal } from '../arena/cage-bounds.js';
 import { createRoundClock } from '../shell/round-clock.js';
 import { planRecovery, stepRecovery } from './round-recovery.js';
 import { STAT_KINDS, decide, scoreFight } from './scoring.js';
-import { CLINCH, FIGHT_GAP, MIN_GAP, clinchPress, pushApart, walkStop } from './spacing.js';
+import { CLINCH, FIGHT_GAP, KNEE_GAP, MIN_GAP, PUSH, clinchPress, pushApart, walkStop } from './spacing.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smoothstep = THREE.MathUtils.smoothstep;
@@ -121,6 +121,9 @@ const STEP_IN = 0.3;
 // tall, and backing away at its own pace), up to STEP_PUNCH. A kick carries a smaller step, and only when the target is out of reach.
 // (STEP_PUNCH stays under STEP_IN: a step of STEP_IN or more is clinch work and lowers the spacing barrier, see closeWork.)
 const STEP_PUNCH = 0.28, STEP_KICK = 0.25;
+// A knee steps further, into the clinch (spacing.js KNEE_GAP): from the fighting distance a 0.3 m step left the rear knee the player
+// sees 4.7 cm short of the belly, a 0.4 m one lands it (tools/clip-harness, strike:knee).
+const STEP_KNEE = 0.4;
 const STEP_DEAD = 0.1;  // metres past a kick's reach before it steps at all
 const LUNGE_MARGIN = 0.03; // a lunging fist or elbow is taken this far past where the arm is estimated to give out (the estimate is the clip's pose; the real arm sits a little back)
 const LEAD_SAFETY = 1.25;  // a lunge leads a backing-off target by a quarter more than its average pace: a stride is not even
@@ -142,15 +145,15 @@ const MOVES = {
   // elbows and knees: short range, hard
   leadElbow:  { anim: 'leadElbow', limb: 'LeftForeArm',  hit: 0.2,  dur: 0.5,  dmg: 10, target: 'head', heavy: true, stepIn: STEP_IN },
   rearElbow:  { anim: 'rearElbow', limb: 'RightForeArm', hit: 0.25, dur: 0.55, dmg: 12, target: 'head', heavy: true, stepIn: STEP_IN },
-  knee:       { anim: 'knee',      limb: 'RightLeg',     hit: 0.3,  dur: 0.65, dmg: 13, target: 'body', stepIn: STEP_IN },
-  leadKnee:   { anim: 'leadKnee',  limb: 'LeftLeg',      hit: 0.28, dur: 0.6,  dmg: 11, target: 'body', stepIn: STEP_IN },
+  knee:       { anim: 'knee',      limb: 'RightLeg',     hit: 0.3,  dur: 0.65, dmg: 13, target: 'body', stepIn: STEP_KNEE },
+  leadKnee:   { anim: 'leadKnee',  limb: 'LeftLeg',      hit: 0.28, dur: 0.6,  dmg: 11, target: 'body', stepIn: STEP_KNEE },
   // kicks
   bodyKick:   { anim: 'bodyKick',  limb: 'LeftFoot',     hit: 0.38, dur: 0.8,  dmg: 12, target: 'body' },
   headKick:   { anim: 'headKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 16, target: 'head', heavy: true },
   thighKick:  { anim: 'lowKick',   limb: 'RightFoot',    hit: 0.34, dur: 0.7,  dmg: 8,  target: 'leg', aim: 'thigh' },
   calfKick:   { anim: 'lowKick',   limb: 'RightFoot',    hit: 0.32, dur: 0.65, dmg: 7,  target: 'leg', aim: 'calf' },
   frontKick:  { anim: 'frontKick', limb: 'RightFoot',    hit: 0.3,  dur: 0.65, dmg: 8,  target: 'body', push: 0.5 },
-  spinKick:   { anim: 'spinKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 17, target: 'body', heavy: true },
+  spinKick:   { anim: 'spinKick',  limb: 'RightFoot',    hit: 0.42, dur: 0.85, dmg: 17, target: 'body', heavy: true, travels: true }, // travels: the standing foot steps through the spin (applyPosture)
 };
 // A fighter can keep the guard up through the flinch of a blocked shot (HITS.guard), so a combination can't walk
 // through it on the second punch; any other move drops the guard.
@@ -660,6 +663,8 @@ const FLINCH_DMG = 5; // strikes of at most this damage (the jabs) are a flinch
 const STRIDE = { speed: 0.5, ease: 10 }; // m/s while punching (walking is 0.6-1.1), and 1/s it eases in and out at
 let fighters = [], over = false, overAt = 0, started = false, shellMode = false, shake = 0, showHitboxes = false, simTime = 0;
 let clinchUntil = 0, pressIn = 0; // clinch: bodies may close to MIN_GAP until then (spacing.js); pressIn: seconds the player has pushed against the barrier
+const _rootWas = [V(), V()]; // the roots before the spacing pushes of the frame
+let floorNow = MIN_GAP; // the barrier's hard floor: KNEE_GAP while a knee is thrown, back up to MIN_GAP at the barrier's firm pace after it
 // The page shows messages; the fight only reports them. text '' clears the current message.
 const listeners = new Set();
 let lastMessage = '';
@@ -730,7 +735,7 @@ function resetFight() {
     Object.assign(f, midAction(), { intro: null, hp: 100, ko: false, won: false, stamina: 100, staminaCap: 100, exhausted: false, ragdoll: null, koFall: null, cooldowns: {}, legDamage: 0, fenceSide: 0, recover: null });
     toSpawn(f, i);
   });
-  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; clearQueued(); clinchUntil = 0; pressIn = 0; flash('FIGHT!');
+  over = false; lastOutcome = null; slowMo = 0; hitStop = 0; clearQueued(); clinchUntil = 0; pressIn = 0; floorNow = MIN_GAP; flash('FIGHT!');
   clock.restart(); roundStats = emptyStats(); history = []; result = null; decided = false; bells = []; heldFor = 0;
   if (started) { emit('start'); if (clock.timed) emit('roundStart', { round: 1 }); }
   snapCamera();
@@ -1692,6 +1697,10 @@ const POP_SKIP = /Hand(Thumb|Index|Middle|Ring|Pinky)|Toe|Eye|Jaw/, _popTo = new
 // blend (poseBlend) already carries its own transitions, so inertia stands aside for it. Fingers and toes are skipped. A switch
 // during a decay starts from the pose being shown, which is what the last frame recorded. Strike timing is the clip's own.
 const INERTIA = { time: 0.2, strike: 0.12, hit: 0.3 };
+// A leg the foot planter holds is re-solved from its lock every frame, so inertia carries that leg as the clip had it (legAnim,
+// taken just before the feet are planted), not as the planter bent it: carrying the bent leg made the planter's input foot jump
+// to the lock on a switch, and the step's lead (FootPlanter vel) threw the foot up to a metre (tools/strike-harness/leg-probe.mjs).
+const LEG_BONES = { left: ['LeftUpLeg', 'LeftLeg', 'LeftFoot'], right: ['RightUpLeg', 'RightLeg', 'RightFoot'] };
 const _rv = V(), _rq = new THREE.Quaternion(), _rq2 = new THREE.Quaternion();
 function rotVec(q, out) { // the rotation as axis * angle (shortest way round)
   let { x, y, z, w } = q;
@@ -1711,6 +1720,7 @@ function recordInertia(f, dt) {
   if (!CONTACT.inertia || f.ragdoll || f.intro) { f.inertLast = f.inertLast2 = f.inertia = null; return; }
   const rec = f.inertLast2 ?? { q: {}, hips: V() };
   for (const n of inertNames(f)) (rec.q[n] ??= new THREE.Quaternion()).copy(f.bones[n].quaternion);
+  for (const side of ['left', 'right']) if (f.feet[side].weight > 0 && f.legAnim) LEG_BONES[side].forEach(n => rec.q[n].copy(f.legAnim[n]));
   rec.hips.copy(f.bones.Hips.position);
   f.inertLast2 = f.inertLast; f.inertLast = rec; f.inertDt = dt;
 }
@@ -2309,17 +2319,22 @@ function bodyMotion(f, opp, dt, forward) {
   rotateWorld(B.Spine2, qTmp.setFromAxisAngle(UP, err * 0.35));
 
   // While a procedural (turning-in-place) foot is in the air: hips rise a little and shift over the standing foot, shoulders counter-rotate.
-  const stepping = f.feet.left.step ? f.feet.left : f.feet.right.step ? f.feet.right : null;
-  if (stepping) {
-    const s = Math.sin(Math.PI * Math.min(1, stepping.step.t)) * w;
-    const standing = (stepping === f.feet.left ? f.feet.right : f.feet.left).foot.getWorldPosition(V());
-    const hips = B.Hips.getWorldPosition(V());
-    const shift = standing.sub(hips).setY(0), len = shift.length();
-    if (len > 1e-3) hips.addScaledVector(shift, (Math.min(0.035, len) / len) * s);
-    hips.y += 0.018 * s;
-    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips.clone()));
+  // Each stepping foot adds its own share, which fades out as it lands: taken from the first stepping foot only, the other foot's
+  // half-done step came in whole the frame the first one landed (a 3.9 cm hip snap as a front kick's feet stepped back in, clip harness).
+  if (f.feet.left.step || f.feet.right.step) {
+    const was = B.Hips.getWorldPosition(V()), hips = was.clone();
+    let turn = 0;
+    for (const [stepping, standing, sign] of [[f.feet.left, f.feet.right, 1], [f.feet.right, f.feet.left, -1]]) {
+      if (!stepping.step) continue;
+      const s = Math.sin(Math.PI * Math.min(1, stepping.step.t)) * w;
+      const shift = standing.foot.getWorldPosition(V()).sub(was).setY(0), len = shift.length();
+      if (len > 1e-3) hips.addScaledVector(shift, (Math.min(0.035, len) / len) * s);
+      hips.y += 0.018 * s;
+      turn += sign * 0.07 * s;
+    }
+    B.Hips.position.copy(B.Hips.parent.worldToLocal(hips));
     B.Hips.updateMatrixWorld(true);
-    rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, (stepping === f.feet.left ? 1 : -1) * 0.07 * s));
+    rotateWorld(B.Spine1, qTmp.setFromAxisAngle(UP, turn));
   }
 }
 
@@ -2687,10 +2702,16 @@ function applyPosture(f, opp, dt) {
   defenceMotion(f, opp, dt, forward);
   if (ALIVE.autoDefend) applyHead(f, false);
 
-  // Feet: plant and step while standing; free during kicks and knees, grappling, getting up and knockouts.
-  const planted = !f.ko && !mv?.locked && !isLegStrike(mv) && !f.locomotion;
-  f.feet.left.update(dt, planted, f.feet.right, forward);
-  f.feet.right.update(dt, planted, f.feet.left, forward);
+  // Feet: plant and step while standing; free during grappling, getting up and knockouts. A kick or a knee frees only the leg it
+  // strikes with, where the clips skate the standing foot 44 to 122 cm across the canvas (support-foot probe): it stays planted and
+  // turns on its ball, the pivot of a real kick. A kick's standing foot never leaves the canvas (FootPlanter hold; stepping, it hopped
+  // 8.8 cm at a head kick's impact); a knee, stepping 0.4 m into the clinch, steps it in.
+  const planted = !f.ko && !mv?.locked && !f.locomotion, kicking = isLegStrike(mv) ? (mv.limb.startsWith('Left') ? 'left' : 'right') : null;
+  const hold = !!kicking && mv.limb.endsWith('Foot') && !mv.travels;
+  f.legAnim ??= Object.fromEntries(Object.values(LEG_BONES).flat().map(n => [n, new THREE.Quaternion()]));
+  for (const n in f.legAnim) f.legAnim[n].copy(B[n].quaternion); // the clip's legs, for inertia (recordInertia)
+  f.feet.left.update(dt, planted && kicking !== 'left', f.feet.right, forward, hold && kicking === 'right');
+  f.feet.right.update(dt, planted && kicking !== 'right', f.feet.left, forward, hold && kicking === 'left');
   // Kick check: lift the lead (left) knee so the shin turns out to meet the kick, then set it back down.
   if (f.check) {
     const s = Math.sin(Math.PI * Math.min(1, f.check.t / CHECK.dur));
@@ -3395,7 +3416,9 @@ function simulateStep(dt) {
     const sep = V().subVectors(cpu.root.position, you.root.position);
     const d = sep.length(); sep.normalize();
     const grappling = you.move?.locked || cpu.move?.locked;
-    pushApart(you.root.position, cpu.root.position, dt, { clinching: simTime < clinchUntil || closeWork(you) || closeWork(cpu), grappling, ko: you.ko || cpu.ko, loose: !!(you.down || cpu.down || you.pair || cpu.pair) });
+    _rootWas[0].copy(you.root.position); _rootWas[1].copy(cpu.root.position);
+    floorNow = you.move?.limb?.endsWith('Leg') || cpu.move?.limb?.endsWith('Leg') ? KNEE_GAP : Math.min(MIN_GAP, floorNow + PUSH.firm * dt); // knees strike with LeftLeg / RightLeg
+    pushApart(you.root.position, cpu.root.position, dt, { clinching: simTime < clinchUntil || closeWork(you) || closeWork(cpu), grappling, ko: you.ko || cpu.ko, loose: !!(you.down || cpu.down || you.pair || cpu.pair), floor: floorNow });
     // The barrier does not know where the fence is: a fighter it pushed past the cage is put back, and the other fighter
     // gives way by what the fence took back (otherwise the gap never opens against the fence and the held one jitters).
     for (const [f, other] of [[you, cpu], [cpu, you]]) {
@@ -3404,6 +3427,14 @@ function simulateStep(dt) {
       other.root.position.x += p.x - x; other.root.position.z += p.z - z;
     }
     if (d < 1.6 && !you.ko && !cpu.ko && !grappling) separateBodies(you, cpu, sep);
+    // Those pushes move the roots after the feet were planted, and a planted foot went with its root for the frame: 1.5 to 2 cm
+    // on the frame a push started or stopped (clip harness). Planted feet go back to where they stood this frame.
+    fighters.forEach((f, i) => {
+      if ((walking && f === you) || f.root.position.distanceToSquared(_rootWas[i]) < 1e-8) return;
+      f.obj.updateMatrixWorld(true);
+      const left = f.feet.left.replant(), right = f.feet.right.replant();
+      if (left || right) retarget(f.retargeter);
+    });
     if (walking && you.intro) walkInCamera(you, dt); else broadcastCamera(you, cpu, dt, grappling);
   }
 }
@@ -3801,7 +3832,7 @@ export function createFight({ scene: target, arena, fighters: picks = DEFAULT_FI
     netInfo: () => ({ role: net?.role ?? null, buffered: netBuffer?.size ?? 0, sent: snapsSent, remote: !!fighters[1]?.remote }), remoteKey,
     contact: CONTACT, // the contact-realism switches (set a pass to false for the old behaviour)
     footwork, variety, feel, // the variety and combat-feel switches (set to 0 / false for the old fight), for checks in the console
-    resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
+    resetClock: () => { simTime = 0; gassedAt = -Infinity; clinchUntil = 0; pressIn = 0; floorNow = MIN_GAP; for (const k of Object.keys(refusalShown)) delete refusalShown[k]; }, // for the strike harness: every trial's clock starts at 0, so float rounding cannot depend on earlier trials
     step: seconds => { for (let t = 0; t < seconds; t += 1 / 60) { updateSparks(1 / 60); simulate(1 / 60); } placeShadows(); },
   };
   return fight;

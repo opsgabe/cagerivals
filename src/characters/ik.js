@@ -106,43 +106,102 @@ export function lookAt(bone, target, localForward, maxAngle, weight) {
 }
 
 const STEP_DIST = 0.2, STEP_TIME = 0.26, STEP_HEIGHT = 0.06, OVERSHOOT = 0.1;
+// A planted or stepping foot is kept within REACH of the leg's length from the hip, so the knee never locks straight: a target
+// past the leg's reach straightened it, and a straight leg has no bend plane, so the next frame swung it round (68 to 127
+// degrees in a frame, tools/strike-harness/leg-probe.mjs). A locked foot the body has moved past that steps instead of being
+// dragged. LEAD caps how fast the step leads the body (m/s, about a fighter's top footwork speed): the lead is the animated
+// foot's speed, and a jump in the animation read as tens of metres a second threw the foot a metre. SWING caps how fast a
+// stepping foot moves (m/s; an ordinary step peaks under 2): the step heads for where the body is going, and when a clip
+// switch turned that round, the foot jumped with it (32 cm in a frame after a heavy hit, leg-probe).
+const REACH = 0.95, LEAD = 3, SWING = 4;
 const smooth = k => k * k * (3 - 2 * k);
+const _hip = new THREE.Vector3(), _knee = new THREE.Vector3(), _ball = new THREE.Vector3(), _toeNow = new THREE.Vector3(), _toeWant = new THREE.Vector3();
+const _pitch = new THREE.Quaternion();
+// Pulls `v` level toward `hip` until it is within `far` of it, keeping its height (straight under the hip if even that is too far).
+function inReach(v, hip, far) {
+  const dy = v.y - hip.y, flat = Math.sqrt(Math.max(0, far * far - dy * dy));
+  const dx = v.x - hip.x, dz = v.z - hip.z, d = Math.hypot(dx, dz);
+  if (d > flat) { const s = d > 1e-6 ? flat / d : 0; v.x = hip.x + dx * s; v.z = hip.z + dz * s; }
+  return v;
+}
 
 // Keeps a foot planted where it landed and steps it when the body drifts too far,
 // so feet don't slide while the fighter moves around the cage.
+// hold: a kick's standing foot. It turns on its ball, as a kicker's does: the heel swings round and the toes stay put (turned about
+// the ankle, the toes swept 1.8 cm a frame through the pivot; turned on the ball in stance too, the idle sway carried the ankle 3.7 cm
+// off the clip's and stretched the leg into a step). It never steps (a hop at the moment of impact, 7.8 cm off the canvas): the clip's drift is ignored,
+// and a body that outreaches it raises its heel, the ball kept on the canvas, as a kicker comes up on their toes (held flat, it
+// skidded 2 to 3 cm a frame as a head kick came down: the hip 2.3 cm past the leg's reach).
 export class FootPlanter {
   constructor(upLeg, leg, foot, groundY) {
     Object.assign(this, { upLeg, leg, foot, groundY });
-    this.lock = null; this.step = null; this.weight = 0;
+    this.toe = foot.children.find(c => /ToeBase/.test(c.name)) ?? null;
+    this.lock = null; this.step = null; this.weight = 0; this.ballOff = null; this.solved = new THREE.Vector3(); this.pole = null;
     this.prev = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.hasPrev = false;
   }
 
-  update(dt, enabled, other, poleHint) {
+  update(dt, enabled, other, poleHint, hold = false) {
     const anim = this.foot.getWorldPosition(new THREE.Vector3());
-    if (this.hasPrev && dt > 0) this.vel.subVectors(anim, this.prev).divideScalar(dt).setY(0);
+    const ball = this.toe ? this.toe.getWorldPosition(_ball).sub(anim).setY(0) : null; // the ball of the foot from the ankle, as the clip turns it
+    if (this.hasPrev && dt > 0) this.vel.subVectors(anim, this.prev).divideScalar(dt).setY(0).clampLength(0, LEAD);
     this.prev.copy(anim); this.hasPrev = true;
     this.weight = enabled ? Math.min(1, this.weight + dt * 6) : Math.max(0, this.weight - dt * 6);
     if (this.weight <= 0.001) { this.lock = null; this.step = null; return; }
     if (!this.lock) this.lock = anim.clone();
+    else if (hold && !this.step && ball && this.ballOff) this.lock.add(this.ballOff).sub(ball); // turn on the ball: it stays where it was
+    if (ball) (this.ballOff ??= new THREE.Vector3()).copy(ball);
+    this.upLeg.getWorldPosition(_hip);
+    this.length ??= _hip.distanceTo(this.leg.getWorldPosition(_knee)) + _knee.distanceTo(anim);
+    const far = Math.max(this.length * REACH, _hip.distanceTo(anim)); // never straighter than the clip has the leg itself
 
     let target;
     if (this.step) {
       this.step.t += dt / STEP_TIME;
       const k = Math.min(1, this.step.t);
-      const dest = anim.clone().addScaledVector(this.vel, OVERSHOOT);
-      target = this.step.from.clone().lerp(dest, smooth(k));
+      const dest = inReach(anim.clone().addScaledVector(this.vel, OVERSHOOT), _hip, far);
+      const want = this.step.from.clone().lerp(dest, smooth(k)).sub(this.step.at).setY(0);
+      target = this.step.at.add(want.clampLength(0, SWING * dt)).clone();
       target.y = Math.max(anim.y, this.groundY) + Math.sin(Math.PI * k) * STEP_HEIGHT;
-      if (k >= 1) { this.lock = dest.setY(anim.y); this.step = null; }
+      if (k >= 1) { this.lock = target.clone().setY(anim.y); this.step = null; }
     } else {
-      if (Math.hypot(anim.x - this.lock.x, anim.z - this.lock.z) > STEP_DIST && !other.step) {
-        this.step = { from: this.lock.clone(), t: 0 };
+      target = new THREE.Vector3(this.lock.x, Math.max(anim.y, this.groundY), this.lock.z);
+      // Measured at the height the leg is solved to, or a lock that tested in reach was still pulled across the floor below.
+      // 1 mm of slack: a step lands clamped to exactly `far`, and rounding alone then read it as stretched and stepped it again.
+      const drift = Math.hypot(anim.x - this.lock.x, anim.z - this.lock.z) > STEP_DIST, stretched = _hip.distanceTo(target) > far + 0.001;
+      // A stretched foot steps even while the other is in the air, as a fighter knocked past their stance does: held until the
+      // other landed, it was dragged across the floor (up to 7 cm in footwork, 34 cm under a body shot; slide-probe in the harness).
+      if (!hold && (stretched || (drift && !other.step))) {
+        this.step = { from: this.lock.clone(), at: this.lock.clone(), t: 0 };
       }
-      target = new THREE.Vector3(this.lock.x, anim.y, this.lock.z);
     }
     target.y = Math.max(target.y, this.groundY);
+    let lift = 0;
+    if (hold && !this.step) {
+      const flat = Math.hypot(target.x - _hip.x, target.z - _hip.z), y = flat < far ? _hip.y - Math.sqrt(far * far - flat * flat) : target.y;
+      if (y > target.y) { lift = y - target.y; target.y = y; }
+    }
+    inReach(target, _hip, far);
 
     const footRotation = this.foot.getWorldQuaternion(new THREE.Quaternion());
     twoBoneIK(this.upLeg, this.leg, this.foot, target, this.weight, poleHint);
     setWorldQuaternion(this.foot, footRotation);
+    this.solved.copy(target); this.pole = poleHint;
+    if (lift && this.toe) { // the heel up, the ball where it was: pitch the foot down about the ankle by the lift
+      this.foot.getWorldPosition(_knee);
+      this.toe.getWorldPosition(_toeNow).sub(_knee);
+      _toeWant.copy(_toeNow).setY(_toeNow.y - lift);
+      _pitch.setFromUnitVectors(_toeNow.normalize(), _toeWant.normalize());
+      setWorldQuaternion(this.foot, footRotation.premultiply(_pitch));
+    }
+  }
+
+  // The body was moved after this frame's update (the fight's spacing barrier): the foot goes back to where it was solved to,
+  // turned as it was. Returns whether it moved the leg. Call with the fighter's world matrices up to date.
+  replant() {
+    if (!this.lock || this.weight <= 0.001) return false;
+    const rotation = this.foot.getWorldQuaternion(new THREE.Quaternion());
+    twoBoneIK(this.upLeg, this.leg, this.foot, this.solved, this.weight, this.pole);
+    setWorldQuaternion(this.foot, rotation);
+    return true;
   }
 }

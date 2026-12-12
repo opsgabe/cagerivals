@@ -11,7 +11,7 @@ before(async () => { ctx = await open(); });
 after(() => { ctx.runner.dispose(); });
 
 const LEAN = 0.06;   // m: the head and hands may lean this far over the fence line (the fight allows 0.05; a frame of root slide adds a hair)
-const INSIDE = 0;    // m: hips and feet stay inside the line
+const INSIDE = 1e-9; // m: hips and feet stay inside the line (a foot the fence clamps onto the line rounds up to 1e-15 m past it)
 const FLAT = SPOTS.find(s => s.kind === 'flat'), POST = SPOTS.find(s => s.kind === 'post');
 
 const label = (r, extra = '') => `${r.angle}${extra}: worst ${r.worst.bone} ${r.worst.depth.toFixed(3)} m past the fence (${r.worst.who}, ${r.worst.phase} at ${r.worst.t.toFixed(2)} s)`;
