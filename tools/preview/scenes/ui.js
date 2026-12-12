@@ -7,7 +7,7 @@
 //   &show=hud                                   mid-fight bars
 //   &show=knockdown  &who=0|1                   knockdown count (0 = you are down, 1 = CPU)
 //   &show=ko | over  &winner=0|1                knockout playing, and the result screen
-//   &show=notice                                walkout: only the "Loading fighters..." line
+//   &show=notice                                the HUD's notice line on its own
 //   &show=demo                                  a short fight that plays in a loop
 //   &show=result                                the offline result panel (&winner=0|1)
 //   &show=over-online  &rematch=none|you|them|starting|unavailable  &wait=1  &forfeit=1

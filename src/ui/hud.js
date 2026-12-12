@@ -16,7 +16,7 @@
 // - The bars, message and prompts appear after show() AND the first render()
 //   that follows it, so they never show values left over from an older fight.
 // - The notice line shows whenever setNotice() was given a text, even while
-//   the rest is hidden (the walkout uses it). hide() and reset() clear it.
+//   the rest is hidden (the loading line uses it). hide() and reset() clear it.
 // - Once the phase is 'over' the centre message and the prompts go away,
 //   because the result panel takes that space.
 // - setPaused(true) dims everything and hides the centre message. hide()

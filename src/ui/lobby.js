@@ -54,7 +54,8 @@ const RULES = [
   { key: 'arena', label: 'Arena' },
   { key: 'ruleset', label: 'Ruleset' },
   { key: 'weightClass', label: 'Weight class' },
-  { key: 'walkouts', label: 'Walkouts', toggle: true },
+  // The service still carries a 'walkouts' rule; the game has no walkout any
+  // more, so the lobby no longer offers it.
 ];
 
 const COLOUR = /^#[0-9a-f]{3,8}$/i;

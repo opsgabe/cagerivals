@@ -2,7 +2,7 @@
 //
 //   menu     the arena behind the fighter pickers; the camera circles the cage
 //   tour     the arena viewer: orbit camera, view buttons, status line
-//   walkout  the camera walks from the tunnel to the cage while the fight loads
+//   loading  a cover with both fighters' names while the fight loads; then the fight starts
 //   fight    the fight module runs and draws through its own camera
 //   result   the fight is over; the result panel offers a rematch, new fighters or the menu
 //
@@ -10,9 +10,12 @@
 // is switched off until it resumes. Pause is a state of the fight screen, not
 // a screen of its own, so nothing else changes while it lasts.
 //
+// There is no walkout: when the fight has loaded, the cover fades and both
+// fighters are simply in the cage.
+//
 // An online fight (startFight(choices, { online })) runs the same screens with
 // four differences, because the other player's screen cannot wait for this one:
-// - The walkout holds at the cage gate, saying who it waits for, until
+// - The loading screen stays up, saying who it waits for, until
 //   releaseOnlineStart() says both players are in and the start time came.
 // - Pause only opens the menu and switches the keys off; the fight keeps running.
 // - The end of the fight, a failed load and the loaded fight go to the
@@ -28,28 +31,24 @@
 // anything up in the page. src/main.js does the wiring.
 //
 // Keys the page owns (all others belong to the fight module):
-//   Enter    skip the walkout once the fight has loaded; rematch on the result screen
-//   Escape   pause or resume a fight; back to the menu from the tour, walkout or result
+//   Enter    rematch on the result screen
+//   Escape   pause or resume a fight; back to the menu from the tour, loading or result
 //   G        glow on or off            P   frame counter
-//   Tour only: 1 to 6 camera views, L lighting, T walkout or fight mode
+//   Tour only: 1 to 6 camera views, L lighting, T full-arena or fight mode
 // Letters and digits are matched by where the key sits on the keyboard, the
 // same way the fight reads its keys, so the two never overlap on any layout.
-// A tap or click skips the walkout, for touch screens. The result screen has
-// its own buttons, so a stray tap there does nothing.
 
-import { placeMenuOrbit, placeWalkout, walkoutProgress } from './walkout-camera.js';
+import { placeMenuOrbit } from './menu-camera.js';
 
-export const SCREENS = ['menu', 'tour', 'walkout', 'fight', 'result'];
+export const SCREENS = ['menu', 'tour', 'loading', 'fight', 'result'];
 
 // The longest step the fight is ever asked to take, in seconds.
 const MAX_FIGHT_STEP = 0.05;
-// The longest step the walkout camera takes in one frame, in seconds.
-const MAX_WALK_STEP = 0.1;
 const LOADING_TEXT = 'Loading fighters...';
-const SKIP_TEXT = 'Enter or tap to skip';
-// A second press of the click that started the fight must not skip the walk,
-// and a tap meant for the fight must not start a rematch.
-const SKIP_AFTER_MS = 400;
+// The loading screen stays up at least this long, so a fast load shows a
+// calm screen for a moment instead of a one-frame flash.
+const MIN_LOADING_MS = 700;
+// A tap meant for the fight must not start a rematch.
 const REMATCH_AFTER_MS = 700;
 
 // How the result screen names the way a fight ended, by the 'ko' event's method.
@@ -87,13 +86,14 @@ export function createScreenFlow({
   arena,
   lighting,
   cameraRig,
-  camera, // the orbit camera: used by the menu, the tour and the walkout
+  camera, // the orbit camera: used by the menu, the tour and the loading screen
   postFx,
   setMode, // (mode) arena mode plus the frame governor's target
   setLights, // (name) lighting preset plus the fight backdrop
   fitCamera, // (camera) gives a fight camera the page's near, far and aspect
   menu,
   hud,
+  loadingScreen = { show() {}, setLine() {}, hide() {} }, // see src/ui/loading.js
   createFight,
   roster,
   checkFight = null, // optional contract checks, see fight-contract.js
@@ -126,9 +126,7 @@ export function createScreenFlow({
   let nowMs = 0; // the page clock at the latest update()
   let resultAt = null; // page time when the result screen came up
   const reported = new Set(); // contract problems already logged for this fight
-  let walkStart = null; // page time in milliseconds when the walk began
-  let walkDone = false;
-  let walkSeconds = 0; // how far the walk has got, in capped frame time
+  let loadStart = null; // page time in milliseconds when the loading screen came up
   let menuStart = null;
   let paused = false;
   let inputAllowed = true; // false while a page dialog is open over the fight
@@ -136,7 +134,7 @@ export function createScreenFlow({
   // The online fight's settings and callbacks, or null for a fight on this device:
   // { opponentName, loadingText, onLoaded, onFailed, onOver, released, ended }.
   let online = null;
-  let holding = false; // the walkout reached the gate and waits for the release
+  let holding = false; // the fight is loaded and the screen waits for the online release
   // What the result screen reports, counted by the page from the fight's own
   // state and events: fight time (paused time left out), knockdowns per
   // fighter, and how and when it ended.
@@ -166,6 +164,7 @@ export function createScreenFlow({
   function go(next) {
     if (next !== 'fight') setPaused(false);
     if (next !== 'result') resultPanel?.hide();
+    if (next !== 'loading') loadingScreen.hide();
     screen = next;
     resultAt = next === 'result' ? nowMs : null;
     cameraRig.controls.enabled = next === 'tour';
@@ -260,16 +259,16 @@ export function createScreenFlow({
     return true;
   }
 
-  // Starts loading the fight and plays the walkout meanwhile. `choices` is
-  // [red, blue] in the roster's shape. With skipWalk the camera waits at the
-  // cage gate and the fight begins as soon as it has loaded.
+  // Starts loading the fight behind the loading screen. `choices` is
+  // [red, blue] in the roster's shape. The fight begins as soon as it has
+  // loaded (and the screen has been up for a moment).
   //
   // `online` makes it an online fight (see the top of this file). choices is
   // then [this player, opponent]: index 0 is always the one played here. An
   // online fight may start from any screen, since a rematch the room agreed
   // replaces the fight on the result screen; the old fight is disposed first.
-  function startFight(choices = roster.defaults, { skipWalk = false, online: onlineOptions = null } = {}) {
-    if (!onlineOptions && (screen === 'walkout' || screen === 'fight' || screen === 'result')) return;
+  function startFight(choices = roster.defaults, { online: onlineOptions = null } = {}) {
+    if (!onlineOptions && (screen === 'loading' || screen === 'fight' || screen === 'result')) return;
     rememberTour();
     // Unpaused first, so an open menu closes before its fight is replaced.
     setPaused(false);
@@ -284,12 +283,14 @@ export function createScreenFlow({
     menu.hide();
     setMode('walkout');
     setLights('fight');
-    // The bars stay hidden for now; the notice line shows on its own.
     hud.hide();
-    hud.setNotice(loadingText);
-    walkStart = null;
-    walkDone = skipWalk;
-    go('walkout');
+    loadStart = null;
+    // go() first: it hides a loading screen left over from the previous fight.
+    go('loading');
+    loadingScreen.show({
+      names: choices.map((choice, i) => (online && i === 1 && online.opponentName) || labelOf(choice)),
+      line: loadingText,
+    });
 
     // One fight at a time: a load the player walked away from is finished
     // and cleaned up before the next one starts. Going through a promise also
@@ -376,8 +377,6 @@ export function createScreenFlow({
       removeFightListener = typeof remove === 'function' ? remove : null;
     }
     menu.setBusy(false, '');
-    // A match the room already ended keeps its result screen clear.
-    if (!online?.ended) hud.setNotice(walkDone ? '' : SKIP_TEXT);
     syncInput();
     onFightLoaded(fight);
     if (online) {
@@ -389,25 +388,13 @@ export function createScreenFlow({
     }
   }
 
+  // The fight is loaded: the loading screen fades (go() hides it) and both
+  // fighters are in the cage from the first frame.
   function enterFight() {
     setMode('fight');
     hud.setNotice('');
     hud.show();
     go('fight');
-  }
-
-  // Ends the walkout early. Only works once the fight has loaded.
-  function skip() {
-    if (screen !== 'walkout' || !fight) return false;
-    if (walkStart === null || nowMs - walkStart < SKIP_AFTER_MS) return false;
-    walkDone = true;
-    return true;
-  }
-
-  // A tap or click anywhere: the same as Enter. Returns true when it did something.
-  function tap() {
-    if (screen === 'walkout') return skip();
-    return false;
   }
 
   // The same fighters again, from the result screen or the pause menu.
@@ -446,7 +433,7 @@ export function createScreenFlow({
   }
 
   // Online: both players are in and the start time has come. The fight
-  // begins as soon as the walkout reaches the gate (at once if it is there).
+  // begins as soon as it has loaded (at once if it already has).
   function releaseOnlineStart() {
     if (!online || online.released) return false;
     online.released = true;
@@ -531,29 +518,18 @@ export function createScreenFlow({
     }
   }
 
-  // The walk is timed by frame time with each step capped, not by the wall
-  // clock, so a long frame (shaders compiling as the fighters arrive) pauses
-  // the walk instead of cutting it short.
-  function stepWalk(dtSeconds) {
-    if (walkStart === null) {
-      walkStart = nowMs;
-      walkSeconds = 0;
-    } else {
-      walkSeconds += Math.min(Math.max(dtSeconds, 0), MAX_WALK_STEP);
-    }
-    const progress = walkDone ? 1 : walkoutProgress(walkSeconds);
-    placeWalkout(camera, progress);
-    if (progress >= 1 && !walkDone) {
-      walkDone = true;
-      // Nothing left to skip; if the fight is still loading its line stays up.
-      if (fight) hud.setNotice('');
-    }
-    if (!walkDone || !fight) return;
+  // The camera circles the cage behind the loading screen (so the fight's
+  // first frames are drawn from a warm scene). When the fight is loaded and the
+  // screen has been up for a moment, the fight begins; online it waits for the
+  // room's release first and says who it waits for.
+  function stepLoading() {
+    if (loadStart === null) loadStart = nowMs;
+    placeMenuOrbit(camera, (nowMs - loadStart) / 1000);
+    if (!fight || nowMs - loadStart < MIN_LOADING_MS) return;
     if (online && !online.released) {
-      // Online the camera waits at the gate until the other player is in too.
       if (!holding) {
         holding = true;
-        hud.setNotice(`Waiting for ${online.opponentName || 'your opponent'}...`);
+        loadingScreen.setLine(`Waiting for ${online.opponentName || 'your opponent'}...`);
       }
       return;
     }
@@ -598,8 +574,8 @@ export function createScreenFlow({
     } else if (screen === 'tour') {
       cameraRig.update();
     }
-    if (screen === 'walkout') stepWalk(dtSeconds);
-    // Not an else: the frame that ends the walkout is also the fight's first.
+    if (screen === 'loading') stepLoading();
+    // Not an else: the frame that ends the loading screen is also the fight's first.
     if (screen === 'fight' || screen === 'result') stepFight(dtSeconds);
   }
 
@@ -611,10 +587,6 @@ export function createScreenFlow({
     if (key === 'Enter') {
       // Enter on a focused button presses that button and nothing else.
       if (isPressing(event)) return false;
-      if (screen === 'walkout') {
-        if (!event.repeat) skip();
-        return true;
-      }
       if (screen === 'result') {
         if (!event.repeat) rematch();
         return true;
@@ -629,7 +601,7 @@ export function createScreenFlow({
         else pause();
         return true;
       }
-      // The tour, a walkout that is still loading, or the result: back to the menu.
+      // The tour, a fight that is still loading, or the result: back to the menu.
       toMenu();
       return true;
     }
@@ -674,8 +646,6 @@ export function createScreenFlow({
     toTour,
     update,
     handleKey,
-    skip,
-    tap,
     pause,
     resume,
     rematch,

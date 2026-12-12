@@ -1,0 +1,140 @@
+/* The loading screen (src/ui/loading.js): an opaque cover over the arena while
+   a fight loads, with the two names, a moving bar and one status line. It sits
+   under the Cancel button (#exit, z-index --cr-z-menu) so Cancel stays usable. */
+
+.cr-loading {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--cr-z-menu) - 1);
+  display: grid;
+  place-items: center;
+  padding: var(--cr-space-5);
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(var(--cr-shade-rgb), 0.9), rgb(var(--cr-shade-rgb)) 72%);
+  opacity: 0;
+  transition: opacity var(--cr-slow) var(--cr-ease);
+}
+
+.cr-loading.is-in {
+  opacity: 1;
+}
+
+.cr-loading[hidden] {
+  display: none;
+}
+
+.cr-loading-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--cr-space-5);
+  width: min(560px, 100%);
+  text-align: center;
+}
+
+.cr-loading-title {
+  color: var(--cr-dim);
+  font-family: var(--cr-font-display);
+  font-size: var(--cr-step--1);
+  font-stretch: condensed;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+
+.cr-loading-versus {
+  display: grid;
+  justify-items: center;
+  gap: var(--cr-space-2);
+  font-family: var(--cr-font-display);
+  font-stretch: condensed;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.cr-loading-versus[hidden] {
+  display: none;
+}
+
+.cr-loading-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--cr-step-3);
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-loading-name--first {
+  color: var(--cr-red);
+}
+
+.cr-loading-name--second {
+  color: var(--cr-blue);
+}
+
+.cr-loading-vs {
+  color: var(--cr-dim);
+  font-size: var(--cr-step-1);
+  letter-spacing: 0.2em;
+}
+
+/* An endless bar: a short block slides across, so the screen reads as alive
+   even when a load takes a while. */
+.cr-loading-bar {
+  position: relative;
+  width: min(280px, 70%);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--cr-line);
+}
+
+.cr-loading-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: 2px;
+  background: var(--cr-gold);
+  animation: cr-loading-slide 1.3s var(--cr-ease) infinite;
+}
+
+@keyframes cr-loading-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(265%); }
+}
+
+/* The status line sits near the bottom, above the safe area, and only shows
+   once there is something to say. It is outside the cover so it is announced. */
+.cr-loading-line {
+  position: fixed;
+  left: 50%;
+  bottom: max(48px, calc(env(safe-area-inset-bottom) + 32px));
+  z-index: calc(var(--cr-z-menu) - 1);
+  max-width: calc(100% - 2 * var(--cr-space-5));
+  transform: translateX(-50%);
+  color: var(--cr-dim);
+  font-size: var(--cr-step-0);
+  text-align: center;
+  opacity: 0;
+  transition: opacity var(--cr-slow) var(--cr-ease);
+}
+
+.cr-loading-line.is-visible {
+  opacity: 1;
+}
+
+.cr-loading-line[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-loading-bar-fill {
+    animation: none;
+    width: 100%;
+  }
+}
+
+:root[data-reduce-motion="true"] .cr-loading-bar-fill {
+  animation: none;
+  width: 100%;
+}

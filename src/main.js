@@ -1,6 +1,6 @@
 // Entry point: renderer, arena, lighting, cameras, the screens and the render loop.
 //
-// The page moves between five screens: menu, tour (the arena viewer), walkout,
+// The page moves between five screens: menu, tour (the arena viewer), loading,
 // fight and result. src/shell/screen-flow.js holds the rules; this file builds
 // the parts and connects them to the page.
 //
@@ -11,13 +11,13 @@
 // runs an online match through the same screens.
 //
 // Keys the page owns (every other key belongs to the fight):
-//   Enter    skip the walkout (a tap does the same), rematch on the result screen
+//   Enter    rematch on the result screen
 //   Escape   pause or resume a fight; close the top dialog; back out of the
 //            fighter setup, the online hub, the lobby (asks first), the tour,
-//            the walkout or the result. Online, a fight opens its menu
-//            without pausing, and the walkout and result ask before leaving.
+//            the loading screen or the result. Online, a fight opens its menu
+//            without pausing, and the loading screen and result ask before leaving.
 //   G glow, P frame counter
-//   In the arena tour only: 1-6 viewpoint, L lighting, T walkout or fight mode
+//   In the arena tour only: 1-6 viewpoint, L lighting, T full-arena or fight mode
 //
 // Saved settings (src/ui/preferences.js) are read before anything is built,
 // because the quality tier decides what the arena is made of. The URL still
@@ -49,6 +49,7 @@ import { createHome, createNameDialog } from './ui/home.js';
 import { createOnlineHub } from './ui/online.js';
 import { HONESTY_LINE, createLobby } from './ui/lobby.js';
 import { createHud } from './ui/hud.js';
+import { createLoading } from './ui/loading.js';
 import { confirmDialog, createDialog, topDialog } from './ui/overlay.js';
 import { DEFAULT_PREFERENCES, clearPreferences, loadPreferences, savePreferences } from './ui/preferences.js';
 import { createSettings } from './ui/settings.js';
@@ -92,7 +93,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-// The page's own camera: orbit in the tour, scripted in the menu and walkout.
+// The page's own camera: orbit in the tour, scripted in the menu and the loading screen.
 // During a fight the page draws through the fight's camera instead.
 const camera = new THREE.PerspectiveCamera(45, 1, 0.2, 400);
 
@@ -294,7 +295,7 @@ const settings = createSettings(ui, {
   },
   async onReload() {
     if (!savePreferences(preferences)) return;
-    if (['walkout', 'fight', 'result'].includes(flow.screen)) {
+    if (['loading', 'fight', 'result'].includes(flow.screen)) {
       const leave = await confirmDialog(ui, {
         title: 'Reload and leave this fight?', message: 'The current fight will be lost.', confirmLabel: 'Reload',
       });
@@ -308,7 +309,7 @@ const settings = createSettings(ui, {
 });
 
 // ---- Screens -------------------------------------------------------------
-// The way out of a walkout or a fight for a touch screen, where there is no
+// The way out of the loading screen or a fight for a touch screen, where there is no
 // Escape key: Cancel while loading, Pause during the fight.
 const exitButton = document.createElement('button');
 exitButton.type = 'button';
@@ -328,6 +329,7 @@ for (const problem of checkRoster(roster)) console.warn(`[shell] roster contract
 for (const problem of checkControls(fightSource.controls)) console.warn(`[shell] controls contract: ${problem}`);
 const menu = createMenu(ui, roster);
 const hud = createHud(ui);
+const loadingScreen = createLoading(ui);
 
 // ---- Game service ----------------------------------------------------------
 // One service for the page. Today it is the local fake: rooms reach other tabs
@@ -431,7 +433,7 @@ function controlsBindings(online) {
       title: 'Game',
       rows: [
         { keys: ['Esc'], action: 'Pause or resume the fight; close a dialog; go back' },
-        { keys: ['Enter'], action: 'Skip the walkout; rematch when the fight is over' },
+        { keys: ['Enter'], action: 'Rematch when the fight is over' },
         { keys: ['G'], action: 'Glow on or off' },
         { keys: ['P'], action: 'Frame counter' },
       ],
@@ -441,7 +443,7 @@ function controlsBindings(online) {
       rows: [
         { keys: ['1', '2', '3', '4', '5', '6'], action: 'Camera viewpoints' },
         { keys: ['L'], action: 'House or fight lights' },
-        { keys: ['T'], action: 'Walkout or fight mode' },
+        { keys: ['T'], action: 'Full-arena or fight mode' },
         { keys: ['Drag'], action: 'Orbit the camera' },
       ],
     },
@@ -497,12 +499,12 @@ function closeDialogs() {
 flow = createScreenFlow({
   scene, arena, lighting, cameraRig, camera, postFx,
   setMode, setLights, fitCamera,
-  menu: landingPanels, hud, createFight, roster, checkFight, checkState, checkEvent,
+  menu: landingPanels, hud, loadingScreen, createFight, roster, checkFight, checkState, checkEvent,
   resultPanel, labelOf,
   showViewerChrome(visible) { controls.hidden = !visible; },
   toggleFrameCounter() { changeSetting('frameCounter', !showFps); },
   toggleGlow() { changeSetting('glow', postFx.enabled ? 'off' : 'on'); },
-  // The fighters' materials are compiled while the walkout plays, so the
+  // The fighters' materials are compiled while the loading screen is up, so the
   // first frames of the fight do not stall.
   onFightLoaded() { prepareShaders(); },
   onPause(isPaused) {
@@ -521,15 +523,15 @@ flow = createScreenFlow({
     // A dialog opened over one screen does not belong over the next.
     if (screen !== 'fight') closeDialogs();
     const online = Boolean(flow?.online);
-    exitButton.hidden = !['walkout', 'fight'].includes(screen);
+    exitButton.hidden = !['loading', 'fight'].includes(screen);
     exitButton.textContent = screen === 'fight' ? (online ? 'Menu' : 'Pause') : online ? 'Leave' : 'Cancel';
     exitButton.setAttribute('aria-label', screen === 'fight'
       ? (online ? 'Open the match menu' : 'Pause the fight')
       : online ? 'Leave the match' : 'Cancel and go back to the menu');
-    if (screen === 'walkout') hud.setFighterLabels((flow?.lastChoices ?? []).map(labelOf));
+    if (screen === 'loading') hud.setFighterLabels((flow?.lastChoices ?? []).map(labelOf));
     hud.setPrompts(screen === 'fight' ? (online ? onlinePrompts : prompts) : []);
     // A fight that begins while the player is away (alt-tabbed during the
-    // walkout) starts paused. An online fight cannot wait for them.
+    // loading screen) starts paused. An online fight cannot wait for them.
     if (screen === 'fight' && !online && (document.hidden || !document.hasFocus())) flow.pause();
     if (screen === 'menu') refreshIdentity();
     refreshUi();
@@ -784,7 +786,7 @@ function joinInvite() {
 // - Escape on a landing panel goes back one step: setup and the online hub
 //   to home (not while a create or join is on its way), the lobby asks
 //   before leaving the room.
-// - Online, Escape on the walkout or result asks before leaving the match.
+// - Online, Escape on the loading screen or result asks before leaving the match.
 // - Otherwise the screen flow takes the page's own keys.
 // Keys aimed at the page's controls (buttons, pickers, dialogs) also stop at
 // the #ui layer, so a fight module listening on window never hears them.
@@ -810,9 +812,9 @@ window.addEventListener('keydown', (event) => {
     else if (landing === 'lobby') lobby.back();
     return;
   }
-  // Online the walkout and the result ask before leaving the room, and Enter
+  // Online the loading screen and the result ask before leaving the room, and Enter
   // on the result is a rematch vote through the room, never a local restart.
-  if (onlineMatch.active && (flow.screen === 'walkout' || flow.screen === 'result')) {
+  if (onlineMatch.active && (flow.screen === 'loading' || flow.screen === 'result')) {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (!event.repeat) onlineMatch.askLeave();
@@ -834,13 +836,6 @@ window.addEventListener('keydown', (event) => {
 // Only key presses stop here: a key let go while a control has focus must
 // still reach the fight, or it would stay held.
 ui.addEventListener('keydown', (event) => event.stopPropagation());
-
-// A click or tap anywhere skips the walkout once the fight has loaded.
-// Presses on a button, picker or dialog are theirs alone.
-window.addEventListener('pointerdown', (event) => {
-  if (event.target instanceof Element && event.target.closest('button, select, a, input, .cr-dialog-scrim, .cr-result')) return;
-  if (flow.tap()) refreshUi();
-});
 
 // Leaving the page or the window pauses a fight, so nobody loses a round to
 // an alt-tab. Only real focus changes count, not ones a script makes.
@@ -866,7 +861,6 @@ window.cageRivalsShell = {
   startFight: (choices = menu.getChoices(), options) => flow.startFight(choices, options),
   toMenu: () => flow.toMenu(),
   toTour: () => flow.toTour(),
-  skip: () => flow.skip(),
   pause: () => flow.pause(),
   resume: () => flow.resume(),
   rematch: () => flow.rematch(),

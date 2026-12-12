@@ -19,7 +19,7 @@
 // One match on this screen, step by step:
 //
 //   (room match 'loading', new id)  startFight([mine, theirs], { online })
-//   loading                         walkout; the fight loads
+//   loading                         loading screen; the fight loads
 //     loaded                        reportLoaded(matchId)
 //     failed to load                reportFailed(matchId); back to the lobby
 //   (room match 'active')           wait until startAt, then releaseOnlineStart()
@@ -173,7 +173,6 @@ export function createOnlineMatch({
     const order = [roomMatch.loadout[mine], roomMatch.loadout[1 - mine]];
     const id = match.id;
     flow.startFight(order, {
-      skipWalk: roomMatch.rules?.walkouts === false,
       online: {
         opponentName: match.oppName,
         loadingText: ui.loadingText,
@@ -394,7 +393,7 @@ export function createOnlineMatch({
   // ---- The HUD's connection chip -----------------------------------------
 
   function updateConnection() {
-    if (!match || !['walkout', 'fight'].includes(flow.screen)) {
+    if (!match || !['loading', 'fight'].includes(flow.screen)) {
       hud.setConnection(null);
       return;
     }
