@@ -24,6 +24,18 @@ focus: none
           <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
         </form>
       </section>
+      <section class="cr-online-section cr-online-internet">
+        <h3 class="cr-online-section-title">"Play over the internet"</h3>
+        <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+        <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+        <form class="cr-online-join" novalidate>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+          </div>
+        </form>
+        <p class="cr-online-section-text" hidden role="status"></p>
+      </section>
       <p class="cr-online-error" hidden role="alert"></p>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
@@ -62,6 +74,18 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
           <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
         </form>
       </section>
+      <section class="cr-online-section cr-online-internet">
+        <h3 class="cr-online-section-title">"Play over the internet"</h3>
+        <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+        <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+        <form class="cr-online-join" novalidate>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+          </div>
+        </form>
+        <p class="cr-online-section-text" hidden role="status"></p>
+      </section>
       <p class="cr-online-error" hidden role="alert"></p>
       <div class="cr-online-footer">
         <button class="cr-btn cr-online-back" type="button">"Back"</button>
@@ -99,6 +123,18 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
           </div>
           <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
         </form>
+      </section>
+      <section class="cr-online-section cr-online-internet">
+        <h3 class="cr-online-section-title">"Play over the internet"</h3>
+        <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+        <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+        <form class="cr-online-join" novalidate>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+          </div>
+        </form>
+        <p class="cr-online-section-text" hidden role="status"></p>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
       <div class="cr-online-footer">
@@ -317,6 +353,18 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
       <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
     </form>
   </section>
+  <section class="cr-online-section cr-online-internet">
+    <h3 class="cr-online-section-title">"Play over the internet"</h3>
+    <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+    <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+    <form class="cr-online-join" novalidate>
+      <div class="cr-online-join-row">
+        <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+        <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+      </div>
+    </form>
+    <p class="cr-online-section-text" hidden role="status"></p>
+  </section>
   <p class="cr-online-error" role="alert">"No room uses that code. Check it and try again."</p>
   <div class="cr-online-footer">
     <button class="cr-btn cr-online-back" type="button">"Back"</button>
@@ -350,6 +398,18 @@ focus: button.cr-btn.cr-btn-primary.cr-online-create
       </div>
       <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
     </form>
+  </section>
+  <section class="cr-online-section cr-online-internet">
+    <h3 class="cr-online-section-title">"Play over the internet"</h3>
+    <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+    <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+    <form class="cr-online-join" novalidate>
+      <div class="cr-online-join-row">
+        <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+        <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+      </div>
+    </form>
+    <p class="cr-online-section-text" hidden role="status"></p>
   </section>
   <p class="cr-online-error" hidden role="alert"></p>
   <div class="cr-online-footer">
@@ -386,6 +446,18 @@ focus: button.cr-btn.cr-online-join-button
           </div>
           <p class="cr-online-field-error" hidden id="cr-online-#-code-error"></p>
         </form>
+      </section>
+      <section class="cr-online-section cr-online-internet">
+        <h3 class="cr-online-section-title">"Play over the internet"</h3>
+        <p class="cr-online-section-text">"Host a match and send the code, or type the code a friend sent. Works between two computers."</p>
+        <button class="cr-btn cr-btn-primary cr-online-net-host" type="button">"Host a match"</button>
+        <form class="cr-online-join" novalidate>
+          <div class="cr-online-join-row">
+            <input class="cr-online-input" .value="" aria-label="Match code" autocomplete="off" maxlength="6" placeholder="ABC346" spellcheck="false" type="text"></input>
+            <button class="cr-btn cr-online-join-button" type="submit">"Join match"</button>
+          </div>
+        </form>
+        <p class="cr-online-section-text" hidden role="status"></p>
       </section>
       <p class="cr-online-error" hidden role="alert"></p>
       <div class="cr-online-footer">
