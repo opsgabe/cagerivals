@@ -490,8 +490,10 @@ function buildShafts(shafts, floorY) {
         float facing = abs(dot(normalize(vNormal), normalize(vView)));
         float sides = facing * facing * facing;
         // Fades in over the first part of the shaft so it does not start as
-        // a bright ring at the lens.
-        float along = smoothstep(0.0, 0.16, vUv.y) * pow(1.0 - vUv.y, 1.7);
+        // a bright ring at the lens. Clamped: with MSAA an edge pixel can read
+        // vUv.y just past 1, and pow of a negative is NaN, which the bloom
+        // blur spreads over the whole frame (the fight then draws black).
+        float along = smoothstep(0.0, 0.16, vUv.y) * pow(max(1.0 - vUv.y, 0.0), 1.7);
         // The haze thins out over the last two metres above the mat, so the
         // shafts never end in a hard line where they meet the fence, the
         // platform, the floor or a person.
