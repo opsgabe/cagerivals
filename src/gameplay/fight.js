@@ -965,7 +965,8 @@ function startParry(f) {
 // opponent's wind-up; the CPU does it on its own sometimes). The game knows the strike and when it will land, so it
 // times a matching defence to be at its deepest at that exact moment, and then fires the return shot
 // from the slipped position while the attacker is still extended. The attacker's strike misses.
-const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, keys: ['KeyQ', 'KeyE', 'KeyR'], modifier: 'KeyX' };
+// step (m): a body shot is stepped away from, not only slipped (below).
+const COUNTER = { dmg: 1.6, cpuChance: 0.16, latest: 0.06, after: 0.03, slowMo: 0.35, slowFor: 0.32, step: 0.3, keys: ['KeyQ', 'KeyE', 'KeyR'], modifier: 'KeyX' };
 function counterFor(mv) {
   mv = MOVES[mv?.base] ?? mv; // a variant is read and countered as the strike it stands in for
   if (!mv?.dmg || mv.target === 'leg') return null; // leg kicks are checked, not countered
@@ -1000,7 +1001,16 @@ function updateCounter(f) {
     if (c.opp.moveId === c.moveId) c.opp.countered = null;
     f.counter = null; return;
   }
-  if (!c.dodged && simTime >= c.dodgeAt) { f.dodge = { dir: c.dodge, t: 0 }; c.dodged = true; sfx.whiff(); }
+  if (!c.dodged && simTime >= c.dodgeAt) {
+    f.dodge = { dir: c.dodge, t: 0 }; c.dodged = true; sfx.whiff();
+    // A slip or a lean moves the head: a kick to the body still sank 8 to 10 cm into the torso while it counted as a miss (clip
+    // harness, live opponent). Body shots are stepped away from, sideways or back as the dodge goes; the planted feet step along.
+    if (c.mv.target === 'body') {
+      const toward = V().subVectors(c.opp.root.position, f.root.position).setY(0).normalize();
+      const away = c.dodge === 'back' ? toward.negate() : V(toward.z, 0, -toward.x).multiplyScalar(c.dodge === 'left' ? 1 : -1);
+      (f.knock ??= V()).addScaledVector(away, COUNTER.step * KNOCK_DECAY);
+    }
+  }
   if (c.dodged && simTime >= c.strikeAt) {
     const mv = MOVES[c.strike];
     setMove(f, mv, 0.08);
